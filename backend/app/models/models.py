@@ -1904,6 +1904,9 @@ class ActorSnapshot(SQLModel, table=True):
 # ---------------------------------------------------------------------------
 
 
+TimelineDensity = Literal["row", "compact", "full"]
+
+
 class UserAccountBase(SQLModel):
     """Base fields shared by all user account types (human and NHI)."""
     username: str = Field(
@@ -1943,6 +1946,14 @@ class UserAccount(UserAccountBase, table=True):
     )
 
     id: UUID = Field(default_factory=uuid4, primary_key=True, index=True)
+    default_timeline_density: TimelineDensity = Field(
+        default="full",
+        sa_column=Column(
+            String(7), CheckConstraint("default_timeline_density IN ('row', 'compact', 'full')",
+                                       name="ck_user_accounts_timeline_density"),
+            nullable=False, server_default="full",
+        ),
+    )
     account_type: AccountType = Field(
         default=AccountType.HUMAN,
         description="Type of account: HUMAN (email/password) or NHI (API key only)",

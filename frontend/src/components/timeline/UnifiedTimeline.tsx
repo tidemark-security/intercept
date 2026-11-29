@@ -38,6 +38,7 @@ import { Dialog } from "@/components/overlays/Dialog";
 import { CarouselControl } from "@/components/navigation/CarouselControl";
 import { findTimelineItem } from "@/utils/timelineUtils";
 import { compareTimelineItems, getTimelineItems } from "@/utils/timelineHelpers";
+import { SessionContext } from '@/contexts/sessionContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { cn } from '@/utils/cn';
 import { PICERL_STAGES, type PICERLStage } from '@/types/caseRunbooks';
@@ -580,7 +581,8 @@ function UnifiedTimelineInner({
   // Timeline filter and sort state - defaults: Timestamp / Oldest first / All / Ungrouped
   const detailKey = selectedEntityId == null ? null : `intercept.timeline-detail.${entityType}.${selectedEntityId}`;
   const [detailChoice, setDetailChoice] = useState<{ key: string | null; value: TimelineDetail }>();
-  const rememberedDetail = useMemo(() => readTimelineDetail(detailKey, timelineDetails, 'full'), [detailKey]);
+  const defaultDetail = React.useContext(SessionContext)?.user?.default_timeline_density ?? 'full';
+  const rememberedDetail = useMemo(() => readTimelineDetail(detailKey, timelineDetails, defaultDetail), [detailKey, defaultDetail]);
   const detail = detailChoice?.key === detailKey ? detailChoice.value : rememberedDetail;
   const detailAnchor = useRef<{ id: string; top: number } | null>(null);
 

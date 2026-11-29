@@ -3712,6 +3712,39 @@ test("agent session import, transcript views, edit and JSON export", async ({ pa
   expect(items[id].session).toEqual(session);
 });
 
+test("profile timeline density applies across entity types and preserves local choices", async ({ page }) => {
+  await installProductionApiMocks(page);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.addInitScript(() => localStorage.setItem("intercept-ai-pane-collapsed", "true"));
+  let preference = "full";
+  await page.route("**/api/v1/auth/session", route => route.fulfill(jsonResponse({
+    ...apiResponse("/api/v1/auth/session") as object,
+    user: { ...adminUser, default_timeline_density: preference },
+  })));
+  await page.route("**/api/v1/auth/preferences/timeline-density", route => {
+    preference = route.request().postDataJSON().default_timeline_density;
+    return route.fulfill({ status: 204 });
+  });
+  const settings = page.getByRole("group", { name: "Default timeline density" });
+  const timeline = page.getByRole("group", { name: "Timeline detail" });
+  await page.goto("/profile");
+  await expect(settings.getByRole("radio", { name: "Full" })).toBeChecked();
+  await settings.getByRole("radio", { name: "Compact" }).click();
+  await expect.poll(() => preference).toBe("compact");
+  await page.goto("/cases/CAS-0000001");
+  await expect(timeline.getByRole("radio", { name: "Compact" })).toBeChecked();
+  expect(await page.evaluate(() => localStorage.getItem("intercept.timeline-detail.case.1"))).toBeNull();
+  await timeline.getByRole("radio", { name: "Full" }).click();
+  await page.goto("/profile");
+  await expect(settings.getByRole("radio", { name: "Compact" })).toBeChecked();
+  await settings.getByRole("radio", { name: "Row" }).click();
+  await expect.poll(() => preference).toBe("row");
+  for (const path of ["/alerts/ALT-0000001", "/tasks/TSK-0000001", "/cases/CAS-0000001"]) {
+    await page.goto(path);
+    await expect(timeline.getByRole("radio", { name: path.startsWith("/cases") ? "Full" : "Row" })).toBeChecked();
+  }
+});
+
 test("profile colours preview live and named themes can be loaded on a fresh device", async ({ page }) => {
   await installProductionApiMocks(page);
   let themes: import("../src/types/generated").NamedTheme[] = [];

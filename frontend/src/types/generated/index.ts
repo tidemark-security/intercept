@@ -222,6 +222,7 @@ export type { TestConnectionResponse } from './models/TestConnectionResponse';
 export type { ThemeDraft } from './models/ThemeDraft';
 export type { ThreatActorItem } from './models/ThreatActorItem';
 export type { TimelineActivityKind } from './models/TimelineActivityKind';
+export type { TimelineDensityPreference } from './models/TimelineDensityPreference';
 export type { TimelineGraphDocument } from './models/TimelineGraphDocument';
 export type { TimelineGraphOperation } from './models/TimelineGraphOperation';
 export type { TimelineGraphPatch } from './models/TimelineGraphPatch';

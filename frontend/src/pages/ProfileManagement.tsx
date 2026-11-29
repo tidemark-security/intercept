@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { getApiErrorMessage } from "@/services/apiRequestError";
 import { ApiError } from "@/types/generated/core/ApiError";
 import { ApiKeysService } from "@/types/generated/services/ApiKeysService";
@@ -27,6 +27,7 @@ import { DefaultPageLayout } from "@/components/layout/DefaultPageLayout";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useTimezonePreference } from "@/contexts/TimezoneContext";
 import { useToast } from "@/contexts/ToastContext";
+import { TimelineDensityPicker } from "@/components/timeline/TimelineDensityPicker";
 import { useSession } from "@/contexts/sessionContext";
 import { alertDetailPositions, useAlertDetailLayout, type AlertDetailPosition } from "@/hooks/useAlertDetailLayout";
 import { useBreakpoint } from "@/hooks/useBreakpoint";
@@ -137,6 +138,7 @@ function ProfileManagement() {
   const breakpoint = useBreakpoint();
   const {
     user,
+    saveTimelineDensity,
     localCredentialManagementAllowed = true,
     passwordLoginAllowed,
     passkeyAllowed,
@@ -152,6 +154,10 @@ function ProfileManagement() {
   );
   const { timezonePreference, setTimezonePreference } = useTimezonePreference();
   const { showToast } = useToast();
+  const densityMutation = useMutation({
+    mutationFn: saveTimelineDensity,
+    onError: () => showToast("Error", "Could not save your default timeline density.", "error"),
+  });
   const [currentPassword, setCurrentPassword] = React.useState("");
   const [newPassword, setNewPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
@@ -647,6 +653,18 @@ function ProfileManagement() {
                 <Select.Item value="dark">Dark</Select.Item>
                 <Select.Item value="light">Light</Select.Item>
               </Select>
+
+              <fieldset className="flex w-full min-w-0 flex-col items-start gap-1">
+                <legend className="mb-1 text-caption-bold font-caption-bold text-default-font">Default timeline density</legend>
+                <TimelineDensityPicker
+                  value={densityMutation.isPending ? densityMutation.variables : user?.default_timeline_density ?? "full"}
+                  disabled={!user || densityMutation.isPending}
+                  onChange={density => densityMutation.mutate(density)}
+                />
+                <p className="text-caption font-caption text-subtext-color">
+                  Applies to alerts, cases, and tasks unless you’ve chosen a density for that entity in this browser.
+                </p>
+              </fieldset>
 
               {user && <PersonalThemeEditor key={user.id} accountId={user.id} />}
 

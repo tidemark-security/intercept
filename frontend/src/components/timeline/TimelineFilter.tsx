@@ -1,4 +1,5 @@
-import { timelineDetails, type TimelineDetail } from './timelineDetail';
+import { TimelineDensityPicker } from './TimelineDensityPicker';
+import type { TimelineDetail } from './timelineDetail';
 import React, { useMemo } from 'react';
 import { ToggleGroup } from '@tidemark-security/ux';
 import type { TimelineItem } from '@/types/timeline';
@@ -13,7 +14,7 @@ import { cn } from '@/utils/cn';
 import { Tooltip } from '@/components/overlays/Tooltip';
 import { SortDropdown, type SortOption as ToolbarSortOption } from '@/components/toolbar';
 
-import { Asterisk, Group, RotateCcw, Search, Ungroup, ZoomIn, ZoomOut } from 'lucide-react';
+import { Asterisk, Group, RotateCcw, Ungroup } from 'lucide-react';
 export type SortOption = 'created_at' | 'timestamp';
 export type SortDirection = 'asc' | 'desc';
 
@@ -25,12 +26,6 @@ const TIMELINE_SORT_OPTIONS: readonly ToolbarSortOption<SortOption>[] = [
   { value: 'timestamp', label: 'Event time', directionLabel: { desc: 'Newest first', asc: 'Oldest first' } },
   { value: 'created_at', label: 'Recorded time', directionLabel: { desc: 'Newest recorded first', asc: 'Oldest recorded first' } },
 ];
-
-const DETAIL_OPTIONS = {
-  row: { label: 'Row', icon: ZoomOut },
-  compact: { label: 'Compact', icon: Search },
-  full: { label: 'Full', icon: ZoomIn },
-};
 
 type PicerlStageFilterProgress = {
   done: number;
@@ -349,20 +344,7 @@ export function TimelineFilter({
 
         {detail && onDetailChange && (
           <TimelineFilterControlGroup ariaLabel="Timeline detail">
-            <ToggleGroup
-              value={detail}
-              labelDisplay="tooltip"
-              className="border border-neutral-border"
-              onValueChange={value => {
-                const selected = timelineDetails.find(option => option === value);
-                if (selected) onDetailChange(selected);
-              }}
-            >
-              {timelineDetails.map(option => {
-                const { icon: Icon, label } = DETAIL_OPTIONS[option];
-                return <ToggleGroup.Item key={option} value={option} icon={<Icon />}>{label}</ToggleGroup.Item>;
-              })}
-            </ToggleGroup>
+            <TimelineDensityPicker value={detail} onChange={onDetailChange} labelDisplay="tooltip" />
           </TimelineFilterControlGroup>
         )}
 

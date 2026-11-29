@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from webauthn.helpers.exceptions import WebAuthnException
 
+from app.api.routes.admin_auth import require_authenticated_user
 from app.api.error_schemas import ValidationErrorResponse, ValidationField
 from app.api.route_utils import (
     generate_csrf_token,
@@ -23,7 +24,7 @@ from app.api.request_metadata import build_request_metadata
 from app.core.client_address import request_client_address
 from app.core.database import get_db
 from app.models.enums import AccountType, SessionRevokedReason, UserRole, UserStatus
-from app.models.models import UserAccount
+from app.models.models import TimelineDensity, UserAccount
 from app.services.auth_service import (
     AccountDisabledError,
     AccountLockedError,
@@ -84,6 +85,11 @@ class UserSummary(BaseModel):
     username: str
     role: UserRole
     status: UserStatus
+    default_timeline_density: TimelineDensity = "full"
+
+
+class TimelineDensityPreference(BaseModel):
+    default_timeline_density: TimelineDensity
 
 
 class SessionSummary(BaseModel):
@@ -208,12 +214,7 @@ async def _build_authenticated_login_response(
     )
     capabilities = await _local_credential_capabilities(db, result.user)
     return LoginResponse(
-        user=UserSummary(
-            id=result.user.id,
-            username=result.user.username,
-            role=result.user.role,
-            status=result.user.status,
-        ),
+        user=UserSummary.model_validate(result.user, from_attributes=True),
         session=SessionSummary(
             sessionId=result.session.id,
             expiresAt=result.session.expires_at,
@@ -709,12 +710,7 @@ async def get_session(
 
     issue_csrf_cookie(response, generate_csrf_token(), session_data.session.expires_at)
 
-    user_summary = UserSummary(
-        id=session_data.user.id,
-        username=session_data.user.username,
-        role=session_data.user.role,
-        status=session_data.user.status,
-    )
+    user_summary = UserSummary.model_validate(session_data.user, from_attributes=True)
     session_summary = SessionSummary(
         sessionId=session_data.session.id,
         expiresAt=session_data.session.expires_at,
@@ -734,6 +730,16 @@ async def get_session(
         passkeyAllowed=capabilities.passkey_allowed,
         apiKeyAllowed=capabilities.api_key_allowed,
     )
+
+
+@router.put("/preferences/timeline-density", operation_id="setDefaultTimelineDensity", status_code=204)
+async def set_default_timeline_density(
+    preference: TimelineDensityPreference,
+    user: UserAccount = Depends(require_authenticated_user),
+    db: AsyncSession = Depends(get_db),
+):
+    user.default_timeline_density = preference.default_timeline_density
+    await db.commit()
 
 
 @router.post("/password/change", status_code=status.HTTP_204_NO_CONTENT)

@@ -64,6 +64,7 @@ function createSessionValue(
     refreshSession: vi.fn().mockResolvedValue(undefined),
     resolveError: vi.fn(),
     acknowledgeLockout: vi.fn(),
+    saveTimelineDensity: vi.fn(),
     setMustChangePassword: vi.fn(),
     isAdmin: true,
     isAnalyst: false,

@@ -23,6 +23,7 @@ const mockSessionValue: SessionContextValue = {
   refreshSession: vi.fn().mockResolvedValue(undefined),
   resolveError: vi.fn(),
   acknowledgeLockout: vi.fn(),
+  saveTimelineDensity: vi.fn(),
   setMustChangePassword: vi.fn(),
   isAdmin: false,
   isAnalyst: true,

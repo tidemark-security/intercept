@@ -59,6 +59,34 @@ async def test_login_success(
 
 
 @pytest.mark.asyncio
+async def test_default_timeline_density_follows_the_signed_in_account(client, session_maker, analyst_user_factory):
+    client.base_url = "https://testserver"
+    path = "/api/v1/auth/preferences/timeline-density"
+    first, second = analyst_user_factory(), analyst_user_factory()
+    async with session_maker() as db:
+        db.add_all([first, second])
+        await db.commit()
+
+    async def sign_in(user):
+        client.cookies.clear()
+        response = await client.post("/api/v1/auth/login", json={
+            "username": user.username, "password": DEFAULT_TEST_PASSWORD,
+        })
+        assert response.status_code == 200
+        return response.json()["user"]["default_timeline_density"]
+
+    assert (await client.put(path, json={"default_timeline_density": "row"})).status_code == 401
+    assert await sign_in(first) == "full"
+    for density in ("row", "full", "compact"):
+        assert (await client.put(path, json={"default_timeline_density": density})).status_code == 204
+        session = await client.get("/api/v1/auth/session")
+        assert session.json()["user"]["default_timeline_density"] == density
+    assert (await client.put(path, json={"default_timeline_density": "invalid"})).status_code == 422
+    assert await sign_in(second) == "full"
+    assert await sign_in(first) == "compact"
+
+
+@pytest.mark.asyncio
 async def test_profile_security_lists_can_read_the_same_session_concurrently(
     client: AsyncClient, session_maker: async_sessionmaker[AsyncSession], analyst_user_factory,
 ) -> None:

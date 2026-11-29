@@ -75,6 +75,10 @@ const sessionReducer = (state: SessionState, action: SessionAction): SessionStat
         lockout: null,
         error: null,
       };
+    case "SET_TIMELINE_DENSITY":
+      return state.user?.id === action.userId
+        ? { ...state, user: { ...state.user, default_timeline_density: action.density } }
+        : state;
     case "SET_UNAUTHENTICATED":
       return {
         ...sessionInitialState,
@@ -136,6 +140,7 @@ export const SessionProvider = ({ children }: SessionProviderProps) => {
     void refreshSession();
   }, [refreshSession]);
 
+  const userId = state.user?.id;
   const actions = useMemo(() => {
     return {
       async login(credentials) {
@@ -287,6 +292,11 @@ export const SessionProvider = ({ children }: SessionProviderProps) => {
         }
       },
       refreshSession,
+      async saveTimelineDensity(density) {
+        if (!userId) throw new Error("Sign in to save your timeline density.");
+        await AuthenticationService.setDefaultTimelineDensity({ requestBody: { default_timeline_density: density } });
+        dispatch({ type: "SET_TIMELINE_DENSITY", userId, density });
+      },
       resolveError() {
         dispatch({ type: "CLEAR_ERROR" });
       },
@@ -297,7 +307,7 @@ export const SessionProvider = ({ children }: SessionProviderProps) => {
         dispatch({ type: "SET_MUST_CHANGE_PASSWORD", payload: value });
       },
     } satisfies Omit<SessionContextValue, keyof SessionState | "isAdmin" | "isAnalyst" | "isAuditor">;
-  }, [refreshSession]);
+  }, [refreshSession, userId]);
 
   const value = useMemo<SessionContextValue>(() => ({
     ...state,

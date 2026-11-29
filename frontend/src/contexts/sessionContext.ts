@@ -5,6 +5,7 @@ import type { SessionSummary } from "@/types/generated/models/SessionSummary";
 import type { LoginRequest } from "@/types/generated/models/LoginRequest";
 
 type UserSummary = AuthUserSummary;
+type TimelineDensity = NonNullable<UserSummary["default_timeline_density"]>;
 
 export interface LockoutResponse {
   retryAfterSeconds?: number;
@@ -63,6 +64,7 @@ export type SessionAction =
         apiKeyAllowed?: boolean;
       };
     }
+  | { type: "SET_TIMELINE_DENSITY"; userId: string; density: TimelineDensity }
   | { type: "SET_UNAUTHENTICATED" }
   | { type: "SET_ERROR"; payload: string }
   | { type: "CLEAR_ERROR" }
@@ -78,6 +80,7 @@ export interface SessionContextValue extends SessionState {
   loginWithPasskey: (username: string) => Promise<PasskeyLoginResult>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
+  saveTimelineDensity: (density: TimelineDensity) => Promise<void>;
   resolveError: () => void;
   acknowledgeLockout: () => void;
   setMustChangePassword: (value: boolean) => void;
