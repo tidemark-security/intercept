@@ -10,6 +10,9 @@ from app.main import mcp
 
 
 _TOOL_CONTRACTS: dict[str, tuple[set[str], dict[str, Any]]] = {
+    "list_personal_themes": (set(), {}),
+    "save_personal_theme": ({"name", "document"}, {}),
+    "delete_personal_theme": ({"name"}, {}),
     "get_summary": (
         {"kind", "id"},
         {"max_timeline_items": 25, "max_observables": 20, "since": None, "preview_chars": 1024, "timeline_offset": 0, "compact": False, "include_enrichments": True},
@@ -74,6 +77,7 @@ _TOOL_CONTRACTS: dict[str, tuple[set[str], dict[str, Any]]] = {
 }
 
 _READ_ONLY_TOOLS = {
+    "list_personal_themes",
     "describe_timeline_item",
     "search", "search_queue", "get_triage_recommendation", "find_observable_occurrences",
     "get_summary",
@@ -127,7 +131,7 @@ async def test_registered_tools_publish_descriptions_and_object_outputs() -> Non
             property_schema.get("description", "").strip()
             for property_schema in tool.parameters["properties"].values()
         )
-        if tool.name in {"search", "get_triage_recommendation", "reject_triage_recommendation"}:
+        if tool.name in {"search", "get_triage_recommendation", "reject_triage_recommendation", "save_personal_theme"}:
             assert tool.output_schema["type"] == "object"
             assert tool.output_schema["properties"]
         else:

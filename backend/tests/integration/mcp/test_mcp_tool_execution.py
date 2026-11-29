@@ -100,6 +100,7 @@ async def test_real_streamable_initialize_and_tool_listing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr("app.mcp.tools.async_session_factory", session_maker)
+    monkeypatch.setattr("app.mcp.theme_tools.async_session_factory", session_maker)
     runtime = intercept_app.runtime
     assert runtime is not None
     headers = {
@@ -167,3 +168,18 @@ async def test_real_streamable_initialize_and_tool_listing(
         )
         assert invoked.status_code == 200, invoked.text
         assert _streamable_payload(invoked)["result"].get("isError") is not True
+
+        theme = {"name": "Harbour", "document": {
+            "version": 1, "method": "simple", "draft": {
+                "preset": "Intercept", "seed": "#32C5B4", "accent": "#32C5B4",
+                "surface": "#182830", "light": {}, "dark": {},
+            },
+        }}
+        saved = await client.post(
+            "/mcp/streamable/", headers=session_headers,
+            json={"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+                  "params": {"name": "save_personal_theme", "arguments": theme}},
+        )
+        assert _streamable_payload(saved)["result"]["structuredContent"] == theme
+        library = await client.get("/api/v1/personal-themes", headers={"X-API-Key": mcp_api_key})
+        assert library.json() == [theme]

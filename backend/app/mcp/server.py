@@ -26,6 +26,7 @@ from app.core.database import async_session_factory
 from app.mcp.principal import MCPPrincipalMiddleware
 from app.mcp.search_tools import find_observable_occurrences, search, search_queue
 from app.mcp.attachment_tools import finish_timeline_attachment
+from app.mcp.theme_tools import delete_personal_theme, list_personal_themes, save_personal_theme
 from app.mcp.timeline_tools import add_timeline_item, describe_timeline_item
 from app.mcp.workflow_tools import (
     accept_triage_recommendation, escalate_alert_to_case, get_triage_recommendation,
@@ -354,6 +355,9 @@ async def validate_mermaid(
 
 
 _TOOL_REGISTRATIONS: tuple[tuple[Callable[..., Any], dict[str, Any] | None], ...] = (
+    (list_personal_themes, {"readOnlyHint": True}),
+    (save_personal_theme, {"readOnlyHint": False, "idempotentHint": True, "destructiveHint": True}),
+    (delete_personal_theme, {"readOnlyHint": False, "idempotentHint": True, "destructiveHint": True}),
     (get_summary, {"readOnlyHint": True}),
     (list_work, {"readOnlyHint": True}),
     (find_related, {"readOnlyHint": True}),

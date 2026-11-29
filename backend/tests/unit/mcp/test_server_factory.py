@@ -36,6 +36,7 @@ async def test_server_factory_binds_auth_lifespan_and_explicit_tools() -> None:
         "set_status", "escalate_alert_to_case", "accept_triage_recommendation", "reject_triage_recommendation",
         "get_summary",
         "list_work",
+        "list_personal_themes", "save_personal_theme", "delete_personal_theme",
         "find_related",
         "search_case_runbooks",
         "get_case_runbook",
