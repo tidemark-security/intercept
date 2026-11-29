@@ -161,6 +161,7 @@ async def _require_human_session_user(
     session = await auth_service.validate_session(
         db,
         session_token=session_token,
+        shared_lock=shared_authorization,
         shared_authorization=shared_authorization,
     )
     if session.user.account_type != AccountType.HUMAN:

@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { useQuery } from "@tanstack/react-query";
 import { getApiErrorMessage } from "@/services/apiRequestError";
 import { ApiError } from "@/types/generated/core/ApiError";
 import { ApiKeysService } from "@/types/generated/services/ApiKeysService";
@@ -30,8 +31,6 @@ import { useSession } from "@/contexts/sessionContext";
 import { alertDetailPositions, useAlertDetailLayout, type AlertDetailPosition } from "@/hooks/useAlertDetailLayout";
 import { useBreakpoint } from "@/hooks/useBreakpoint";
 import type { ApiKeyCreateResponse } from "@/types/generated/models/ApiKeyCreateResponse";
-import type { ApiKeyRead } from "@/types/generated/models/ApiKeyRead";
-import type { MCPOAuthClientRead } from "@/types/generated/models/MCPOAuthClientRead";
 import type { PasskeyRead } from "@/types/generated/models/PasskeyRead";
 import {
   formatForDatetimeLocal,
@@ -116,6 +115,21 @@ function ProfileSectionHeader({
   );
 }
 
+const securityListOptions = {
+  staleTime: 0,
+  gcTime: 0,
+  retry: (attempt: number, error: Error) =>
+    attempt < 2 && error instanceof ApiError && error.status === 503,
+  retryDelay: 1000,
+};
+
+function SecurityListError({ title, error, retry }: { title: string; error: Error; retry: () => void }) {
+  return (
+    <Alert role="alert" variant="error" title={title} description={getApiErrorMessage(error, title)}
+      actions={<Button variant="neutral-secondary" size="small" onClick={retry}>Retry</Button>} />
+  );
+}
+
 function ProfileManagement() {
   useDocumentTitle("Profile");
   const { themePreference, setThemePreference, resolvedTheme } = useTheme();
@@ -141,8 +155,6 @@ function ProfileManagement() {
   const [currentPassword, setCurrentPassword] = React.useState("");
   const [newPassword, setNewPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
-  const [apiKeys, setApiKeys] = React.useState<ApiKeyRead[]>([]);
-  const [isLoadingApiKeys, setIsLoadingApiKeys] = React.useState(false);
   const [isCreatingApiKey, setIsCreatingApiKey] = React.useState(false);
   const [createApiKeyError, setCreateApiKeyError] = React.useState<string | null>(null);
   const [showCreateApiKeyModal, setShowCreateApiKeyModal] = React.useState(false);
@@ -154,10 +166,6 @@ function ProfileManagement() {
   const [createdApiKey, setCreatedApiKey] = React.useState<ApiKeyCreateResponse | null>(null);
   const [showCreatedApiKeyValue, setShowCreatedApiKeyValue] = React.useState(true);
   const [createdApiKeyCopied, setCreatedApiKeyCopied] = React.useState(false);
-  const [mcpClients, setMcpClients] = React.useState<MCPOAuthClientRead[]>([]);
-  const [isLoadingMcpClients, setIsLoadingMcpClients] = React.useState(false);
-  const [passkeys, setPasskeys] = React.useState<PasskeyRead[]>([]);
-  const [isLoadingPasskeys, setIsLoadingPasskeys] = React.useState(false);
   const [isRegisteringPasskey, setIsRegisteringPasskey] = React.useState(false);
   const [isRenamingPasskey, setIsRenamingPasskey] = React.useState(false);
   const [isChangingPassword, setIsChangingPassword] = React.useState(false);
@@ -191,59 +199,31 @@ function ProfileManagement() {
     "Profile Sections";
   const showDesktopToc = breakpoint === "desktop" || breakpoint === "ultrawide";
 
-  const loadPasskeys = React.useCallback(async () => {
-    setIsLoadingPasskeys(true);
-    try {
-      const items = await AuthenticationService.listOwnPasskeysApiV1AuthPasskeysGet();
-      setPasskeys(items);
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 403) {
-        setPasskeys([]);
-        return;
+  const { data: passkeys = [], isLoading: isLoadingPasskeys, error: passkeyError, refetch: loadPasskeys } = useQuery({
+    ...securityListOptions,
+    queryKey: ["profile", user?.id, "passkeys"],
+    enabled: Boolean(user),
+    queryFn: async () => {
+      try {
+        return await AuthenticationService.listOwnPasskeysApiV1AuthPasskeysGet();
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 403) return [];
+        throw error;
       }
-      showToast("Error", "Failed to load passkeys", "error");
-    } finally {
-      setIsLoadingPasskeys(false);
-    }
-  }, [showToast]);
-
-  const loadApiKeys = React.useCallback(async () => {
-    setIsLoadingApiKeys(true);
-    try {
-      const items = await ApiKeysService.listApiKeysApiV1ApiKeysGet({
-        includeRevoked: true,
-      });
-      setApiKeys(items);
-    } catch (error) {
-      showToast("Error", "Failed to load API keys", "error");
-    } finally {
-      setIsLoadingApiKeys(false);
-    }
-  }, [showToast]);
-
-  const loadMcpClients = React.useCallback(async () => {
-    setIsLoadingMcpClients(true);
-    try {
-      const items = await McpOauthService.listConnectedMcpClientsApiV1McpOauthClientsGet();
-      setMcpClients(items);
-    } catch {
-      showToast("Error", "Failed to load connected MCP clients", "error");
-    } finally {
-      setIsLoadingMcpClients(false);
-    }
-  }, [showToast]);
-
-  React.useEffect(() => {
-    loadPasskeys();
-  }, [loadPasskeys]);
-
-  React.useEffect(() => {
-    loadApiKeys();
-  }, [loadApiKeys]);
-
-  React.useEffect(() => {
-    loadMcpClients();
-  }, [loadMcpClients]);
+    },
+  });
+  const { data: apiKeys = [], isLoading: isLoadingApiKeys, error: apiKeyError, refetch: loadApiKeys } = useQuery({
+    ...securityListOptions,
+    queryKey: ["profile", user?.id, "api-keys"],
+    enabled: Boolean(user),
+    queryFn: () => ApiKeysService.listApiKeysApiV1ApiKeysGet({ includeRevoked: true }),
+  });
+  const { data: mcpClients = [], isLoading: isLoadingMcpClients, error: mcpClientError, refetch: loadMcpClients } = useQuery({
+    ...securityListOptions,
+    queryKey: ["profile", user?.id, "mcp-clients"],
+    enabled: Boolean(user),
+    queryFn: () => McpOauthService.listConnectedMcpClientsApiV1McpOauthClientsGet(),
+  });
 
   const handleChangePassword = async () => {
     if (!currentPassword.trim() || !newPassword.trim() || !confirmPassword.trim()) {
@@ -825,6 +805,8 @@ function ProfileManagement() {
               <div className="flex w-full flex-col items-start gap-4">
                 {isLoadingApiKeys ? (
                   <span className="text-body font-body text-subtext-color">Loading API keys...</span>
+                ) : apiKeyError ? (
+                  <SecurityListError title="Could not load API keys" error={apiKeyError} retry={() => void loadApiKeys()} />
                 ) : apiKeys.length === 0 ? (
                   <span className="text-body font-body text-subtext-color">
                     No API keys registered yet.
@@ -860,6 +842,8 @@ function ProfileManagement() {
               <div className="flex w-full flex-col items-start gap-4">
                 {isLoadingMcpClients ? (
                   <span className="text-body font-body text-subtext-color">Loading MCP clients...</span>
+                ) : mcpClientError ? (
+                  <SecurityListError title="Could not load connected MCP clients" error={mcpClientError} retry={() => void loadMcpClients()} />
                 ) : mcpClients.length === 0 ? (
                   <span className="text-body font-body text-subtext-color">
                     No MCP clients connected yet.
@@ -924,6 +908,8 @@ function ProfileManagement() {
               <div className="flex w-full flex-col items-start gap-4">
                 {isLoadingPasskeys ? (
                   <span className="text-body font-body text-subtext-color">Loading passkeys...</span>
+                ) : passkeyError ? (
+                  <SecurityListError title="Could not load passkeys" error={passkeyError} retry={() => void loadPasskeys()} />
                 ) : passkeys.length === 0 ? (
                   <span className="text-body font-body text-subtext-color">
                     No passkeys registered yet.

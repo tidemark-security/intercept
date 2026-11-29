@@ -57,6 +57,10 @@ vi.mock("@/types/generated/services/AuthenticationService", () => ({
   },
 }));
 
+vi.mock("@/types/generated/services/McpOauthService", () => ({
+  McpOauthService: { listConnectedMcpClientsApiV1McpOauthClientsGet: vi.fn().mockResolvedValue([]) },
+}));
+
 vi.mock("@/types/generated/services/PersonalThemesService", () => ({
   PersonalThemesService: { listPersonalThemes: vi.fn().mockResolvedValue([]) },
 }));
@@ -99,6 +103,30 @@ describe("ProfileManagement API keys", () => {
       });
     });
 
+    expect(await screen.findByText("primary-key")).toBeInTheDocument();
+  });
+
+  it("recovers from a busy session without showing a profile load error", async () => {
+    const url = "/api/v1/api-keys";
+    const list = vi.mocked(ApiKeysService.listApiKeysApiV1ApiKeysGet);
+    list.mockRejectedValueOnce(new ApiError(
+      { method: "GET", url },
+      { url, ok: false, status: 503, statusText: "Service Unavailable", body: { detail: "Authentication state is busy; retry the request" } },
+      "Service Unavailable",
+    ));
+    renderPage();
+    expect(await screen.findByText("primary-key", {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it("keeps a failed list distinct from an empty list and allows retrying", async () => {
+    vi.mocked(ApiKeysService.listApiKeysApiV1ApiKeysGet).mockRejectedValueOnce(new Error("Could not connect"));
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load API keys");
+    expect(screen.queryByText("No API keys registered yet.")).not.toBeInTheDocument();
+    await userEvent.click(within(alert).getByRole("button", { name: /retry$/i }));
     expect(await screen.findByText("primary-key")).toBeInTheDocument();
   });
 

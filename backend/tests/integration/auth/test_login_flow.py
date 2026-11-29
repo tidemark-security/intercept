@@ -59,6 +59,30 @@ async def test_login_success(
 
 
 @pytest.mark.asyncio
+async def test_profile_security_lists_can_read_the_same_session_concurrently(
+    client: AsyncClient, session_maker: async_sessionmaker[AsyncSession], analyst_user_factory,
+) -> None:
+    user = analyst_user_factory()
+    async with session_maker() as db:
+        db.add(user)
+        await db.commit()
+
+    login = await client.post("/api/v1/auth/login", json={
+        "username": user.username, "password": DEFAULT_TEST_PASSWORD,
+    })
+    token = login.cookies["intercept_session"]
+    async with session_maker() as reader:
+        await auth_service.validate_session(reader, session_token=token, shared_lock=True)
+        routes = ["/api/v1/auth/passkeys", "/api/v1/api-keys", "/api/v1/mcp/oauth/clients"]
+        responses = await asyncio.gather(*(
+            client.get(route, headers={"Cookie": f"intercept_session={token}"}) for route in routes
+        ))
+        for response in responses:
+            assert response.status_code == 200, (response.url.path, response.text)
+            assert response.json() == []
+
+
+@pytest.mark.asyncio
 async def test_parallel_shared_session_validation_is_read_only_and_deadlock_free(
     client: AsyncClient,
     session_maker: async_sessionmaker[AsyncSession],
