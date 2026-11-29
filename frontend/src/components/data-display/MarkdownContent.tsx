@@ -8,6 +8,7 @@ import { cn } from '@/utils/cn';
 import { useTheme } from '@/contexts/ThemeContext';
 import { CodeBlock } from '@/components/data-display/CodeBlock';
 import MermaidRenderer from '@/components/data-display/MermaidRenderer';
+import { TimelineViewerAction } from '@/components/timeline/TimelineFullscreenAction';
 import { FullscreenViewer } from '@/components/overlays/FullscreenViewer';
 import { useFullscreenViewer } from '@/hooks/useFullscreenViewer';
 import { LinkBadge } from '@/components/data-display/LinkBadge';
@@ -99,7 +100,9 @@ function ExpandableCodeBlock({ language, code, resolvedTheme }: ExpandableCodeBl
         </div>
       </button>
 
+      <TimelineViewerAction label={`Code · ${language}`} onOpen={viewer.openFrom} />
       <FullscreenViewer
+        returnFocus={viewer.returnFocus}
         open={viewer.isOpen}
         onOpenChange={viewer.setIsOpen}
         title={`Code — ${language}`}

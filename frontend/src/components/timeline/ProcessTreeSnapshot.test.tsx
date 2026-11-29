@@ -17,13 +17,32 @@ const capture: ProcessTreeNode[] = [
   independentRoot,
 ];
 
-function setup(processes = capture) {
+function setup(processes = capture, variant: 'row' | 'compact' | 'full' = 'full') {
   const user = userEvent.setup();
-  render(<ProcessTreeSnapshot hostname="WS-014" timestamp="2026-11-26T09:42:18Z" processes={processes} />, { wrapper: ThemeProvider });
+  render(<ProcessTreeSnapshot variant={variant} hostname="WS-014" timestamp="2026-11-26T09:42:18Z" processes={processes} />, { wrapper: ThemeProvider });
   return user;
 }
 
 describe('ProcessTreeSnapshot', () => {
+  it('summarizes the host, process count and alert source in Row mode', () => {
+    setup(capture, 'row');
+    expect(screen.getByText('WS-014 · 5 processes · Alert source: shell.exe (PID 7312)')).toBeVisible();
+    expect(screen.queryByRole('treegrid')).not.toBeInTheDocument();
+  });
+
+  it('limits Compact to three processes and opens the complete tree viewer', async () => {
+    const processes = capture.map((process) => ({ ...process, parent_id: null, is_alert_source: false }));
+    const user = setup(processes, 'compact');
+    const preview = within(screen.getByRole('treegrid', { name: 'Process tree' }));
+    expect(preview.getAllByRole('row')).toHaveLength(4);
+    expect(screen.queryByRole('searchbox', { name: 'Filter processes' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Maximize process tree' }));
+    const viewer = within(await screen.findByRole('dialog', { name: 'Process tree · WS-014' }));
+    expect(viewer.getByRole('searchbox', { name: 'Filter processes' })).toBeVisible();
+    expect(viewer.getAllByRole('row')).toHaveLength(processes.length + 1);
+  });
+
   it('opens a process from the keyboard and restores focus to its preview row on Escape', async () => {
     const user = setup([shell, root, independentRoot]);
     const preview = within(screen.getByRole('treegrid', { name: 'Process tree' }));

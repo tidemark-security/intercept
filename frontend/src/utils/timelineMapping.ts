@@ -25,6 +25,7 @@ export type TimelineItemType =
   | 'process'
   | 'process_tree'
   | 'ai_agent'
+  | 'ai_agent_session'
   | 'network_traffic'
   | 'registry_change'
   | 'forensic_artifact'
@@ -51,6 +52,7 @@ export const TIMELINE_ICONS: Record<TimelineItemType, React.ComponentType<any>> 
   process: Terminal,
   process_tree: GitFork,
   ai_agent: Bot,
+  ai_agent_session: Bot,
   network_traffic: Network,
   registry_change: Database,
   forensic_artifact: Microscope,
@@ -135,6 +137,11 @@ export const TIMELINE_ITEM_TYPE_CONFIG: Record<TimelineItemType, TimelineItemCon
     label: 'Process Tree',
     action: 'added',
   },
+  ai_agent_session: {
+    icon: TIMELINE_ICONS.ai_agent_session,
+    label: 'AI agent session',
+    action: 'recorded',
+  },
   ai_agent: {
     icon: TIMELINE_ICONS.ai_agent,
     label: 'AI agent activity',
@@ -192,11 +199,11 @@ export function getTimelineItemIcon(type: TimelineItemType | string): React.Comp
  */
 export const getTimelineIcon = getTimelineItemIcon;
 
-/**
- * Get the human-readable label for a timeline item type
- * @param type - The timeline item type
- * @returns Human-readable label
- */
+export function timelineFilterType(type: string | undefined) {
+  return type === 'ai_agent_session' ? 'ai_agent' : type;
+}
+
+/** Get the human-readable label for a timeline item type. */
 export function getTimelineItemLabel(type: TimelineItemType | string): string {
   const config = TIMELINE_ITEM_TYPE_CONFIG[type as TimelineItemType];
   return config?.label || 'Event';

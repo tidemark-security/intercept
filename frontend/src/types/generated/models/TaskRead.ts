@@ -3,6 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { AIAgentItem } from './AIAgentItem';
+import type { AIAgentSessionItem } from './AIAgentSessionItem';
 import type { AttachmentItem } from './AttachmentItem';
 import type { CaseItem } from './CaseItem';
 import type { DeletedItem } from './DeletedItem';
@@ -40,7 +41,7 @@ export type TaskRead = {
     linked_at?: (string | null);
     created_at: string;
     updated_at: string;
-    timeline_items?: (Record<string, (DeletedItem | AIAgentItem | InternalActorItem | ExternalActorItem | ThreatActorItem | AttachmentItem | CaseItem | EmailItem | LinkItem | NetworkTrafficItem | NoteItem | ObservableItem | ProcessItem | ProcessTreeItem | RegistryChangeItem | SystemItem | TTPItem)> | null);
+    timeline_items?: (Record<string, (DeletedItem | AIAgentItem | AIAgentSessionItem | InternalActorItem | ExternalActorItem | ThreatActorItem | AttachmentItem | CaseItem | EmailItem | LinkItem | NetworkTrafficItem | NoteItem | ObservableItem | ProcessItem | ProcessTreeItem | RegistryChangeItem | SystemItem | TTPItem)> | null);
     tags?: (Array<string> | null);
     readonly human_id: string;
 };

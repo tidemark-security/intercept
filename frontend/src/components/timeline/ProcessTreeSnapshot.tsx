@@ -1,12 +1,14 @@
 import { useCallback, useMemo, useRef, useState, type RefObject } from 'react';
 import { IconButton, Switch, TextField } from '@tidemark-security/ux';
 import { Maximize2, Search, X } from 'lucide-react';
+import { TimelineViewerAction } from './TimelineFullscreenAction';
 import { FullscreenViewer } from '@/components/overlays/FullscreenViewer';
 import type { ProcessTreeNode } from '@/types/generated/models/ProcessTreeNode';
 import { formatAbsoluteTime } from '@/utils/dateFormatters';
 import { PROCESS_TREE_UTC_FORMAT, ProcessSnapshotInspector } from './ProcessSnapshotInspector';
 import { ProcessTreeTable } from './ProcessTreeTable';
 import { getAttackPath, getProcessTreeRows, indexProcesses, type ProcessTreeRow } from './processTreeRows';
+import type { TimelineDetail } from './timelineDetail';
 
 function TreeControls({
   query,
@@ -61,15 +63,42 @@ function TreeControls({
   );
 }
 
+export function getProcessTreeSummary(processes: readonly ProcessTreeNode[], hostname?: string | null) {
+  const source = processes.find((process) => process.is_alert_source);
+  const count = `${processes.length} ${processes.length === 1 ? 'process' : 'processes'}`;
+  return [hostname, count, source && `Alert source: ${source.process_name} (PID ${source.process_id})`].filter(Boolean).join(' · ');
+}
+
 export function ProcessTreeSnapshot({
   processes,
   hostname,
   timestamp,
+  variant,
 }: {
   processes: readonly ProcessTreeNode[];
   hostname?: string | null;
   timestamp?: string;
+  variant: TimelineDetail;
 }) {
+  if (variant === 'row') {
+    return <span>{getProcessTreeSummary(processes, hostname)}</span>;
+  }
+
+  return <ProcessTreePreview processes={processes} hostname={hostname} timestamp={timestamp} variant={variant} />;
+}
+
+function ProcessTreePreview({
+  processes,
+  hostname,
+  timestamp,
+  variant,
+}: {
+  processes: readonly ProcessTreeNode[];
+  hostname?: string | null;
+  timestamp?: string;
+  variant: 'compact' | 'full';
+}) {
+  const compact = variant === 'compact';
   const processIndex = useMemo(() => indexProcesses(processes), [processes]);
   const attackPath = useMemo(() => getAttackPath(processIndex), [processIndex]);
   const hasAttackPath = attackPath.size > 0;
@@ -134,7 +163,7 @@ export function ProcessTreeSnapshot({
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-2">
-      {captured && (
+      {!compact && captured && (
         <div className="text-caption font-caption text-subtext-color">
           Captured <time dateTime={timestamp}>{captured}</time>
         </div>
@@ -145,8 +174,10 @@ export function ProcessTreeSnapshot({
         </p>
       ) : (
         <>
-          <div className="flex items-start gap-2">
+          {!compact && <div className="flex items-start gap-2">
             <TreeControls {...controls} inputRef={previewFilterRef} />
+          </div>}
+          <TimelineViewerAction label="Process tree" onOpen={opener => openViewer(opener)}>
             <IconButton
               ref={maximizeRef}
               type="button"
@@ -158,9 +189,9 @@ export function ProcessTreeSnapshot({
               title="Maximize process tree"
               onClick={(event) => openViewer(event.currentTarget)}
             />
-          </div>
+          </TimelineViewerAction>
           <div className="process-tree-scroll max-h-[27.5rem] min-w-0 overflow-auto border border-neutral-border">
-            <ProcessTreeTable {...tree} showStarted opensViewer onSelect={(id, row) => openViewer(row, id)} />
+            <ProcessTreeTable {...tree} rows={compact ? rows.slice(0, 3) : rows} showStarted={!compact} opensViewer onSelect={(id, row) => openViewer(row, id)} />
           </div>
 
           <FullscreenViewer

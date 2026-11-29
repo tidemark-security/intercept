@@ -14,6 +14,12 @@ export type UnifiedUser = app__api__routes__admin_auth__UserSummary | any;
 
 export type UnifiedEntity = AlertRead | CaseReadWithAlerts | TaskRead;
 
+export interface TimelineReplyDraft {
+  parentId: string;
+  text: string;
+  focusRequest: number;
+}
+
 export interface UnifiedTimelineProps {
   alertDetailLayout?: AlertDetailLayout;
   searchQuery?: string;
@@ -133,8 +139,8 @@ export interface UnifiedTimelineProps {
   /** Handler for files pasted from clipboard in the quick terminal */
   onPasteFiles?: (files: File[]) => void;
   
-  /** Optional callback to get the current reply parent ID for RightDock */
-  onReplyParentIdChange?: (parentId: string | null) => void;
+  /** Shared with the add-item dock so a saved reply closes its inline editor. */
+  replyState?: [TimelineReplyDraft | null, React.Dispatch<React.SetStateAction<TimelineReplyDraft | null>>];
   
   /** Whether quick terminal note submission is in progress */
   isSubmittingNote?: boolean;

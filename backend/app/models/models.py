@@ -18,7 +18,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.types import TypeDecorator
-from pydantic import AwareDatetime, EmailStr, StrictInt, computed_field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, AwareDatetime, EmailStr, StrictInt, computed_field, field_validator, model_validator
 from app.core.filename_safety import sanitize_attachment_filename
 from app.core.entity_ids import (
     ALERT_PREFIX,
@@ -735,6 +735,57 @@ class AIAgentItem(ItemBase):
     exit_code: Optional[int] = None
 
 
+class AgentSessionEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1)
+    time: Optional[str] = None
+
+
+class AgentSessionMessage(AgentSessionEntry):
+    type: Literal["user", "assistant"]
+    text: str
+
+
+class AgentSessionTool(AgentSessionEntry):
+    type: Literal["tool"]
+    kind: Literal["read", "write", "shell", "call", "other"]
+    tool: str = Field(min_length=1)
+    target: Optional[str] = None
+    outcome: Optional[Literal["Succeeded", "Failed", "Blocked"]] = None
+    exit: Optional[StrictInt] = None
+    output: Optional[str] = None
+
+
+class AgentSessionTranscript(BaseModel):
+    """Portable session JSON. Times retain their source precision and ordering."""
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1)
+    harness: Optional[str] = None
+    agent: Optional[str] = None
+    source: Optional[str] = None
+    user: Optional[str] = None
+    userEmail: Optional[str] = None
+    model: Optional[str] = None
+    started: Optional[str] = None
+    ended: Optional[str] = None
+    entries: List[Union[AgentSessionMessage, AgentSessionTool]]
+
+    @field_validator("entries")
+    @classmethod
+    def unique_entry_ids(cls, entries):
+        if len({entry.id for entry in entries}) != len(entries):
+            raise ValueError("Entry IDs must be unique within a session")
+        return entries
+
+
+class AIAgentSessionItem(ItemBase):
+    """A captured agent transcript, independently annotated on an entity timeline."""
+    type: Literal["ai_agent_session"] = "ai_agent_session"
+    session: AgentSessionTranscript
+
+
 class RegistryChangeItem(ItemBase):
     """Timeline item for Windows registry modifications."""
 
@@ -755,6 +806,7 @@ class RegistryChangeItem(ItemBase):
 AlertTimelineItem = Union[
     DeletedItem,
     AIAgentItem,
+    AIAgentSessionItem,
     InternalActorItem,
     ExternalActorItem,
     ThreatActorItem,
@@ -775,6 +827,7 @@ AlertTimelineItem = Union[
 CaseTimelineItem = Union[
     DeletedItem,
     AIAgentItem,
+    AIAgentSessionItem,
     InternalActorItem,
     ExternalActorItem,
     ThreatActorItem,
@@ -798,6 +851,7 @@ CaseTimelineItem = Union[
 TaskTimelineItem = Union[
     DeletedItem,
     AIAgentItem,
+    AIAgentSessionItem,
     InternalActorItem,
     ExternalActorItem,
     ThreatActorItem,

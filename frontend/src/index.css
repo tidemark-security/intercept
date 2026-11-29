@@ -9,9 +9,19 @@
  */
 
 html {
+  --timeline-rail-color: theme("colors.brand.800");
+  --timeline-guide-color: theme("colors.accent-3.600");
+  --timeline-rail-width: 1.5px;
+  --timeline-icon-size: 1.75rem;
+  --timeline-glyph-size: 1rem;
   height: 100vh;
   display: flex;
   flex-direction: column;
+}
+
+html[data-theme="light"] {
+  --timeline-rail-color: theme("colors.brand.1100");
+  --timeline-guide-color: theme("colors.accent-3.800");
 }
 
 :root[data-palette] ::selection {

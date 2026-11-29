@@ -8,6 +8,7 @@ import { convertTaskHumanIdToNumeric } from '@/utils/humanIdHelpers';
 import { DefaultPageLayout } from "@/components/layout/DefaultPageLayout";
 import { ThreeColumnLayout } from "@/components/layout/ThreeColumnLayout";
 import { getPersistedCollapsedState, getPersistedWidth, persistCollapsedState } from "@/components/layout/ColumnRail";
+import type { TimelineReplyDraft } from "@/components/timeline/UnifiedTimeline.types";
 import { UnifiedTimeline } from "@/components/timeline/UnifiedTimeline";
 import { RightDock } from '@/components/layout/RightDock';
 import { useTaskDetail } from "@/hooks/useTaskDetail";
@@ -102,8 +103,8 @@ function TaskDetailPage() {
   // Track newly created item for auto-scrolling
   const [scrollToItemId, setScrollToItemId] = useState<string | null>(null);
   
-  // Track active reply parent ID from UnifiedTimeline for RightDock
-  const [replyParentId, setReplyParentId] = useState<string | null>(null);
+  const replyState = useState<TimelineReplyDraft | null>(null);
+  const [reply, setReply] = replyState;
 
   // Automatically adjust visible columns based on screen size, dock state, and AI pane state
   useEffect(() => {
@@ -315,6 +316,7 @@ function TaskDetailPage() {
   const handleDockItemCreated = (itemId?: string) => {
     // Only auto-assign if we are creating a new item (not editing)
     if (!dockEditMode) {
+      if (reply) setReply(current => current?.parentId === reply.parentId ? null : current);
       checkAndAssignToMe();
     }
     handleItemCreated(itemId);
@@ -414,7 +416,7 @@ function TaskDetailPage() {
               onAiChatClick={handleToggleAiPane}
               onBackToList={handleBackToList}
               scrollToItemId={scrollToItemId}
-              onReplyParentIdChange={setReplyParentId}
+              replyState={replyState}
             />
           </div>
         }
@@ -428,7 +430,7 @@ function TaskDetailPage() {
               onItemCreated={handleDockItemCreated}
               editMode={dockEditMode}
               itemData={dockItemData}
-              parentItemId={replyParentId}
+              parentItemId={reply?.parentId}
               pendingFiles={pendingFiles}
               onPendingFilesConsumed={clearPendingFiles}
             />

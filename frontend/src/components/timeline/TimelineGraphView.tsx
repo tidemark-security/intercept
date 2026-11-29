@@ -1,3 +1,6 @@
+import { TimelineStatusIndicators, timelineItemStatusClass } from '@/components/data-display/TimelineItemAppearance';
+import { getTimelineItemPreview } from './timelineItemPreview';
+import { DeletedTimelineItem } from './DeletedTimelineItem';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   addEdge,
@@ -1377,12 +1380,11 @@ function TimelineGraphNodeCard({ id, data, selected, isConnectable, width, heigh
   const Icon = getTimelineItemIcon(data.itemIconType || 'note');
   const graphActions = React.useContext(TimelineGraphActionsContext);
   const isAutoSize = data.autoSize === true;
-  const isTombstoneNode = isDeletedItem(data.item);
   const isCompactCardPreview = data.itemType !== 'note';
   const connectorsVisible = graphActions?.connectorsVisible === true;
   const hiddenByFilter = data.hiddenByFilter === true;
   const showItemMutationActions = !data.itemActionsReadOnly;
-  const onEditItem = data.item.type === 'ai_agent' ? undefined : graphActions?.onEditItem;
+  const onEditItem = graphActions?.onEditItem;
   const hasItemMutationActions = showItemMutationActions && Boolean(
     graphActions?.onFlagItem ||
     graphActions?.onHighlightItem ||
@@ -1466,13 +1468,9 @@ function TimelineGraphNodeCard({ id, data, selected, isConnectable, width, heigh
         )}
       </div>
       <div className="flex min-h-0 w-full grow flex-col overflow-hidden rounded-md border border-solid border-neutral-border bg-default-background/70">
-        {isTombstoneNode ? (
-          <div
-            aria-label="Deleted timeline item"
-            className="flex min-h-0 w-full flex-1 items-center justify-center gap-3 p-6 text-subtext-color"
-          >
-            <Trash2 className="h-12 w-12" />
-            <span className="text-body font-body text-subtext-color">This item has been deleted</span>
+        {isDeletedItem(data.item) ? (
+          <div aria-label="Deleted timeline item" className="w-full overflow-auto p-2">
+            <DeletedTimelineItem item={data.item} variant="full" />
           </div>
         ) : (
           <GraphNodePreviewScroller isCompactCardPreview={isCompactCardPreview}>
@@ -1484,6 +1482,8 @@ function TimelineGraphNodeCard({ id, data, selected, isConnectable, width, heigh
                 entityId={data.entityId}
                 entityType={data.entityType}
                 sortBy={data.sortBy}
+                variant="full"
+                bodyOnly
                 compactPreview
                 hideReplies
               />
@@ -2735,8 +2735,11 @@ function TimelineGraphViewInner({
           <span className="text-heading-3 font-heading-3 text-default-font">Timeline items</span>
           <span className="text-caption font-caption text-subtext-color">{stagedItems.length} available</span>
         </div>
-        <div className="flex min-h-0 grow flex-col gap-2 overflow-auto p-3">
+        <div role="group" aria-label="Available timeline items" className="flex min-h-0 grow flex-col gap-2 overflow-y-auto p-3">
           {stagedItems.length > 0 ? stagedItems.map((item) => {
+            const type = item.type || 'note';
+            const Icon = getTimelineItemIcon(type);
+            const { summary, note } = getTimelineItemPreview(item);
             return (
               <div
                 key={item.id}
@@ -2745,7 +2748,8 @@ function TimelineGraphViewInner({
                 tabIndex={0}
                 aria-pressed={selectedItemId === item.id}
                 className={cn(
-                  'flex cursor-grab flex-col gap-2 rounded-md border border-solid border-neutral-border bg-neutral-0 px-3 py-3 text-left active:cursor-grabbing',
+                  'flex w-full min-w-0 shrink-0 cursor-grab flex-col gap-1 rounded-md border border-neutral-border bg-neutral-0 px-3 py-2 text-left active:cursor-grabbing',
+                  timelineItemStatusClass(item),
                   selectedItemId === item.id && 'border-brand-primary ring-2 ring-brand-primary/40',
                 )}
                 onClick={() => {
@@ -2772,16 +2776,13 @@ function TimelineGraphViewInner({
                 }}
                 onDragEnd={() => setIsDraggingTimelineItem(false)}
               >
-                <TimelineItemRenderer
-                  item={item}
-                  index={0}
-                  total={1}
-                  entityId={entityId}
-                  entityType={entityType}
-                  sortBy={sortBy}
-                  variant="super-compact"
-                  hideReplies
-                />
+                <span className="flex items-center gap-1.5 text-caption font-caption text-subtext-color">
+                  <Icon size={14} aria-hidden="true" />
+                  {getTimelineItemLabel(type)}
+                  <TimelineStatusIndicators flagged={item.flagged} highlighted={item.highlighted} />
+                </span>
+                <span className="line-clamp-2 break-words text-body-bold font-body-bold text-default-font">{summary}</span>
+                {note && <span className="truncate text-caption font-caption text-subtext-color" title={note}>{note}</span>}
               </div>
             );
           }) : (

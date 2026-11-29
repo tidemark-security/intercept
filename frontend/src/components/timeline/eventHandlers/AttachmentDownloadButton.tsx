@@ -37,12 +37,13 @@ export function DownloadButton({ item, entityId, entityType }: DownloadButtonPro
 
   return (
     <Button
-      variant="brand-primary"
+      variant="neutral-tertiary"
       size="small"
       icon={isDownloading ? <Loader className="animate-spin" /> : <Download />}
       onClick={handleDownload}
       disabled={isDownloading}
     >
+      Download
     </Button>
   );
 }

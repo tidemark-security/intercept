@@ -14,4 +14,5 @@ export { ReferenceBadge } from './ReferenceBadge';
 export { SemiDonutChart } from '@tidemark-security/ux';
 export { Table } from './Table';
 export { Tag } from './Tag';
+export { TimelineRail, TimelineStatusIndicators, TimelineTypeIcon } from './TimelineItemAppearance';
 export { TreeView } from './TreeView';

@@ -5,16 +5,14 @@
  * Systems display hostname, IP, and risk indicators.
  */
 
-import React from 'react';
 import type { TimelineItem } from '@/types/timeline';
 import type { SystemItem } from '@/types/generated/models/SystemItem';
 import { getSystemTypeIcon, getSystemTypeLabel } from '@/utils/systemTypeIcons';
 
-import { Badge } from '@/components/data-display/Badge';
-import type { CardConfig, CardFactoryOptions, CardSystem, ItemCharacteristic } from '../TimelineCardFactory';
+import type { CardConfig, CardFactoryOptions, ItemCharacteristic } from '../TimelineCardFactory';
 import { processCharacteristics } from '../TimelineCardFactory';
 
-import { Biohazard, ChevronsUp, Cpu, Factory, Globe, Key } from 'lucide-react';
+import { Biohazard, ChevronsUp, Factory, Globe, Key } from 'lucide-react';
 /**
  * Check if item is a SystemItem
  */
@@ -89,6 +87,15 @@ export function handleSystemItem(
     throw new Error('Item is not a SystemItem');
   }
 
+  if (options.variant === 'row') {
+    const risk = Object.entries(SYSTEM_CHARACTERISTICS)
+      .find(([key]) => item[key as keyof SystemItem] === true)?.[1].accentText;
+    return {
+      rowSummary: [item.hostname, item.ip_address, risk].filter(Boolean).join(' · ') || 'Unknown System',
+    };
+  }
+
+  const compact = options.variant === 'compact';
   const Icon = getSystemTypeIcon(item.system_type);
   const IconComponent = <Icon />;
 
@@ -99,16 +106,16 @@ export function handleSystemItem(
 
   return {
     title: item.hostname || 'Unknown System',
-    line2: getSystemTypeLabel(item.system_type),
-    line2Icon: <Icon />,
+    line2: compact ? accentText : getSystemTypeLabel(item.system_type),
+    line2Icon: compact ? undefined : <Icon />,
     line1: item.ip_address || undefined,
     line1Icon: item.ip_address ? <Globe /> : undefined,
-    characterFlags,
-    accentText,
+    characterFlags: compact ? undefined : characterFlags,
+    accentText: undefined,
     accentIcon,
     baseIcon: IconComponent,
     system: color,
-    size: options.size || 'large',
+    size: options.size || (compact ? 'small' : 'large'),
     actionButtons: options.actionButtons,
     _item: item,
   };

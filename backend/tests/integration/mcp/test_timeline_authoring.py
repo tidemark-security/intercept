@@ -12,7 +12,7 @@ from sqlmodel import select
 from app.mcp import timeline_tools, tools
 from app.mcp.server import mcp
 from app.models.enums import AccountType, UserRole
-from app.models.models import Actor, Alert, Case, ProcessTreeNode, Task
+from app.models.models import Actor, AgentSessionTranscript, Alert, Case, ProcessTreeNode, Task
 
 
 pytestmark = pytest.mark.asyncio
@@ -33,11 +33,11 @@ async def call(name, **arguments):
 
 
 async def test_describe_exposes_target_specific_types_and_disallows_server_fields():
-    for kind, count in {"case": 19, "alert": 16, "task": 16}.items():
+    for kind, count in {"case": 20, "alert": 17, "task": 17}.items():
         discovery = await call("describe_timeline_item", target_kind=kind)
         types = {entry["item_type"] for entry in discovery["item_types"]}
         assert len(types) == count
-        assert "ai_agent" in types
+        assert {"ai_agent", "ai_agent_session"} <= types
         assert "deleted" not in types
         assert "process_tree" in types
         assert ("task" in types) == (kind == "case")
@@ -166,6 +166,8 @@ async def test_ordinary_types_preview_commit_and_read_back(analyst, session_make
             **fields,
             "processes": [ProcessTreeNode.model_validate(node).model_dump(mode="json") for node in fields["processes"]],
         }
+    if item_type == "ai_agent_session":
+        expected_fields = {"session": AgentSessionTranscript.model_validate(fields["session"]).model_dump(mode="json")}
     assert preview["fields"] == expected_fields
     committed = await call("add_timeline_item", **args, commit=True)
     assert committed["mode"] == "committed"

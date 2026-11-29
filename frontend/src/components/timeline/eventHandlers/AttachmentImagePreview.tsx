@@ -1,7 +1,9 @@
+import { ApiError } from '@/types/generated/core/ApiError';
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Check, Copy, Download } from 'lucide-react';
 
+import { TimelineViewerAction } from '@/components/timeline/TimelineFullscreenAction';
 import { FullscreenViewer } from '@/components/overlays/FullscreenViewer';
 import { useToast } from '@/contexts/ToastContext';
 import { QUERY_STALE_TIMES } from '@/config/queryConfig';
@@ -12,15 +14,16 @@ import { isImageAttachment } from '@/utils/fileLanguage';
 
 import { getAttachmentDownloadDetails, triggerBrowserDownload, type AttachmentEntityType } from './attachmentDownload';
 import { AttachmentPreviewLimitNotice } from './AttachmentPreviewLimitNotice';
+import type { TimelineDetail } from '../timelineDetail';
 
 interface AttachmentImagePreviewProps {
   item: AttachmentItem;
   entityId: number;
   entityType: AttachmentEntityType;
-  variant?: 'default' | 'tiny';
+  variant: TimelineDetail;
 }
 
-export function AttachmentImagePreview({ item, entityId, entityType, variant = 'default' }: AttachmentImagePreviewProps) {
+export function AttachmentImagePreview({ item, entityId, entityType, variant }: AttachmentImagePreviewProps) {
   const { showToast } = useToast();
   const viewer = useFullscreenViewer();
   const { limits } = useAttachmentLimits();
@@ -34,17 +37,18 @@ export function AttachmentImagePreview({ item, entityId, entityType, variant = '
   const itemId = item.id;
   const filename = item.file_name || 'attachment';
   const tooLarge = (item.file_size ?? 0) > limits.max_image_preview_size_bytes;
-  const isTiny = variant === 'tiny';
+  const compact = variant === 'compact';
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ['attachment-download', entityType, entityId, itemId],
     queryFn: async () => {
       return getAttachmentDownloadDetails(entityType, entityId, itemId as string);
     },
-    enabled: isImageAttachment(item) && item.upload_status === 'COMPLETE' && Boolean(itemId) && !tooLarge,
+    enabled: variant !== 'row' && isImageAttachment(item) && item.upload_status === 'COMPLETE' && Boolean(itemId) && !tooLarge,
     staleTime: QUERY_STALE_TIMES.REALTIME,
     refetchOnWindowFocus: false,
-    retry: false,
+    retry: (attempt, error) => attempt < 2 && error instanceof ApiError && error.status === 503,
+    retryDelay: 1000,
   });
 
   React.useEffect(() => {
@@ -55,7 +59,7 @@ export function AttachmentImagePreview({ item, entityId, entityType, variant = '
     };
   }, []);
 
-  if (!isImageAttachment(item) || item.upload_status !== 'COMPLETE' || !itemId) {
+  if (variant === 'row' || !isImageAttachment(item) || item.upload_status !== 'COMPLETE' || !itemId) {
     return null;
   }
 
@@ -65,7 +69,7 @@ export function AttachmentImagePreview({ item, entityId, entityType, variant = '
         fileSizeBytes={item.file_size}
         limitBytes={limits.max_image_preview_size_bytes}
         attachmentTypeLabel="image attachment"
-        variant={variant}
+        variant={compact ? 'tiny' : 'default'}
       />
     );
   }
@@ -167,7 +171,7 @@ export function AttachmentImagePreview({ item, entityId, entityType, variant = '
   };
 
   if (isLoading && !data) {
-    return <div className={isTiny ? "h-12 w-full animate-pulse rounded bg-neutral-100" : "h-[180px] w-full animate-pulse rounded-md bg-neutral-100"} aria-hidden="true" />;
+    return <div className={compact ? "h-20 w-32 max-w-full animate-pulse rounded bg-neutral-100" : "h-[180px] w-full animate-pulse rounded-md bg-neutral-100"} aria-hidden="true" />;
   }
 
   if (!data || imageError) {
@@ -178,22 +182,24 @@ export function AttachmentImagePreview({ item, entityId, entityType, variant = '
     <>
       <button
         type="button"
-        className={isTiny
-          ? "h-12 w-full overflow-hidden rounded border border-neutral-border bg-neutral-50 text-left transition hover:border-neutral-400"
+        className={compact
+          ? "h-20 w-32 max-w-full overflow-hidden rounded border border-neutral-border bg-neutral-50 text-left transition hover:border-neutral-400"
           : "w-full overflow-hidden rounded-md border border-neutral-border bg-neutral-50 text-left transition hover:border-neutral-400"}
         onClick={viewer.open}
       >
         <img
           src={data.downloadUrl}
           alt={filename}
-          className={isTiny ? "h-full w-full object-cover" : "w-full object-contain"}
-          style={isTiny ? undefined : { maxHeight: 250 }}
+          className={compact ? "h-full w-full object-contain" : "w-full object-contain"}
+          style={compact ? undefined : { maxHeight: 250 }}
           onLoad={handleImageLoad}
           onError={handleImageError}
         />
       </button>
 
+      <TimelineViewerAction label={filename} onOpen={viewer.openFrom} />
       <FullscreenViewer
+        returnFocus={viewer.returnFocus}
         open={viewer.isOpen}
         onOpenChange={viewer.setIsOpen}
         title={filename}

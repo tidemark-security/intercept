@@ -73,3 +73,29 @@ async def test_ai_agent_timeline_round_trip(
 
     response = await client.post(f"{entity_path}/timeline", json={**event, "activity": "invalid"})
     assert response.status_code == 400
+
+    transcript = {
+        "id": "external-session", "user": "Analyst", "userEmail": "analyst@example.test",
+        "entries": [
+            {"type": "user", "id": "prompt", "text": "Review the report"},
+            {"type": "tool", "id": "tool", "kind": "read", "tool": "read_file", "exit": 0, "output": "OK"},
+            {"type": "assistant", "id": "answer", "text": "Report reviewed"},
+        ],
+    }
+    response = await client.post(f"{entity_path}/timeline", json={"type": "ai_agent_session", "session": transcript})
+    assert response.status_code == 200, response.text
+    session_item = next(item for item in response.json()["timeline_items"].values() if item["type"] == "ai_agent_session")
+    session_id = session_item["id"]
+    assert session_id != transcript["id"]
+    response = await client.put(f"{entity_path}/timeline/{session_id}", json={
+        "type": "ai_agent_session", "session": transcript, "description": "Verified the transcript",
+    })
+    assert response.status_code == 200, response.text
+    stored = (await client.get(entity_path)).json()["timeline_items"][session_id]
+    assert stored["description"] == "Verified the transcript"
+    assert [entry["type"] for entry in stored["session"]["entries"]] == ["user", "tool", "assistant"]
+    assert stored["session"]["entries"][1]["exit"] == 0
+    response = await client.post(f"{entity_path}/timeline", json={
+        "type": "ai_agent_session", "session": {**transcript, "entries": [transcript["entries"][0]] * 2},
+    })
+    assert response.status_code == 400

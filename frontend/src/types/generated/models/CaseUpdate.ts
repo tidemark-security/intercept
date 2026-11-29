@@ -3,6 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { AIAgentItem } from './AIAgentItem';
+import type { AIAgentSessionItem } from './AIAgentSessionItem';
 import type { AlertItem } from './AlertItem';
 import type { AttachmentItem } from './AttachmentItem';
 import type { CaseAlertClosureUpdate } from './CaseAlertClosureUpdate';
@@ -35,7 +36,7 @@ export type CaseUpdate = {
     priority?: (Priority | null);
     assignee?: (string | null);
     tags?: (Array<string> | null);
-    timeline_items?: (Record<string, (DeletedItem | AIAgentItem | InternalActorItem | ExternalActorItem | ThreatActorItem | AlertItem | AttachmentItem | CaseItem | EmailItem | ForensicArtifactItem | LinkItem | NetworkTrafficItem | NoteItem | ObservableItem | ProcessItem | ProcessTreeItem | RegistryChangeItem | SystemItem | TaskItem | TTPItem)> | null);
+    timeline_items?: (Record<string, (DeletedItem | AIAgentItem | AIAgentSessionItem | InternalActorItem | ExternalActorItem | ThreatActorItem | AlertItem | AttachmentItem | CaseItem | EmailItem | ForensicArtifactItem | LinkItem | NetworkTrafficItem | NoteItem | ObservableItem | ProcessItem | ProcessTreeItem | RegistryChangeItem | SystemItem | TaskItem | TTPItem)> | null);
     /**
      * Migration-only override for the case closure timestamp
      */

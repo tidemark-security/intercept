@@ -11,7 +11,6 @@ import { TagsManager } from "@/components/forms/TagsManager";
 import { Button } from "@/components/buttons/Button";
 import { CopyableTimestamp } from "@/components/data-display/CopyableTimestamp";
 import MarkdownContent from "@/components/data-display/MarkdownContent";
-import { TimelineDescriptionBlock } from "@/components/timeline/TimelineDescriptionBlock";
 import { useTheme } from "@/contexts/ThemeContext";
 import { alertStatusToUIState, caseStatusToUIState, taskStatusToUIState, priorityToUIPriority } from "@/utils/statusHelpers";
 import { getTaskDueStatus, type TaskDueStatus } from "@/utils/taskDueStatus";
@@ -318,7 +317,7 @@ export function EntityMetadataCard({
         </h2>
       )}
 
-      <div className={cn("grid min-w-0 gap-3", styles.columns, !isDetailVariant && "border-t border-solid border-neutral-border pt-3")}>
+      <div className={cn("grid min-w-0 gap-3", styles.columns, !isDetailVariant && "pt-1")}>
         <div className="flex min-w-0 flex-col">
           {assigneeField}
           <MetaField label="Status" icon={<Activity className="h-3.5 w-3.5" />}>
@@ -373,16 +372,7 @@ export function EntityMetadataCard({
           {beforeDescription}
           {descriptionSection}
         </>
-      ) : (descriptionSection || tagContent || parentCaseAction) ? (
-        <TimelineDescriptionBlock
-          variant="timeline"
-          className="border-t"
-          actionButtons={parentCaseAction}
-          tagContent={tagContent}
-        >
-          {descriptionSection}
-        </TimelineDescriptionBlock>
-      ) : null}
+      ) : <>{descriptionSection}{tagContent}{parentCaseAction}</>}
     </div>
   );
 }

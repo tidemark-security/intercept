@@ -75,7 +75,7 @@ export function LinkButton({
       size={size}
       onClick={handleClick}
       className={className}
-      aria-label={tooltip}
+      aria-label={tooltip || href}
     />
   );
 

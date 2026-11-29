@@ -1,6 +1,10 @@
 "use client";
 
+import type { TimelineDetail } from '@/components/timeline/timelineDetail';
+
 import React, { RefObject } from "react";
+import * as Popover from "@radix-ui/react-popover";
+import { usePortalContainer } from "@/contexts/PortalContainerContext";
 import { useBreakpointContext } from "@/contexts/BreakpointContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { cn } from "@/utils/cn";
@@ -128,9 +132,8 @@ interface EntityHeaderRootProps
   picerlStages?: PICERLStage[];
   selectedPICERLStage?: PICERLStage;
   onPICERLStageChange?: (stage: PICERLStage | undefined) => void;
-  hasLinkedEntityCards?: boolean;
-  onCollapseLinkedEntityCards?: () => void;
-  onExpandLinkedEntityCards?: () => void;
+  timelineDetail?: TimelineDetail;
+  onTimelineDetailChange?: (detail: TimelineDetail) => void;
   // Mobile back button
   showBackButton?: boolean;
   onBackClick?: () => void;
@@ -195,9 +198,8 @@ const EntityHeaderRoot = React.forwardRef<
     picerlStages = [],
     selectedPICERLStage,
     onPICERLStageChange,
-    hasLinkedEntityCards = false,
-    onCollapseLinkedEntityCards,
-    onExpandLinkedEntityCards,
+    timelineDetail,
+    onTimelineDetailChange,
     showBackButton = false,
     onBackClick,
     scrollContainerRef: _scrollContainerRef,
@@ -211,6 +213,7 @@ const EntityHeaderRoot = React.forwardRef<
   ref
 ) {
   const { resolvedTheme } = useTheme();
+  const portalContainer = usePortalContainer();
   const { isMobile, isTablet } = useBreakpointContext();
   const isDarkTheme = resolvedTheme === "dark";
 
@@ -242,6 +245,7 @@ const EntityHeaderRoot = React.forwardRef<
   const viewerGroupRef = React.useRef<HTMLDivElement>(null);
   const inlineActionsRef = React.useRef<HTMLDivElement>(null);
   const timelineControlsRef = React.useRef<HTMLButtonElement>(null);
+  const controlsPanelRef = React.useRef<HTMLDivElement>(null);
 
   React.useLayoutEffect(() => {
     const row = titleRowRef.current;
@@ -425,50 +429,30 @@ const EntityHeaderRoot = React.forwardRef<
           }
         }}
       >
-        <ToggleGroup.Item
-          icon={<List />}
-          value="timeline"
-          aria-label="Timeline"
-          tooltip={timelineModeLabelIndex > 0 ? "Timeline" : undefined}
-          className={cn(TIMELINE_MODE_ITEM_CLASS_NAME, timelineModeLabelIndex >= 1 && "gap-0")}
-        >
-          <AdaptiveToggleLabel
-            labels={['Timeline']}
-            labelIndex={timelineModeLabelIndex}
-            onLabelIndexChange={(labelIndex) => updateTimelineModeLabelIndex('timeline', labelIndex)}
-            srLabel="Timeline"
-          />
-        </ToggleGroup.Item>
-        <ToggleGroup.Item
-          disabled={graphViewDisabled}
-          icon={<Network />}
-          value="graph"
-          aria-label="Graph"
-          tooltip={timelineModeLabelIndex > 0 ? "Graph" : undefined}
-          className={cn(TIMELINE_MODE_ITEM_CLASS_NAME, timelineModeLabelIndex >= 1 && "gap-0")}
-        >
-          <AdaptiveToggleLabel
-            labels={['Graph']}
-            labelIndex={timelineModeLabelIndex}
-            onLabelIndexChange={(labelIndex) => updateTimelineModeLabelIndex('graph', labelIndex)}
-            srLabel="Graph"
-          />
-        </ToggleGroup.Item>
-        <ToggleGroup.Item
-          disabled={swimlaneViewDisabled}
-          icon={<Columns3 />}
-          value="swimlane"
-          aria-label="Swimlane"
-          tooltip={timelineModeLabelIndex > 0 ? "Swimlane" : undefined}
-          className={cn(TIMELINE_MODE_ITEM_CLASS_NAME, timelineModeLabelIndex >= 1 && "gap-0")}
-        >
-          <AdaptiveToggleLabel
-            labels={['Swimlane']}
-            labelIndex={timelineModeLabelIndex}
-            onLabelIndexChange={(labelIndex) => updateTimelineModeLabelIndex('swimlane', labelIndex)}
-            srLabel="Swimlane"
-          />
-        </ToggleGroup.Item>
+        {[
+          { value: "timeline", label: "Timeline", icon: List, disabled: false },
+          { value: "graph", label: "Graph", icon: Network, disabled: graphViewDisabled },
+          { value: "swimlane", label: "Swimlane", icon: Columns3, disabled: swimlaneViewDisabled },
+        ].map(({ value, label, icon: Icon, disabled }) => (
+          <ToggleGroup.Item
+            key={value}
+            value={value}
+            icon={<Icon />}
+            disabled={disabled}
+            aria-label={label}
+            tooltip={variant === "desktop" && timelineModeLabelIndex > 0 ? label : undefined}
+            className={variant === "compact" ? "flex-auto" : cn(TIMELINE_MODE_ITEM_CLASS_NAME, timelineModeLabelIndex >= 1 && "gap-0")}
+          >
+            {variant === "compact" ? label : (
+              <AdaptiveToggleLabel
+                labels={[label]}
+                labelIndex={timelineModeLabelIndex}
+                onLabelIndexChange={(labelIndex) => updateTimelineModeLabelIndex(value, labelIndex)}
+                srLabel={label}
+              />
+            )}
+          </ToggleGroup.Item>
+        ))}
       </ToggleGroup>
     );
   };
@@ -487,11 +471,9 @@ const EntityHeaderRoot = React.forwardRef<
         picerlStages={picerlStages}
         selectedPICERLStage={selectedPICERLStage}
         onPICERLStageChange={onPICERLStageChange}
-        hasLinkedEntityCards={hasLinkedEntityCards}
-        onCollapseLinkedEntityCards={onCollapseLinkedEntityCards}
-        onExpandLinkedEntityCards={onExpandLinkedEntityCards}
-        buttonSize={variant === "desktop" ? "medium" : "small"}
-        className={variant === "compact" ? "border-t-0 pt-0" : undefined}
+        detail={timelineDetail}
+        onDetailChange={onTimelineDetailChange}
+        inPopover={variant === "compact"}
         disabled={timelineItems.length === 0}
         leadingContent={renderTimelineViewToggle(variant)}
       />
@@ -830,29 +812,40 @@ const EntityHeaderRoot = React.forwardRef<
         )}
         {renderHeaderActions("inline")}
         {isCompactHeader ? (
-          <DropdownMenuRoot modal={false}>
-            <DropdownMenuTrigger asChild={true}>
+          <Popover.Root>
+            <Popover.Trigger asChild>
               <IconButton
                 ref={timelineControlsRef}
-                className="ml-auto h-9 w-9 flex-none"
+                className="ml-auto h-9 w-9 flex-none bg-default-background active:bg-neutral-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-border"
                 icon={<SlidersHorizontal />}
                 aria-label="Timeline controls"
                 title="Timeline controls"
                 variant="neutral-secondary"
               />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              side="bottom"
-              sideOffset={8}
-              className="max-h-[min(36rem,calc(100vh-7rem))] w-[min(42rem,calc(100vw-2rem))] overflow-y-auto border border-neutral-border bg-default-background p-3 shadow-accent-1-shadow-sm"
-            >
-              <div className="flex min-w-0 flex-col gap-3">
-                {!compactActionsInline && renderHeaderActions("compact")}
-                {renderTimelineFilter("compact")}
-              </div>
-            </DropdownMenuContent>
-          </DropdownMenuRoot>
+            </Popover.Trigger>
+            <Popover.Portal container={portalContainer}>
+              <Popover.Content
+                ref={controlsPanelRef}
+                tabIndex={-1}
+                onOpenAutoFocus={(event) => {
+                  // Announce the panel before tabbing into controls that open tooltips on focus.
+                  event.preventDefault();
+                  controlsPanelRef.current?.focus();
+                }}
+                aria-label="Timeline controls"
+                align="end"
+                side="bottom"
+                sideOffset={8}
+                collisionPadding={8}
+                className="z-[var(--z-popover)] max-h-[var(--radix-popover-content-available-height)] w-[min(42rem,var(--radix-popover-content-available-width))] overflow-y-auto overscroll-contain rounded-md border border-neutral-border bg-default-background p-3 shadow-neutral-200-shadow-medium"
+              >
+                <div className="flex w-full min-w-0 flex-col gap-3">
+                  {!compactActionsInline && renderHeaderActions("compact")}
+                  {renderTimelineFilter("compact")}
+                </div>
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
         ) : null}
       </div>
       {!isCompactHeader ? (

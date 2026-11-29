@@ -15,6 +15,8 @@ export type TimelineItemType =
   | "network_traffic"
   | "process"
   | "process_tree"
+  | "ai_agent"
+  | "ai_agent_session"
   | "registry_change"
   | "ttp"
   | "forensic_artifact"

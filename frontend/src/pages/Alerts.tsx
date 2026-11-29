@@ -13,6 +13,7 @@ import { DefaultPageLayout } from "@/components/layout/DefaultPageLayout";
 import { EntityQueueLayout } from "@/components/layout/EntityQueueLayout";
 import { getPersistedWidth } from "@/components/layout/ColumnRail";
 import { EntityList } from "@/components/data-display/EntityList";
+import type { TimelineReplyDraft } from "@/components/timeline/UnifiedTimeline.types";
 import { UnifiedTimeline } from "@/components/timeline/UnifiedTimeline";
 import { RightDock } from '@/components/layout/RightDock';
 import { BulkActionModal } from "@/components/entities/BulkActionModal";
@@ -161,8 +162,8 @@ function Alerts() {
   // Track newly created item for auto-scrolling (works with any sort order)
   const [scrollToItemId, setScrollToItemId] = useState<string | null>(null);
   
-  // Track active reply parent ID from AlertTimeline for RightDock
-  const [replyParentId, setReplyParentId] = useState<string | null>(null);
+  const replyState = useState<TimelineReplyDraft | null>(null);
+  const [reply, setReply] = replyState;
 
   // Reactive breakpoint state and column navigation helpers
   const breakpoint = useBreakpoint();
@@ -616,6 +617,7 @@ function Alerts() {
   const handleDockItemCreated = (itemId?: string) => {
     // Only auto-assign if we are creating a new item (not editing)
     if (!dockEditMode) {
+      if (reply) setReply(current => current?.parentId === reply.parentId ? null : current);
       checkAndAssignToMe();
     }
     handleItemCreated(itemId);
@@ -774,7 +776,7 @@ function Alerts() {
             isSubmittingNote={quickTerminalMutation.isPending}
             onBackToList={handleBackToList}
             scrollToItemId={scrollToItemId}
-            onReplyParentIdChange={setReplyParentId}
+            replyState={replyState}
             onUpdateTags={isAuditor ? undefined : handleUpdateTags}
             onAcceptTriageRecommendation={isAuditor ? undefined : handleAcceptTriageRecommendation}
             onRejectTriageRecommendation={isAuditor ? undefined : handleRejectTriageRecommendation}
@@ -803,7 +805,7 @@ function Alerts() {
               onItemCreated={handleDockItemCreated}
               editMode={dockEditMode}
               itemData={dockItemData}
-              parentItemId={replyParentId}
+              parentItemId={reply?.parentId}
               pendingFiles={pendingFiles}
               onPendingFilesConsumed={clearPendingFiles}
             />

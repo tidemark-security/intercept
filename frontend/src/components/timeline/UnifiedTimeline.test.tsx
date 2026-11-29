@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithProviders } from "../../../tests/test-utils";
@@ -113,6 +114,103 @@ function renderAlertTimeline(status: AlertStatus) {
 }
 
 describe("UnifiedTimeline", () => {
+  it("defaults to Full and remembers the detail button choice for the selected entity", async () => {
+    const user = userEvent.setup();
+    const renderTimeline = (entity: AlertRead) => (
+      <UnifiedTimeline
+        entityDetail={entity}
+        entityType="alert"
+        selectedEntityId={entity.id}
+        currentUser="admin"
+        isLoading={false}
+        error={null}
+        users={[]}
+        usersLoading={false}
+        mode="readonly"
+      />
+    );
+    const alert = {
+      ...baseAlert,
+      timeline_items: {
+        coverage: {
+          id: 'coverage', type: 'note' as const, description: 'Timeline detail fixture',
+          timestamp: '2026-01-02T00:00:00Z', created_at: '2026-01-03T00:00:00Z',
+        },
+        earlierEvent: {
+          id: 'earlier', type: 'note' as const, description: 'Earlier event',
+          timestamp: '2026-01-01T00:00:00Z', created_at: '2026-01-04T00:00:00Z',
+        },
+      },
+    };
+    const { rerender } = renderWithProviders(renderTimeline(alert));
+    const detail = within(screen.getByRole('group', { name: 'Timeline detail' }));
+    const row = detail.getByRole('radio', { name: 'Row' });
+    const compact = detail.getByRole('radio', { name: 'Compact' });
+    const full = detail.getByRole('radio', { name: 'Full' });
+    expect(full).toBeChecked();
+    await user.click(compact);
+    expect(compact).toBeChecked();
+    row.focus();
+    await user.keyboard(' ');
+    expect(row).toBeChecked();
+    const table = screen.getByRole('table', { name: 'Timeline items' });
+    const itemIds = () => within(table).getAllByRole('row').slice(1).map(item => item.id);
+    expect(itemIds()).toEqual(['timeline-item-earlier', 'timeline-item-coverage']);
+    await user.click(screen.getByRole('button', { name: 'Sort Oldest first' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Oldest recorded first' }));
+    expect(itemIds()).toEqual(['timeline-item-coverage', 'timeline-item-earlier']);
+
+    rerender(renderTimeline({ ...alert, id: 42 }));
+    expect(full).toBeChecked();
+    expect(screen.queryByRole('table', { name: 'Timeline items' })).not.toBeInTheDocument();
+    rerender(renderTimeline(alert));
+    expect(row).toBeChecked();
+  });
+
+  it("shows individual rows and suspends grouping until card detail is selected again", async () => {
+    const user = userEvent.setup();
+    const first = {
+      id: 'first', type: 'note' as const, description: 'Matching evidence',
+      timestamp: '2026-01-02T00:00:00Z', created_at: '2026-01-02T00:00:00Z',
+    };
+    const second = { ...first, id: 'second', created_at: '2026-01-02T00:00:00.400Z' };
+    renderWithProviders(
+      <UnifiedTimeline
+        entityDetail={{ ...baseAlert, timeline_items: { first, second } }}
+        entityType="alert"
+        selectedEntityId={baseAlert.id}
+        currentUser="admin"
+        isLoading={false}
+        error={null}
+        users={[]}
+        usersLoading={false}
+        mode="readonly"
+      />,
+    );
+    const detail = within(screen.getByRole('group', { name: 'Timeline detail' }));
+    const group = screen.getByRole('radio', { name: 'Group Similar Items' });
+    const ungroup = screen.getByRole('radio', { name: 'Ungroup Similar Items' });
+    const firstItem = () => document.getElementById('timeline-item-first')!;
+    const secondItem = () => document.getElementById('timeline-item-second')!;
+
+    await user.click(group);
+    expect(group).toBeChecked();
+    expect(firstItem()).toContainElement(secondItem());
+
+    await user.click(detail.getByRole('radio', { name: 'Row' }));
+    expect(group).toBeDisabled();
+    expect(ungroup).toBeDisabled();
+    expect(ungroup).toBeChecked();
+    const table = screen.getByRole('table', { name: 'Timeline items' });
+    expect(within(table).getAllByRole('row').slice(1)).toEqual([firstItem(), secondItem()]);
+
+    await user.click(detail.getByRole('radio', { name: 'Compact' }));
+    expect(group).toBeEnabled();
+    expect(ungroup).toBeEnabled();
+    expect(group).toBeChecked();
+    expect(firstItem()).toContainElement(secondItem());
+  });
+
   it("shows other viewers as named initials before the assignment button", () => {
     usePresenceMock.mockReturnValue([
       "observer", "Admin", "Analyst", "Analyst", "glenn.bolton@tidemarksecurity.com",

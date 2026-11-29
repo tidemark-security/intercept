@@ -12,7 +12,8 @@ import { getTimelineIcon } from '@/utils/timelineIcons';
 import { formatAbsoluteTime } from '@/utils/dateFormatters';
 import { getTaskDueStatus } from '@/utils/taskDueStatus';
 
-import { Badge } from '@/components/data-display/Badge';
+import { convertTaskNumericToHumanId } from '@/utils/humanIdHelpers';
+import { formatTaskStatusLabel, PRIORITY_LABELS } from '@/utils/statusLabels';
 import type { CardConfig, CardFactoryOptions, ItemCharacteristic } from '../TimelineCardFactory';
 import { processCharacteristics } from '../TimelineCardFactory';
 
@@ -110,6 +111,13 @@ export function handleTaskItem(
     throw new Error('Item is not a TaskItem');
   }
 
+  const identifier = item.task_human_id || (item.task_id ? convertTaskNumericToHumanId(item.task_id) : 'Task');
+  const status = item.status ? formatTaskStatusLabel(item.status) : undefined;
+  const priority = item.priority ? PRIORITY_LABELS[item.priority] : undefined;
+  if (options.variant === 'row') {
+    return { rowSummary: [identifier, item.title, status, priority].filter(Boolean).join(' · ') };
+  }
+
   const Icon = getTimelineIcon('task');
   const IconComponent = Icon ? <Icon /> : undefined;
 
@@ -119,6 +127,21 @@ export function handleTaskItem(
     itemWithCharacteristics,
     { characteristics: TASK_CHARACTERISTICS }
   );
+
+  if (options.variant === 'compact') {
+    return {
+      title: identifier,
+      line1: item.title || item.description || 'Untitled Task',
+      line2: [status, priority].filter(Boolean).join(' · ') || undefined,
+      baseIcon: IconComponent,
+      system: color,
+      accentText,
+      accentIcon,
+      size: 'small',
+      actionButtons: options.actionButtons,
+      _item: item,
+    };
+  }
 
   // Format status for display
   const statusDisplay = formatLabel(item.status) || 'To Do';

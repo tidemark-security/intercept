@@ -7,6 +7,7 @@ import { useViewTransitionNavigate } from '@/hooks/useViewTransitionNavigate';
 import { DefaultPageLayout } from "@/components/layout/DefaultPageLayout";
 import { ThreeColumnLayout } from "@/components/layout/ThreeColumnLayout";
 import { getPersistedCollapsedState, getPersistedWidth, persistCollapsedState } from "@/components/layout/ColumnRail";
+import type { TimelineReplyDraft } from "@/components/timeline/UnifiedTimeline.types";
 import { UnifiedTimeline } from "@/components/timeline/UnifiedTimeline";
 import { RightDock } from '@/components/layout/RightDock';
 import { useCaseDetail } from "@/hooks/useCaseDetail";
@@ -48,7 +49,7 @@ import { AiChat } from "@/components/ai";
  * @returns The Case Detail page component
  */
 function CaseDetailPage() {
-  const { search } = useLocation();
+  const { search, hash } = useLocation();
   const searchQuery = normalizeQueueSearch(new URLSearchParams(search).get("search") ?? "");
   const { humanId } = useParams<{ humanId: string }>();
   const navigate = useViewTransitionNavigate();
@@ -106,8 +107,8 @@ function CaseDetailPage() {
   // Track newly created item for auto-scrolling
   const [scrollToItemId, setScrollToItemId] = useState<string | null>(null);
   
-  // Track active reply parent ID from UnifiedTimeline for RightDock
-  const [replyParentId, setReplyParentId] = useState<string | null>(null);
+  const replyState = useState<TimelineReplyDraft | null>(null);
+  const [reply, setReply] = replyState;
 
   // Automatically adjust visible columns based on screen size, dock state, and AI pane state
   useEffect(() => {
@@ -187,6 +188,12 @@ function CaseDetailPage() {
   });
 
 
+
+  // The browser can resolve the fragment before the case timeline has rendered.
+  useAutoScroll({
+    elementId: hash.startsWith('#timeline-item-') ? hash.slice(1) : null,
+    enabled: !!caseDetail,
+  });
 
   // Auto-scroll to newly created timeline item
   useAutoScroll({
@@ -520,7 +527,7 @@ function CaseDetailPage() {
               onAiChatClick={handleToggleAiPane}
               onBackToList={handleBackToList}
               scrollToItemId={scrollToItemId}
-              onReplyParentIdChange={setReplyParentId}
+              replyState={replyState}
             />
           </div>
         }
@@ -531,10 +538,13 @@ function CaseDetailPage() {
               isOpen={dockOpen}
               itemType={dockItemType}
               onClose={handleDockClose}
-              onItemCreated={handleItemCreated}
+              onItemCreated={(itemId) => {
+                if (!dockEditMode && reply) setReply(current => current?.parentId === reply.parentId ? null : current);
+                handleItemCreated(itemId);
+              }}
               editMode={dockEditMode}
               itemData={dockItemData}
-              parentItemId={replyParentId}
+              parentItemId={reply?.parentId}
               pendingFiles={pendingFiles}
               onPendingFilesConsumed={clearPendingFiles}
             />

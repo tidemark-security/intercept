@@ -3,9 +3,6 @@
 import React from "react";
 import * as Popover from "@radix-ui/react-popover";
 import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
   Check,
   CheckSquare,
   ChevronDown,
@@ -20,7 +17,7 @@ import {
 } from "lucide-react";
 
 import { Button } from "@tidemark-security/ux";
-import { ToolbarButton } from "@/components/toolbar";
+import { SortDropdown, ToolbarButton, type SortOption } from "@/components/toolbar";
 import { AssigneeSelector } from "@/components/forms/AssigneeSelector";
 import { PrioritySelector } from "@/components/forms/PrioritySelector";
 import { DateRangePicker } from "@/components/forms/DateRangePicker";
@@ -69,14 +66,7 @@ interface ActiveFilterChip {
   onRemove: () => void;
 }
 
-export interface SortOption {
-  value: string;
-  label: string;
-  directionLabel?: {
-    asc: string;
-    desc: string;
-  };
-}
+export type { SortOption } from "@/components/toolbar";
 
 function emptyFilters(): FilterState {
   return {
@@ -134,34 +124,6 @@ function compactTagLabel(includeTags: string[], excludeTags: string[]) {
   return `+${includeTags.length} -${excludeTags.length}`;
 }
 
-function compactSortLabel(
-  filters: FilterState | undefined,
-  sortOptions: SortOption[],
-) {
-  const selectedSortBy = filters?.sortBy ?? sortOptions[0]?.value;
-  const selectedOption = sortOptions.find(
-    (option) => option.value === selectedSortBy,
-  );
-  const sortOrder = filters?.sortOrder ?? "desc";
-
-  if (!selectedOption) return "Default";
-
-  return selectedOption.directionLabel?.[sortOrder] ?? selectedOption.label;
-}
-
-function sortFilterDiffersFromDefault(
-  filters: FilterState | undefined,
-  sortOptions: SortOption[],
-) {
-  const defaultSortBy = sortOptions[0]?.value;
-  if (!defaultSortBy) return false;
-
-  const selectedSortBy = filters?.sortBy ?? defaultSortBy;
-  const selectedSortOrder = filters?.sortOrder ?? "desc";
-
-  return selectedSortBy !== defaultSortBy || selectedSortOrder !== "desc";
-}
-
 function haveSameValues(left: readonly string[], right: readonly string[]) {
   if (left.length !== right.length) return false;
   const rightValues = new Set(right);
@@ -215,69 +177,6 @@ function FilterValueChip({
       <span className="min-w-0 truncate">{children}</span>
       <X aria-hidden="true" className="size-3 shrink-0" />
     </button>
-  );
-}
-
-function SortDropdown({
-  filters,
-  options,
-  onChange,
-}: {
-  filters?: FilterState;
-  options: SortOption[];
-  onChange: (sortBy: string, sortOrder: SortOrder) => void;
-}) {
-  const selectedSortBy = filters?.sortBy ?? options[0]?.value;
-  const selectedSortOrder = filters?.sortOrder ?? "desc";
-  const label = compactSortLabel(filters, options);
-  const modified = sortFilterDiffersFromDefault(filters, options);
-
-  if (!options.length) return null;
-
-  return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
-        <Button
-          icon={<ArrowUpDown />}
-          iconRight={<ChevronDown />}
-          variant={modified ? "brand-secondary" : "neutral-secondary"}
-          aria-label={`Sort ${label}`}
-          data-modified-indicator={modified || undefined}
-          title={label}
-          className="min-w-0 max-w-[42%] [&>span:not(:has(svg))]:truncate"
-        >
-          {label}
-        </Button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content side="bottom" align="end" sideOffset={6} collisionPadding={8}>
-        {options.map((option) => (
-          <React.Fragment key={option.value}>
-            <DropdownMenu.DropdownItem
-              icon={
-                selectedSortBy === option.value && selectedSortOrder === "desc" ? (
-                  <Check />
-                ) : (
-                  <ArrowDown />
-                )
-              }
-              label={option.directionLabel?.desc ?? `${option.label}, descending`}
-              onClick={() => onChange(option.value, "desc")}
-            />
-            <DropdownMenu.DropdownItem
-              icon={
-                selectedSortBy === option.value && selectedSortOrder === "asc" ? (
-                  <Check />
-                ) : (
-                  <ArrowUp />
-                )
-              }
-              label={option.directionLabel?.asc ?? `${option.label}, ascending`}
-              onClick={() => onChange(option.value, "asc")}
-            />
-          </React.Fragment>
-        ))}
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
   );
 }
 
@@ -757,7 +656,12 @@ export function EntityFilterToolbar({
                 inputRef={searchInput}
               />
             )}
-            <SortDropdown filters={filters} options={sortOptions} onChange={handleSortChange} />
+            <SortDropdown
+              sortBy={filters?.sortBy}
+              sortOrder={filters?.sortOrder}
+              options={sortOptions}
+              onChange={handleSortChange}
+            />
           </div>
         </Popover.Anchor>
         <Popover.Portal container={portalContainer}>

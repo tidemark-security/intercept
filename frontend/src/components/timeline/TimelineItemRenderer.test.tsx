@@ -37,7 +37,7 @@ describe('TimelineItemRenderer enrichments', () => {
     window.localStorage.clear();
   });
 
-  it('shows the harness and activity in a compact row and expands recorded details', () => {
+  it('shows the compact AI summary and reserves complete telemetry for Full', () => {
     const item: TimelineItem = {
       id: 'agent-command',
       type: 'ai_agent',
@@ -50,21 +50,19 @@ describe('TimelineItemRenderer enrichments', () => {
       exit_code: 0,
       endpoint: 'test-endpoint',
     };
-    renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="case" />
+    const { rerender } = renderWithProviders(
+      <TimelineItemRenderer variant="compact" item={item} index={0} total={1} entityId={38} entityType="case" />
     );
 
     expect(screen.getByText('Codex CLI')).toBeInTheDocument();
     expect(screen.getByText('Shell command')).toBeInTheDocument();
-    expect(screen.getByText('git status --short')).toBeInTheDocument();
-    expect(screen.queryByText('Workspace assistant')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Expand AI agent activity', expanded: false }));
-    expect(screen.getByText('Workspace assistant')).toBeVisible();
-    expect(screen.getByText('exec_command')).toBeVisible();
+    expect(screen.getByText(/git status --short/)).toBeVisible();
+    expect(screen.getByText('Workspace assistant · exec_command')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /expand AI agent/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('test-endpoint')).not.toBeInTheDocument();
+    rerender(<TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="case" />);
     expect(screen.getByText('test-endpoint')).toBeVisible();
     expect(screen.getByText('0')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Collapse AI agent activity', expanded: true }));
-    expect(screen.queryByText('test-endpoint')).not.toBeInTheDocument();
   });
 
   it('renders a file event with incomplete attribution inside a reply', () => {
@@ -84,15 +82,44 @@ describe('TimelineItemRenderer enrichments', () => {
       },
     };
     renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="alert" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="alert" />
     );
 
     expect(screen.getByText('Unknown harness')).toBeVisible();
     expect(screen.getByText('File read')).toBeVisible();
-    expect(screen.getByText('…\\src\\main.py')).toBeVisible();
     expect(screen.getByRole('img', { name: 'Failed' })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Expand AI agent activity' }));
+    expect(screen.queryByRole('button', { name: /AI agent activity/ })).not.toBeInTheDocument();
     expect(screen.getByText(path)).toBeVisible();
+  });
+
+  it('remembers compact detail independently for grouped cards and replies on each timeline', () => {
+    const first: TimelineItem = {
+      id: 'first', type: 'note', description: 'Parent note',
+      replies: { reply: { id: 'reply', type: 'note', description: 'Nested note' } },
+    };
+    const second: TimelineItem = { id: 'second', type: 'note', description: 'Grouped note' };
+    const timeline = (entityId: number, variant: 'compact' | 'full' = 'compact') => (
+      <TimelineItemRenderer item={first} items={[first, second]} index={0} total={1}
+        entityId={entityId} entityType="case" variant={variant} />
+    );
+    const { rerender, unmount } = renderWithProviders(timeline(38));
+    function toggle(note: string, expanded: boolean) {
+      const card = screen.getByText(note).closest<HTMLElement>('[data-timeline-card]')!;
+      return within(card).getByRole('button', { name: expanded ? 'Collapse item details' : 'Expand item details', expanded });
+    }
+    fireEvent.click(toggle('Nested note', false));
+    fireEvent.click(toggle('Grouped note', false));
+    expect(toggle('Parent note', false)).toBeVisible();
+    expect(toggle('Nested note', true)).toBeVisible();
+    rerender(timeline(38, 'full'));
+    expect(screen.queryByRole('button', { name: /^(Expand|Collapse) item details$/ })).toBeNull();
+    rerender(timeline(39));
+    expect(screen.getAllByRole('button', { name: 'Expand item details' })).toHaveLength(3);
+    unmount();
+    renderWithProviders(timeline(38));
+    fireEvent.click(toggle('Grouped note', true));
+    expect(toggle('Nested note', true)).toBeVisible();
+    expect(toggle('Grouped note', false)).toBeVisible();
   });
 
   it('loads and saves linked entity collapse state in localStorage', () => {
@@ -111,7 +138,7 @@ describe('TimelineItemRenderer enrichments', () => {
     expect(loadLinkedEntityCollapseState(window.localStorage)).toEqual({ 'alert:123': true });
   });
 
-  it('renders collapsed linked alert cards with summary fields and without rich details', () => {
+  it('renders compact linked alert cards with summary fields and without rich details', () => {
     const item = {
       id: 'linked-alert-item',
       type: 'alert',
@@ -120,7 +147,7 @@ describe('TimelineItemRenderer enrichments', () => {
       created_at: '2026-03-14T12:40:11.293811Z',
       timestamp: '2026-03-14T12:40:11.284000Z',
       title: 'Suspicious inbox rule',
-      description: 'Long investigation narrative that should be hidden',
+      description: 'Investigation narrative',
       tags: ['mailbox', 'priority-review'],
       flagged: false,
       highlighted: false,
@@ -137,8 +164,9 @@ describe('TimelineItemRenderer enrichments', () => {
     } as unknown as TimelineItem;
     const collapseKey = getLinkedEntityCollapseKey(item)!;
 
-    renderWithProviders(
+    const { rerender } = renderWithProviders(
       <TimelineItemRenderer
+        variant="compact"
         item={item}
         index={0}
         total={1}
@@ -151,17 +179,31 @@ describe('TimelineItemRenderer enrichments', () => {
 
     expect(screen.getByText('ALT-0000123')).toBeInTheDocument();
     expect(screen.getByText('Suspicious inbox rule')).toBeInTheDocument();
-    expect(screen.getByText('alice')).toBeInTheDocument();
     const openAlertLink = screen.getByRole('link', { name: 'Open Alert' });
     expect(openAlertLink).toHaveAttribute('href', '/alerts/ALT-0000123');
-    expect(screen.getByRole('button', { name: 'Expand Alert Card' })).toBeInTheDocument();
-    expect(screen.queryByText('Long investigation narrative that should be hidden')).not.toBeInTheDocument();
-    expect(screen.queryByText('mailbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Expand Alert Card' })).not.toBeInTheDocument();
+    expect(screen.getByText('Investigation narrative')).toBeVisible();
+    expect(screen.getByText('mailbox')).toBeVisible();
     expect(screen.queryByText('Microsoft Defender')).not.toBeInTheDocument();
     expect(screen.queryByText('MaxMind Enrichment')).not.toBeInTheDocument();
+
+    rerender(
+      <TimelineItemRenderer
+        variant="full"
+        item={item}
+        index={0}
+        total={1}
+        entityId={38}
+        entityType="case"
+        linkedEntityCollapseState={{ [collapseKey]: true }}
+        onLinkedEntityCollapseChange={vi.fn()}
+      />
+    );
+    expect(screen.getByText('Investigation narrative')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /linked timeline|Alert Card/ })).not.toBeInTheDocument();
   });
 
-  it('persists per-card linked entity collapse changes', () => {
+  it('persists linked source visibility from compact items', () => {
     const onLinkedEntityCollapseChange = vi.fn();
     const item = {
       id: 'linked-task-item',
@@ -180,10 +222,12 @@ describe('TimelineItemRenderer enrichments', () => {
       priority: 'MEDIUM',
       status: 'OPEN',
       assignee: 'bob',
+      source_timeline_items: { source: { id: 'source', type: 'note', description: 'Source task note' } },
     } as unknown as TimelineItem;
 
     renderWithProviders(
       <TimelineItemRenderer
+        variant="compact"
         item={item}
         index={0}
         total={1}
@@ -194,12 +238,12 @@ describe('TimelineItemRenderer enrichments', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Collapse Task Card' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide linked timeline' }));
 
     expect(onLinkedEntityCollapseChange).toHaveBeenCalledWith('task:42', true);
   });
 
-  it('opens a linked task for inline editing from the case timeline', () => {
+  it.each(['compact', 'full'] as const)('opens the linked task editor from the %s header', (variant) => {
     const onEditLinkedTask = vi.fn();
     const item = {
       id: 'linked-task-edit-item',
@@ -227,6 +271,7 @@ describe('TimelineItemRenderer enrichments', () => {
 
     renderWithProviders(
       <TimelineItemRenderer
+        variant={variant}
         item={item}
         index={0}
         total={1}
@@ -236,7 +281,12 @@ describe('TimelineItemRenderer enrichments', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Task' }));
+    const header = within(screen.getByRole('group', { name: 'Item actions' }));
+    for (const name of ['Reply', 'Flag', 'Highlight', 'Delete']) {
+      expect(header.getByRole('button', { name })).toBeDisabled();
+    }
+    expect(screen.getByRole('link', { name: 'Open Task' }).closest('[data-timeline-description]')?.querySelector('button')).toBeNull();
+    fireEvent.click(header.getByRole('button', { name: 'Edit' }));
 
     expect(onEditLinkedTask).toHaveBeenCalledWith(expect.objectContaining({
       id: 42,
@@ -281,6 +331,7 @@ describe('TimelineItemRenderer enrichments', () => {
 
     renderWithProviders(
       <TimelineItemRenderer
+        variant="full"
         item={item}
         index={0}
         total={1}
@@ -335,7 +386,7 @@ describe('TimelineItemRenderer enrichments', () => {
     };
 
     renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="case" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="case" />
     );
 
     expect(screen.getByText('First reply')).toBeInTheDocument();
@@ -360,7 +411,7 @@ describe('TimelineItemRenderer enrichments', () => {
     };
 
     renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="alert" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="alert" />
     );
 
     expect(screen.getByText('Note')).toBeInTheDocument();
@@ -389,13 +440,13 @@ describe('TimelineItemRenderer enrichments', () => {
     };
 
     const { container } = renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType={entityType} />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType={entityType} />
     );
 
     expect(screen.getByText('analyst')).toBeInTheDocument();
     expect(screen.getByText(title).closest('div.border')).toHaveClass('border-neutral-border');
     expect(screen.getByText('Details of the activity', { selector: 'p' })).toBeInTheDocument();
-    expect(container.querySelectorAll(`svg.lucide-${icon}`)).toHaveLength(2);
+    expect(container.querySelectorAll(`svg.lucide-${icon}`)).toHaveLength(1);
   });
 
   it.each([
@@ -414,12 +465,12 @@ describe('TimelineItemRenderer enrichments', () => {
     };
 
     const { container } = renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="task" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="task" />
     );
 
     expect(screen.getByText('custom-langflow-agent')).toBeInTheDocument();
     expect(screen.getByText(title)).toBeInTheDocument();
-    expect(container.querySelectorAll('svg.lucide-bot')).toHaveLength(2);
+    expect(container.querySelectorAll('svg.lucide-bot')).toHaveLength(1);
   });
 
   it.each([
@@ -439,7 +490,7 @@ describe('TimelineItemRenderer enrichments', () => {
     };
 
     const { container } = renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType={entityType} />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType={entityType} />
     );
 
     expect(screen.getByText(displayedAuthor)).toBeInTheDocument();
@@ -488,6 +539,7 @@ describe('TimelineItemRenderer enrichments', () => {
 
     renderWithProviders(
       <TimelineItemRenderer
+        variant="full"
         item={item}
         index={0}
         total={1}
@@ -548,6 +600,7 @@ describe('TimelineItemRenderer enrichments', () => {
 
     renderWithProviders(
       <TimelineItemRenderer
+        variant="full"
         item={item}
         index={0}
         total={1}
@@ -596,7 +649,7 @@ describe('TimelineItemRenderer enrichments', () => {
     } as TimelineItem;
 
     renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="alert" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="alert" />
     );
 
     expect(screen.getByText('Google Workspace Enrichment')).toBeInTheDocument();
@@ -646,7 +699,7 @@ describe('TimelineItemRenderer enrichments', () => {
     } as TimelineItem;
 
     renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="alert" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="alert" />
     );
 
     expect(screen.getByText('ServiceNow Enrichment')).toBeInTheDocument();
@@ -663,7 +716,7 @@ describe('TimelineItemRenderer enrichments', () => {
     expect(screen.getByText('SOC')).toBeInTheDocument();
     expect(screen.getByText('vip')).toBeInTheDocument();
     expect(screen.getByText('u_privileged_user')).toBeInTheDocument();
-    expect(screen.getAllByText('VIP')).toHaveLength(2);
+    expect(screen.getAllByText('VIP')).toHaveLength(1);
     expect(screen.getAllByText('Privileged')).toHaveLength(1);
   });
 
@@ -703,7 +756,7 @@ describe('TimelineItemRenderer enrichments', () => {
     } as TimelineItem;
 
     renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="alert" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="alert" />
     );
 
     expect(screen.getByText('ServiceNow Enrichment')).toBeInTheDocument();
@@ -741,7 +794,7 @@ describe('TimelineItemRenderer enrichments', () => {
     } as TimelineItem;
 
     renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="alert" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="alert" />
     );
 
     expect(screen.getByText('ServiceNow Enrichment')).toBeInTheDocument();
@@ -770,13 +823,13 @@ describe('TimelineItemRenderer enrichments', () => {
     } as TimelineItem;
 
     const { rerender } = renderWithProviders(
-      <TimelineItemRenderer item={absentItem} index={0} total={1} entityId={38} entityType="alert" />
+      <TimelineItemRenderer variant="full" item={absentItem} index={0} total={1} entityId={38} entityType="alert" />
     );
 
     expect(screen.queryByText('ServiceNow Enrichment')).not.toBeInTheDocument();
 
     rerender(
-      <TimelineItemRenderer item={emptyItem} index={0} total={1} entityId={38} entityType="alert" />
+      <TimelineItemRenderer variant="full" item={emptyItem} index={0} total={1} entityId={38} entityType="alert" />
     );
 
     expect(screen.queryByText('ServiceNow Enrichment')).not.toBeInTheDocument();
@@ -810,7 +863,7 @@ describe('TimelineItemRenderer enrichments', () => {
     } as TimelineItem;
 
     renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="alert" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="alert" />
     );
 
     expect(screen.getByText('Alice Analyst')).toBeInTheDocument();
@@ -850,14 +903,14 @@ describe('TimelineItemRenderer enrichments', () => {
     } as TimelineItem;
 
     renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="alert" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="alert" />
     );
 
     expect(screen.getByText('Disabled User')).toBeInTheDocument();
     expect(screen.getAllByText('Disabled').length).toBeGreaterThan(0);
   });
 
-  it('renders description after enrichments for card items', () => {
+  it('renders the analyst note before enrichments for card items', () => {
     const item = {
       id: 'actor-2',
       type: 'internal_actor',
@@ -891,13 +944,13 @@ describe('TimelineItemRenderer enrichments', () => {
     } as TimelineItem;
 
     renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="alert" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="alert" />
     );
 
     const enrichmentHeading = screen.getByText('Google Workspace Enrichment');
     const description = screen.getByText('Bottom description', { selector: 'p' });
 
-    expect(enrichmentHeading.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(description.compareDocumentPosition(enrichmentHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('renders item tags in the shared footer when no description is present', () => {
@@ -915,7 +968,7 @@ describe('TimelineItemRenderer enrichments', () => {
     } as TimelineItem;
 
     renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="alert" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="alert" />
     );
 
     expect(screen.getByLabelText('Tags')).toBeInTheDocument();
@@ -940,7 +993,7 @@ describe('TimelineItemRenderer enrichments', () => {
     } as TimelineItem;
 
     renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="alert" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="alert" />
     );
 
     expect(screen.getAllByText('Alert timeline item: ttp')).toHaveLength(2);
@@ -968,7 +1021,7 @@ describe('TimelineItemRenderer enrichments', () => {
     } as TimelineItem;
 
     renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="case" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="case" />
     );
 
     expect(screen.getByLabelText('Tags')).toBeInTheDocument();
@@ -1031,7 +1084,7 @@ describe('TimelineItemRenderer enrichments', () => {
     } as unknown as TimelineItem;
 
     renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType={entityType} />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType={entityType} />
     );
 
     const tagRow = screen.getByLabelText('Tags');
@@ -1092,7 +1145,7 @@ describe('TimelineItemRenderer enrichments', () => {
     } as unknown as TimelineItem;
 
     renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType={entityType} />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType={entityType} />
     );
 
     const description = screen.getByRole('region', { name: 'Description' });
@@ -1126,7 +1179,7 @@ describe('TimelineItemRenderer enrichments', () => {
     } as unknown as TimelineItem;
 
     renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="case" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="case" />
     );
 
     expect(screen.getAllByText('Task created for case investigation', { selector: 'p' })).toHaveLength(1);
@@ -1156,7 +1209,7 @@ describe('TimelineItemRenderer enrichments', () => {
     } as unknown as TimelineItem;
 
     renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="case" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="case" />
     );
 
     expect(screen.getAllByText('PW Runbook Task 1782015159977', { selector: 'p' })).toHaveLength(1);
@@ -1196,7 +1249,7 @@ describe('TimelineItemRenderer enrichments', () => {
     } as unknown as TimelineItem;
 
     renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="case" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="case" />
     );
 
     expect(screen.getByText('Source note')).toBeInTheDocument();
@@ -1268,7 +1321,7 @@ describe('TimelineItemRenderer enrichments', () => {
     } as unknown as TimelineItem;
 
     renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="case" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="case" />
     );
 
     expect(screen.getByText('Source note remains visible')).toBeInTheDocument();
@@ -1276,7 +1329,7 @@ describe('TimelineItemRenderer enrichments', () => {
     expect(screen.queryByText('Nested parent case should be hidden')).not.toBeInTheDocument();
   });
 
-  it('hides linked source timelines when the linked entity card is collapsed', () => {
+  it('hides linked source timelines when the compact item hides its source', () => {
     const item = {
       id: 'linked-alert-source-collapsed-1',
       type: 'alert',
@@ -1311,6 +1364,7 @@ describe('TimelineItemRenderer enrichments', () => {
 
     renderWithProviders(
       <TimelineItemRenderer
+        variant="compact"
         item={item}
         index={0}
         total={1}
@@ -1322,7 +1376,7 @@ describe('TimelineItemRenderer enrichments', () => {
     );
 
     expect(screen.queryByText('Source note')).not.toBeInTheDocument();
-    expect(screen.queryByText('Show alert timeline (1)')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show linked timeline' })).toBeVisible();
     expect(screen.queryByText('Hide alert timeline (1)')).not.toBeInTheDocument();
   });
 
@@ -1360,6 +1414,7 @@ describe('TimelineItemRenderer enrichments', () => {
 
     renderWithProviders(
       <TimelineItemRenderer
+        variant="full"
         item={item}
         index={0}
         total={1}
@@ -1373,7 +1428,7 @@ describe('TimelineItemRenderer enrichments', () => {
     expect(screen.queryByText('Source note')).not.toBeInTheDocument();
   });
 
-  it('renders attachments in the super-compact variant with filename and graceful incomplete state', () => {
+  it('renders attachments in the compact variant with filename and graceful incomplete state', () => {
     const item = {
       id: 'attachment-uploading-1',
       type: 'attachment',
@@ -1397,7 +1452,7 @@ describe('TimelineItemRenderer enrichments', () => {
         total={1}
         entityId={38}
         entityType="case"
-        variant="super-compact"
+        variant="compact"
       />
     );
 
@@ -1406,7 +1461,7 @@ describe('TimelineItemRenderer enrichments', () => {
     expect(screen.queryByText(/Preview unavailable/i)).not.toBeInTheDocument();
   });
 
-  it('renders a tiny attachment preview fallback when super-compact text attachments exceed preview limits', () => {
+  it('renders a tiny attachment preview fallback when compact text attachments exceed preview limits', () => {
     const item = {
       id: 'attachment-large-text-1',
       type: 'attachment',
@@ -1430,7 +1485,7 @@ describe('TimelineItemRenderer enrichments', () => {
         total={1}
         entityId={38}
         entityType="case"
-        variant="super-compact"
+        variant="compact"
       />
     );
 
@@ -1470,7 +1525,7 @@ describe('TimelineItemRenderer enrichments', () => {
     } as TimelineItem;
 
     renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="alert" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="alert" />
     );
 
     expect(screen.getByText('MaxMind Enrichment')).toBeInTheDocument();
@@ -1530,7 +1585,7 @@ describe('TimelineItemRenderer enrichments', () => {
     } as TimelineItem;
 
     renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="alert" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="alert" />
     );
 
     expect(screen.getByText('Observable Correlation')).toBeInTheDocument();
@@ -1546,7 +1601,7 @@ describe('TimelineItemRenderer enrichments', () => {
     expect(screen.queryByText('alert')).not.toBeInTheDocument();
   });
 
-  it('does not force grouped observable cards to h-full', () => {
+  it('lets grouped observable cards fill the timeline width at their natural height', () => {
     const groupedItems = [
       {
         id: 'observable-1',
@@ -1580,6 +1635,7 @@ describe('TimelineItemRenderer enrichments', () => {
 
     const { container } = renderWithProviders(
       <TimelineItemRenderer
+        variant="full"
         item={groupedItems[0]}
         items={groupedItems}
         index={0}
@@ -1593,7 +1649,8 @@ describe('TimelineItemRenderer enrichments', () => {
 
     expect(groupedCards.length).toBe(2);
     groupedCards.forEach((card) => {
-      expect(card.className).toContain('self-stretch');
+      expect(card.className).toContain('w-full');
+      expect(card.className).not.toContain('max-w-');
       expect(card.className).not.toContain('h-full');
     });
   });
@@ -1615,7 +1672,7 @@ describe('TimelineItemRenderer enrichments', () => {
     } as TimelineItem;
 
     const { container } = renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="alert" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="alert" />
     );
 
     const card = container.querySelector('.group\\/3e384f9c');
@@ -1656,6 +1713,7 @@ describe('TimelineItemRenderer enrichments', () => {
 
     const { container } = renderWithProviders(
       <TimelineItemRenderer
+        variant="full"
         item={item}
         index={0}
         total={1}
@@ -1698,7 +1756,7 @@ describe('TimelineItemRenderer enrichments', () => {
     } as TimelineItem;
 
     const { container } = renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="alert" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="alert" />
     );
 
     const refreshButton = screen.getByRole('button', { name: /refresh enrichment/i });
@@ -1725,7 +1783,7 @@ describe('TimelineItemRenderer enrichments', () => {
     } as TimelineItem;
 
     renderWithProviders(
-      <TimelineItemRenderer item={item} index={0} total={1} entityId={38} entityType="alert" />
+      <TimelineItemRenderer variant="full" item={item} index={0} total={1} entityId={38} entityType="alert" />
     );
 
     expect(screen.getByText('Enrichment Failed')).toBeInTheDocument();

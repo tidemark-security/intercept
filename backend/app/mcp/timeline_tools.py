@@ -45,7 +45,7 @@ TimelineItemType = Literal[
     "note", "internal_actor", "external_actor", "threat_actor", "alert",
     "attachment", "case", "email", "forensic_artifact", "link",
     "network_traffic", "observable", "process", "process_tree", "registry_change", "system",
-    "task", "ttp", "ai_agent",
+    "task", "ttp", "ai_agent", "ai_agent_session",
 ]
 
 _TARGETS = {
@@ -65,6 +65,7 @@ _CONVERTERS = {kind: create_timeline_converter(models) for kind, models in _TYPE
 _COMMON_FIELDS = {"description", "timestamp", "tags", "flagged", "highlighted", "parent_id"}
 _TYPE_FIELDS = {
     "note": (),
+    "ai_agent_session": ("session",),
     "ai_agent": (
         "activity", "harness", "agent_name", "tool_name", "file_path",
         "command_line", "endpoint", "source_event_id", "outcome", "exit_code",
@@ -97,6 +98,7 @@ _TYPE_FIELDS = {
 }
 _EXAMPLES = {
     "note": {"description": "Reviewed the alert with the incident lead."},
+    "ai_agent_session": {"session": {"id": "session-1", "entries": [{"id": "message-1", "type": "user", "text": "Review the evidence."}]}},
     "ai_agent": {
         "activity": "file_read", "harness": "codex_cli",
         "tool_name": "read_file", "file_path": "README.md",
@@ -128,6 +130,7 @@ _EXAMPLES = {
 _REQUIRED_FIELDS = {
     "note": ("description",),
     "ai_agent": ("activity",),
+    "ai_agent_session": ("session",),
     "alert": ("alert_id",),
     "case": ("case_id",),
     "email": ("sender", "recipient", "subject"),

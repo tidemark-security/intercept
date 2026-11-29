@@ -1,0 +1,44 @@
+.header {
+  --id-width: 18.5rem;
+  --timestamp-width: 14rem;
+  --age-width: 7rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--id-width) var(--timestamp-width) var(--age-width);
+  align-items: baseline;
+  @apply w-full gap-x-2 gap-y-1 pb-3 pt-2;
+}
+.author { grid-area: 1 / 1; }
+.itemId { grid-area: 1 / 2; }
+.exact { grid-area: 1 / 3; }
+.age { grid-area: 1 / 4; }
+.itemId, .exact, .age { min-width: 0; }
+.exact { @apply justify-self-start max-w-full; }
+.exact svg, .itemId svg { flex: none; }
+.exact > span { @apply truncate; }
+
+@container timeline-list (max-width: 58rem) {
+  .header { grid-template-columns: minmax(0, 1fr) var(--timestamp-width) var(--age-width); }
+  .author { grid-area: 1 / 1 / 2 / -1; }
+  .itemId { grid-area: 2 / 1; inline-size: min(var(--id-width), calc(100cqi - 29rem)); justify-self: end; }
+  .exact { grid-area: 2 / 2; }
+  .age { grid-area: 2 / 3; }
+}
+
+@container timeline-list (max-width: 38rem) {
+  .header { grid-template-columns: minmax(0, 1fr) var(--age-width); }
+  .author { grid-area: 1 / 1; }
+  .itemId { grid-area: 1 / 2; inline-size: 100%; }
+  .exact { grid-area: 2 / 1; justify-self: end; inline-size: min(var(--timestamp-width), calc(100cqi - 15.5rem)); }
+  .age { grid-area: 2 / 2; }
+}
+
+@container timeline-list (max-width: 27rem) {
+  .header { --age-width: 5rem; }
+  /* Size against the list so root and indented entries share the same origin. */
+  .exact {
+    position: relative;
+    inline-size: min(13rem, calc(100cqi - 12rem));
+  }
+  .exact svg { position: absolute; inset-inline-end: 100%; }
+  .exact > span { white-space: normal; overflow-wrap: anywhere; }
+}

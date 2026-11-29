@@ -1,3 +1,4 @@
+import type { TimelineDetail } from './timelineDetail';
 /**
  * Timeline Card Factory
  * 
@@ -9,7 +10,7 @@
  * ```tsx
  * import { createTimelineCard } from '@/components/timeline/TimelineCardFactory';
  * 
- * const cardProps = createTimelineCard(timelineItem);
+ * const cardProps = createTimelineCard(timelineItem, { variant: 'full' });
  * return <BaseCard {...cardProps} />;
  * ```
  */
@@ -21,7 +22,6 @@ import { Badge } from '@/components/data-display/Badge';
 import type { CopyTarget } from '@/components/cards/BaseCard';
 import { LoaderCircle } from 'lucide-react';
 import { ResolvedLinkButtons } from './linkUtils';
-import { CardActionsMenu } from './CardActionsMenu';
 import { isTimelineItemEnrichmentActive } from './timelineUtils';
 
 /**
@@ -64,7 +64,7 @@ export type CardSystem = 'default' | 'success' | 'warning' | 'error';
  */
 export type CardSize = 'x-large'| 'large' | 'medium' | 'small';
 
-export type TimelineCardVariant = 'default' | 'super-compact';
+export type TimelineCardVariant = TimelineDetail;
 
 /**
  * Card metadata fields rendered below the primary rows.
@@ -174,8 +174,8 @@ export function processCharacteristics<T extends TimelineItem>(
 export interface CardFactoryOptions {
   /** Override card size (default: 'large') */
   size?: CardSize;
-  /** Denser embedded card treatment for graph/tray previews. */
-  variant?: TimelineCardVariant;
+  /** Item detail presentation. */
+  variant: TimelineCardVariant;
   /** Click handler for card interactions */
   onClick?: (item: TimelineItem) => void;
   /** Custom action buttons */
@@ -189,32 +189,17 @@ export interface CardFactoryOptions {
   /** Entity type (alert, case, or task) for context-dependent features */
   entityType?: 'alert' | 'case' | 'task';
   
-  // Action menu support (Option 3: Individual card actions)
-  /** Item ID for action handlers */
-  itemId?: string;
-  /** Handler for flagging/unflagging */
-  onFlag?: (itemId: string) => void;
-  /** Handler for highlighting/unhighlighting */
-  onHighlight?: (itemId: string) => void;
-  /** Handler for deleting */
-  onDelete?: (itemId: string) => void;
-  /** Handler for editing */
-  onEdit?: (itemId: string) => void;
-  /** Whether the item is read-only (disables actions) */
-  readOnly?: boolean;
-  /** 
-   * Enable action menu (three-dot dropdown) instead of relying on ActivityItem hover state.
-   * Should ONLY be true when cards are grouped/collapsed together. For single cards,
-   * the ActivityItem hover state is the preferred interaction method.
-   */
-  enableActionMenu?: boolean;
+
 }
 
 /**
  * Card configuration returned by factory
  */
 export interface CardConfig {
+  /** Plain-text heading for the timeline table, provided by the item handler. */
+  rowSummary?: string;
   title?: React.ReactNode;
+  titleCopyText?: string;
   baseIcon?: React.ReactNode;
   accentIcon?: React.ReactNode;
   accentText?: React.ReactNode;
@@ -332,10 +317,11 @@ function fallbackHandler(item: TimelineItem, options: CardFactoryOptions): CardC
  * @example
  * ```tsx
  * const item: TimelineItem = { type: 'task', description: 'Investigation task' };
- * const cardProps = createTimelineCard(item);
+ * const cardProps = createTimelineCard(item, { variant: 'full' });
  * return <BaseCard {...cardProps} />; // Title will be "Task"
  * 
  * const cardPropsWithActions = createTimelineCard(item, {
+ *   variant: 'full',
  *   actionButtons: <IconButton icon={<Edit2 />} onClick={handleEdit} />
  * });
  * return <BaseCard {...cardPropsWithActions} />;
@@ -343,7 +329,7 @@ function fallbackHandler(item: TimelineItem, options: CardFactoryOptions): CardC
  */
 export function createTimelineCard(
   item: TimelineItem,
-  options: CardFactoryOptions = {}
+  options: CardFactoryOptions
 ): CardConfig {
   const handler = handlerRegistry.get(item.type || '') || fallbackHandler;
   const config = handler(item, options);
@@ -354,7 +340,7 @@ export function createTimelineCard(
   
   let finalActionButtons = config.actionButtons || options.actionButtons;
 
-  if (options.resolveLinkTemplates) {
+  if (options.variant !== 'row' && options.resolveLinkTemplates) {
     finalActionButtons = (
       <ResolvedLinkButtons
         item={item as Record<string, unknown>}
@@ -364,38 +350,6 @@ export function createTimelineCard(
     );
   }
   
-  // Generate action menu if enabled (Option 3: Individual card actions)
-  if (options.enableActionMenu && options.itemId) {
-    const actionMenu = (
-      <CardActionsMenu
-        itemId={options.itemId}
-        onFlag={options.onFlag}
-        onHighlight={options.onHighlight}
-        onDelete={options.onDelete}
-        onEdit={options.onEdit}
-        readOnly={options.readOnly}
-      />
-    );
-    
-    // Combine with existing action buttons if any
-    if (finalActionButtons) {
-      finalActionButtons = (
-        <div className="flex w-full items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {finalActionButtons}
-          </div>
-          {actionMenu}
-        </div>
-      );
-    } else {
-      finalActionButtons = (
-        <div className="flex w-full items-center justify-end">
-          {actionMenu}
-        </div>
-      );
-    }
-  }
-
   const cardTitle =
     typeof config.title === 'string'
       ? (config.title.trim() || getTypeTitle(item.type))

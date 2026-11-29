@@ -1498,8 +1498,9 @@ for (const { entity, resource, sample, closedStatus } of [
     for (const button of [assign, edit, close]) await expect(button).toHaveCSS("height", "36px");
     await expect(filters).toHaveCount(0);
     await controls.click();
-    const filterMenu = page.getByRole("menu", { name: "Timeline controls" });
+    const filterMenu = page.getByRole("dialog", { name: "Timeline controls" });
     await expect(filterMenu.getByRole("radio", { name: "All Items", exact: true })).toBeVisible();
+    await expect.poll(() => filterMenu.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
     await expect(filterMenu.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
     await page.keyboard.press("Escape");
 
@@ -1585,7 +1586,7 @@ for (const { viewport, width, useAi } of [
       await expect(allItems).toHaveCount(0);
       await timelineControls.click();
       await expect(allItems).toBeVisible();
-      await expect(page.getByRole("menu").getByRole("button", { name: "Escalate to case", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("dialog", { name: "Timeline controls" }).getByRole("button", { name: "Escalate to case", exact: true })).toHaveCount(0);
       await page.keyboard.press("Escape");
       await page.setViewportSize({ width: 390, height: 900 });
       await expect(escalate).toHaveCount(0);
@@ -2113,19 +2114,58 @@ test("floating panes require 1000 ms of continuous hover before changing the sta
 test("the case timeline fits narrow screens with wide emails and attachments", async ({ page }) => {
   const longLine = "mailbody".repeat(25);
   const attachmentName = `${"attachment".repeat(16)}.pdf`;
+  await page.clock.setFixedTime(new Date(Date.parse(now) + 29 * 60_000));
   await installProductionApiMocks(page);
   await page.route("**/api/v1/cases/1?*", (route) => route.fulfill(jsonResponse({
     ...sampleCase,
     timeline_items: {
       email: {
         id: "email", type: "email", timestamp: now, created_at: now,
+        flagged: true,
         subject: "Example email", sender: "sender@example.com", recipient: "recipient@example.com",
         message_id: `<${"messageid".repeat(15)}@example.com>`,
         description: `    ${longLine}\n      Indented second line`,
+        replies: {
+          "first-reply": {
+            id: "first-reply", type: "note", timestamp: now, created_at: now,
+            flagged: true,
+            created_by: "analyst", description: "First email reply", parent_id: "email",
+            replies: {
+              "nested-reply": {
+                id: "nested-reply", type: "note", timestamp: now, created_at: now,
+                highlighted: true,
+                created_by: "analyst", description: "Nested email reply", parent_id: "first-reply",
+              },
+            },
+          },
+          "second-reply": {
+            id: "second-reply", type: "note", timestamp: now, created_at: now,
+            flagged: true, highlighted: true,
+            created_by: "analyst", description: "Second email reply", parent_id: "email",
+          },
+          "plain-reply": {
+            id: "plain-reply", type: "note", timestamp: now, created_at: now,
+            created_by: "analyst", description: "Unmarked email reply", parent_id: "email",
+          },
+        },
       },
       attachment: {
         id: "attachment", type: "attachment", timestamp: now, created_at: now,
         file_name: attachmentName, mime_type: "application/pdf", file_size: 1024,
+      },
+      "second-attachment": {
+        id: "second-attachment", type: "attachment", timestamp: now, created_at: now,
+        file_name: "Second attachment.pdf", mime_type: "application/pdf", file_size: 1024,
+      },
+      task: {
+        id: "task", type: "task", timestamp: now, created_at: now,
+        highlighted: true,
+        tags: ["evidence"],
+        task_id: 1, task_human_id: "TSK-0000001", title: "Review evidence", status: "TODO",
+      },
+      link: {
+        id: "link", type: "link", timestamp: now, created_at: now,
+        url: "https://example.test/evidence", tags: ["evidence"],
       },
     },
   })));
@@ -2147,6 +2187,187 @@ test("the case timeline fits narrow screens with wide emails and attachments", a
     }).toBeLessThanOrEqual(1);
     expect(await preformatted.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
   }
+
+  const detail = page.getByRole("group", { name: "Timeline detail" });
+  const compactDetail = detail.getByRole("radio", { name: "Compact" });
+  const rowDetail = detail.getByRole("radio", { name: "Row" });
+  const flaggedItem = timeline.locator("#timeline-item-email");
+  const highlightedItem = timeline.locator("#timeline-item-task");
+  const flagHatch = await flaggedItem.evaluate(item => getComputedStyle(item).backgroundImage);
+  const highlightHatch = await highlightedItem.evaluate(item => getComputedStyle(item).backgroundImage);
+  expect(flagHatch).toContain("repeating-linear-gradient");
+  expect(highlightHatch).toContain("repeating-linear-gradient");
+  expect(highlightHatch).not.toBe(flagHatch);
+  const attachment = timeline.locator("#timeline-item-attachment");
+  const attachmentIcon = attachment.locator("[data-timeline-type-icon]").first();
+  const emailIcon = flaggedItem.locator("[data-timeline-type-icon]").first();
+  const highlightedIcon = highlightedItem.locator("[data-timeline-type-icon]").first();
+  const replyIds = ["first-reply", "nested-reply", "second-reply", "plain-reply"];
+  const expectSharedAppearance = async () => {
+    const lightReply = await page.locator("html").getAttribute("data-theme") === "light";
+    const railColor = await attachment.locator("[data-timeline-main-rail]").evaluate(rail => getComputedStyle(rail).backgroundColor);
+    const guideColor = await flaggedItem.locator("[data-timeline-thread-stem]").first().evaluate(guide => getComputedStyle(guide).backgroundColor);
+    expect(railColor).toBe(lightReply ? "rgb(18, 25, 0)" : "rgb(84, 109, 7)");
+    expect(guideColor).toBe(lightReply ? "rgb(67, 43, 168)" : "rgb(95, 64, 235)");
+    await expect(attachmentIcon).toHaveCSS("border-top-color", railColor);
+    await expect(attachmentIcon).toHaveCSS("background-color", "rgb(18, 25, 0)");
+    await expect(attachmentIcon.locator("svg")).toHaveCSS("color", "rgb(208, 255, 0)");
+    await expect(emailIcon).toHaveClass(/bevel-tr-lg/);
+    await expect(emailIcon).toHaveCSS("border-top-width", "1px");
+    await expect(emailIcon).toHaveCSS("border-top-color", guideColor);
+    await expect(emailIcon).toHaveCSS("background-color", "rgb(51, 0, 18)");
+    await expect(emailIcon.locator("svg")).toHaveCSS("color", "rgb(255, 0, 85)");
+    await expect(highlightedIcon).toHaveCSS("background-color", "rgb(0, 25, 25)");
+    await expect(highlightedIcon.locator("svg")).toHaveCSS("color", "rgb(0, 255, 217)");
+    await expect(highlightedIcon).toHaveCSS("border-top-color", "rgb(0, 114, 103)");
+    await expect(flaggedItem).toHaveCSS("background-image", flagHatch);
+    await expect(highlightedItem).toHaveCSS("background-image", highlightHatch);
+    for (const [id, hatch, glyphColor, fillColor, borderColor] of [
+      ["first-reply", flagHatch, "rgb(255, 0, 85)", "rgb(51, 0, 18)", "rgb(153, 2, 65)"],
+      ["nested-reply", highlightHatch, "rgb(0, 255, 217)", "rgb(0, 25, 25)", "rgb(0, 114, 103)"],
+      ["second-reply", flagHatch, "rgb(0, 255, 217)", "rgb(0, 25, 25)", "rgb(0, 114, 103)"],
+      ["plain-reply", "none", "rgb(129, 124, 253)", "rgb(23, 16, 50)", guideColor],
+    ]) {
+      const reply = timeline.locator(`#timeline-item-${id}`);
+      const icon = reply.locator("[data-timeline-type-icon]");
+      await expect(reply).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(reply).toHaveCSS("background-image", hatch);
+      await expect(reply.locator("[data-timeline-branch]")).toHaveCSS("background-color", guideColor);
+      await expect(icon).toHaveCSS("background-color", fillColor);
+      await expect(icon).toHaveCSS("border-top-width", "1px");
+      await expect(icon).toHaveCSS("border-top-color", borderColor);
+      await expect(icon.locator("svg")).toHaveCSS("color", glyphColor);
+    }
+  };
+  const expectConnectedBranches = async () => {
+    await expect(timeline.locator("[data-timeline-branch]")).toHaveCount(replyIds.length);
+    await expect.poll(() => timeline.evaluate((root, replyIds) => {
+      const parent = root.querySelector("#timeline-item-email")!;
+      const rail = parent.querySelector("[data-timeline-main-rail]")!.getBoundingClientRect();
+      const start = parent.querySelector("[data-timeline-thread-stem]")!.getBoundingClientRect();
+      const parentIcon = parent.querySelector("[data-timeline-type-icon]")!.getBoundingClientRect();
+      const replies = replyIds.map(id => {
+        const item = root.querySelector(`#timeline-item-${id}`)!;
+        return {
+          icon: item.querySelector("[data-timeline-type-icon]")!.getBoundingClientRect(),
+          elbow: item.querySelector("[data-timeline-branch]")!.getBoundingClientRect(),
+          stem: item.querySelector("[data-timeline-thread-stem]")!.getBoundingClientRect(),
+        };
+      });
+      return Math.max(
+        Math.abs(start.left - (rail.left + rail.width / 2 + 6)),
+        Math.abs(rail.width - 1.5),
+        Math.abs(parentIcon.width - 28),
+        Math.abs((parentIcon.left + parentIcon.width / 2) - (rail.left + rail.width / 2)),
+        Math.abs(start.width - 1),
+        Math.abs(start.bottom - replies[0].stem.top),
+        ...replies.map(({ icon, elbow, stem }, index) => Math.max(
+          Math.abs(stem.left - start.left),
+          Math.abs(elbow.height - 1),
+          Math.abs(elbow.right - icon.left),
+          Math.abs(icon.left - replies[0].icon.left),
+          Math.abs(stem.bottom - (replies[index + 1]?.stem.top ?? elbow.bottom)),
+        )),
+      );
+    }, replyIds)).toBeLessThanOrEqual(0.5);
+  };
+  const groupSimilar = page.getByRole("radio", { name: "Group Similar Items", exact: true });
+  const sortControl = page.getByRole("button", { name: "Sort Oldest first", exact: true });
+  const groupStyle = await groupSimilar.evaluate(button => {
+    const frame = getComputedStyle(button.parentElement!);
+    const label = getComputedStyle(button.querySelector(":scope > span:not(:has(svg))")!);
+    return { borderColor: frame.borderTopColor, height: frame.height, fontSize: label.fontSize, fontWeight: label.fontWeight };
+  });
+  await expect(sortControl).toHaveCSS("border-top-color", groupStyle.borderColor);
+  await expect(sortControl).toHaveCSS("height", groupStyle.height);
+  const sortLabel = sortControl.locator(":scope > span:not(:has(svg))");
+  await expect(sortLabel).toHaveCSS("font-size", groupStyle.fontSize);
+  await expect(sortLabel).toHaveCSS("font-weight", groupStyle.fontWeight);
+  await groupSimilar.click();
+  const groupedCards = timeline.locator("#timeline-item-attachment [data-timeline-card], #timeline-item-second-attachment [data-timeline-card]");
+  const expectGroupedCardsToFill = async () => {
+    await expect(groupedCards).toHaveCount(2);
+    await expect.poll(() => groupedCards.evaluateAll(([first, second]) => {
+      const a = first.getBoundingClientRect();
+      const b = second.getBoundingClientRect();
+      const group = first.closest("[id^='timeline-item-']")!;
+      if (!group.contains(second)) return Infinity;
+      return Math.max(Math.abs(a.right - b.right), Math.abs(a.width - b.width), Math.abs(group.getBoundingClientRect().right - a.right));
+    })).toBeLessThanOrEqual(0.5);
+  };
+  await expectGroupedCardsToFill();
+  await expectConnectedBranches();
+  await expectSharedAppearance();
+
+  await compactDetail.click();
+  await expect(compactDetail).toBeChecked();
+  await expectGroupedCardsToFill();
+  await expectConnectedBranches();
+  await expectSharedAppearance();
+  const emailFooter = timeline.locator("[data-timeline-card]")
+    .filter({ has: page.getByText("Example email", { exact: true }) }).locator("[data-timeline-description]");
+  await expect(emailFooter).toBeHidden();
+  const footers = timeline.locator(":is(#timeline-item-task, #timeline-item-link) [data-timeline-description]");
+  await expect(footers).toHaveCount(2);
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(() => footers.evaluateAll((sections) => Math.max(...sections.flatMap((section) => {
+      const card = section.closest("[data-timeline-card]")!;
+      const border = getComputedStyle(card);
+      const frame = card.getBoundingClientRect();
+      const footer = section.getBoundingClientRect();
+      const tags = card.querySelector('[aria-label="Tags"]')!.getBoundingClientRect();
+      return [
+        Math.abs(footer.height - 41), // 24 px control, 8 px padding on each side, 1 px divider.
+        Math.abs(footer.top - tags.bottom - parseFloat(border.paddingTop)),
+        Math.abs(footer.left - (frame.left + parseFloat(border.borderLeftWidth))),
+        Math.abs(footer.right - (frame.right - parseFloat(border.borderRightWidth))),
+        Math.abs(footer.bottom - (frame.bottom - parseFloat(border.borderBottomWidth))),
+      ];
+    })))).toBeLessThanOrEqual(0.5);
+  }
+
+  await page.setViewportSize({ width: 2400, height: 900 });
+  await rowDetail.click();
+  await expect(rowDetail).toBeChecked();
+  await expectConnectedBranches();
+  await expectSharedAppearance();
+  const table = timeline.getByRole("table", { name: "Timeline items" });
+  const timeHeader = table.getByRole("columnheader", { name: "Time", exact: true });
+  const authorHeader = table.getByRole("columnheader", { name: "Author", exact: true });
+  const relativeTime = flaggedItem.getByRole("cell").nth(1).getByRole("button");
+  await expect(table.locator("#timeline-item-email [data-timeline-type-icon] + span")).toHaveText("Email");
+  await expect(timeHeader).toHaveCSS("width", "112px");
+  expect(await authorHeader.evaluate(cell => cell.getBoundingClientRect().width)).toBeCloseTo(120, 1);
+  await expect.poll(() => table.evaluate((node) => {
+    const parent = node.parentElement!;
+    return Math.abs(parent.clientWidth - node.getBoundingClientRect().width);
+  })).toBeLessThanOrEqual(0.5);
+  await flaggedItem.getByRole("cell").nth(2).click();
+  await expect(flaggedItem.getByRole("button", { name: "Collapse Email details" })).toBeVisible();
+  await expect.poll(() => table.locator("[data-timeline-card]").evaluate((card) => {
+    const cell = card.closest("td")!;
+    const style = getComputedStyle(cell);
+    return Math.abs(cell.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - card.getBoundingClientRect().width);
+  })).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 390, height: 900 });
+  await expect(emailIcon).toBeVisible();
+  await expect(timeHeader).toHaveCSS("width", "96px");
+  await expect(relativeTime).toHaveText("29 minutes ago");
+  expect(await relativeTime.evaluate(button => button.scrollWidth - button.clientWidth)).toBeLessThanOrEqual(1);
+  await expect.poll(() => timeline.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expectSharedAppearance();
+
+  const controls = page.getByRole("button", { name: "Timeline controls" });
+  await controls.click();
+  await sortControl.click();
+  await page.getByRole("menuitem", { name: "Newest recorded first", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Sort Newest recorded first", exact: true })).toBeVisible();
+  await compactDetail.click();
+  await expect(compactDetail).toBeChecked();
+  await expect(table).toHaveCount(0);
 });
 
 for (const { entity, path } of [
@@ -3116,6 +3337,374 @@ test("Shared Filters stay with their queues when reordered and moved into naviga
   await memberPage.goto("/admin/shared-filters");
   await expect(memberPage.getByRole("button", { name: `Edit pin for ${existingPin.name}` })).toHaveCount(0);
   await expect(memberPage.getByRole("heading", { name: "Access Denied" })).toBeVisible();
+});
+
+test("case preview fits item types on one row and exposes overflow through More", async ({ page }) => {
+  await installProductionApiMocks(page);
+  await page.addInitScript(() => localStorage.setItem("intercept-ai-pane-collapsed", "true"));
+  const types = ["note", "alert", "case", "task", "link", "email", "ttp", "attachment",
+    "process", "system", "observable", "network_traffic", "registry_change", "forensic_artifact",
+    "internal_actor", "external_actor", "threat_actor", "ai_agent"];
+  const timeline_items = Object.fromEntries(types.map(type => [type, {
+    id: type, type, description: type, created_by: "admin", created_at: now,
+    ...(["alert", "case", "task"].includes(type) && { [`${type}_id`]: 2 }),
+  }]));
+  await page.route(/\/api\/v1\/cases(?:\?|$)/, route => route.fulfill(jsonResponse({
+    ...emptyPage, items: [sampleCase], total: 1, pages: 1,
+  })));
+  await page.route(/\/api\/v1\/cases\/1(?:\?|$)/, route => route.fulfill(jsonResponse({ ...sampleCase, timeline_items })));
+  await page.setViewportSize({ width: 1921, height: 1253 });
+  await page.goto("/cases");
+  await page.locator(`a[href="/cases/${sampleCase.human_id}"]`).click();
+
+  const group = page.getByRole("group", { name: "Item type", exact: true });
+  const radios = group.getByRole("radio");
+  const more = group.getByRole("button", { name: "More item types" });
+  const menu = page.getByRole("menu", { name: "More item types" });
+  await expect(more).toBeVisible();
+  for (const width of [1921, 1600]) {
+    await page.setViewportSize({ width, height: 1253 });
+    await expect.poll(() => radios.evaluateAll(nodes => new Set(nodes.map(el => el.getBoundingClientRect().top)).size)).toBe(1);
+    await expect.poll(() => group.getByRole("radiogroup").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    const visibleCount = await radios.count();
+    await more.click();
+    await expect(menu.getByRole("menuitem")).toHaveCount(types.length + 1 - visibleCount);
+    await page.keyboard.press("Escape");
+    await expect(more).toBeFocused();
+  }
+  await more.press("Enter");
+  const option = menu.getByRole("menuitem").last();
+  const label = (await option.innerText()).trim();
+  await option.click();
+  const selected = group.getByRole("radio", { name: label, exact: true });
+  await expect(selected).toBeChecked();
+  await expect(menu).toBeHidden();
+  await page.setViewportSize({ width: 1921, height: 1253 });
+  await expect(selected).toBeChecked();
+  await group.getByRole("radio", { name: "All Items", exact: true }).click();
+  await expect(group.getByRole("radio", { name: "All Items", exact: true })).toBeChecked();
+  await more.click();
+  await page.setViewportSize({ width: 3840, height: 1253 });
+  await expect(menu).toBeHidden();
+  await expect(radios).toHaveCount(types.length + 1);
+  await expect(more).toBeHidden();
+});
+
+test("item notes, header commands and tag overflow follow the card density", async ({ page }) => {
+  const tags = Array.from({ length: 30 }, (_, index) => `investigation-tag-${index}`);
+  await installProductionApiMocks(page);
+  await page.addInitScript(() => localStorage.setItem("intercept-ai-pane-collapsed", "true"));
+  await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse({
+    ...sampleCase,
+    timeline_items: {
+      process: {
+        id: "process", type: "process", created_by: "admin", created_at: now, timestamp: now,
+        process_name: "example.exe", description: "Analyst **narrative** for this process.", tags,
+      },
+      parent: {
+        id: "parent-12345678901234567890123456789012", type: "note", created_by: "second analyst",
+        created_at: now, timestamp: now, description: "Parent note", replies: {
+          reply: { id: "reply", type: "note", created_by: "third analyst", created_at: "2025-12-11T00:00:00Z",
+            description: "Revised evidence", audit: { edited: true }, parent_id: "parent-12345678901234567890123456789012" },
+        },
+      },
+    },
+  })));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/cases/CAS-0000001");
+  const item = page.locator("#timeline-item-process");
+  const density = page.getByRole("group", { name: "Timeline detail" });
+  await density.getByRole("radio", { name: "Row" }).click();
+  await expect(item.getByText("Analyst narrative for this process.", { exact: true })).toBeVisible();
+
+  const assertAttributionAlignment = async () => {
+    const headers = page.locator("[data-timeline-attribution]");
+    await expect(headers).toHaveCount(3);
+    await expect(page.locator("#timeline-item-reply [data-timeline-attribution]").getByText("(edited)").locator("..")).toContainText("third analyst");
+    await expect.poll(() => headers.evaluateAll(nodes => {
+      const columns = ["button[aria-label^='Copy item ID'] span", "[title^='Click to copy:'] > span", "[data-timeline-age]"];
+      return Math.max(...columns.map(selector => {
+        const positions = nodes.map(node => node.querySelector(selector)!.getBoundingClientRect().left);
+        return Math.max(...positions) - Math.min(...positions);
+      }));
+    })).toBeLessThanOrEqual(1);
+  };
+  for (const [mode, padding] of [["Compact", "12px"], ["Full", "16px"]]) {
+    await density.getByRole("radio", { name: mode }).click();
+    await expect(item.locator("[data-timeline-item-body]")).toHaveCSS("padding-bottom", padding);
+    await expect(item.getByLabel("Item note").locator("strong")).toHaveText("narrative");
+    await assertAttributionAlignment();
+    const actions = item.getByRole("group", { name: "Item actions" });
+    await expect(actions.getByRole("button", { name: "Flag", exact: true })).toBeVisible();
+    await expect(actions.getByRole("button", { name: "More item actions" })).toBeHidden();
+    for (const width of [850, 630, 468, 360, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await assertAttributionAlignment();
+    }
+    await expect(actions.getByRole("button", { name: "Reply" })).toBeVisible();
+    await actions.getByRole("button", { name: "More item actions" }).click();
+    await expect(page.getByRole("menuitem", { name: "Edit", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    const tagRow = item.getByRole("group", { name: "Tags" });
+    const visible = await tagRow.getByRole("link").count();
+    await tagRow.getByRole("button", { name: `+${tags.length - visible} more`, exact: true }).click();
+    await expect(tagRow.getByRole("link")).toHaveCount(tags.length);
+    await tagRow.getByRole("button", { name: "Show fewer" }).click();
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
+});
+
+test("Reply on thread focuses the inline editor after the last reply in every density", async ({ page }) => {
+  await installProductionApiMocks(page);
+  await page.addInitScript(() => localStorage.setItem("intercept-ai-pane-collapsed", "true"));
+  const note = (id: string, description: string) => ({
+    id, type: "note", created_by: "admin", timestamp: now, created_at: now, description,
+  });
+  const children = Object.fromEntries(Array.from({ length: 30 }, (_, i) => {
+    const child = { ...note(`child-${i}`, `Thread reply ${i}`), parent_id: "parent" };
+    return [child.id, child];
+  }));
+  const caseDetail = { ...sampleCase, status: "IN_PROGRESS", timeline_items: {
+    groupMember: note("member", "Shared evidence"),
+    parent: { ...note("parent", "Shared evidence"), replies: children },
+    next: note("next", "Next standalone item"),
+  } };
+  await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse(caseDetail)));
+  await page.route(/\/api\/v1\/cases\/1\/timeline(?:\?|$)/, route => {
+    const body = route.request().postDataJSON();
+    children[body.id] = { ...body, created_by: "admin" };
+    return route.fulfill(jsonResponse(caseDetail));
+  });
+
+  await page.goto("/cases/CAS-0000001");
+  const density = page.getByRole("group", { name: "Timeline detail" });
+  const quick = page.getByPlaceholder(/plain text for quick note/);
+  await quick.fill("Unsent top-level note");
+  const editor = page.getByRole("region", { name: "Reply to Note thread" });
+  const input = editor.getByRole("combobox");
+
+  for (const mode of ["Row", "Compact", "Full"]) {
+    await density.getByRole("radio", { name: mode, exact: true }).click();
+    if (mode === "Full") await page.getByRole("radio", { name: "Group Similar Items", exact: true }).click();
+    const openReply = async (itemId: string, label: string) => {
+      const item = page.locator(`#timeline-item-${itemId}`);
+      if (mode === "Row") {
+        await item.getByRole("button", { name: "Actions for Note" }).click();
+        await page.getByRole("menuitem", { name: label, exact: true }).click();
+      } else {
+        await item.getByRole("button", { name: label, exact: true }).first().click();
+      }
+      await expect(input).toBeFocused();
+      await expect(editor).toBeInViewport({ ratio: 1 });
+      await expect(quick).toBeHidden();
+    };
+
+    await openReply("parent", "Reply on thread");
+    await expect.poll(() => editor.evaluate(el => {
+      const last = document.getElementById("timeline-item-child-29")!;
+      const next = document.getElementById("timeline-item-next")!;
+      return last.getBoundingClientRect().bottom <= el.getBoundingClientRect().top
+        && el.getBoundingClientRect().bottom <= next.getBoundingClientRect().top;
+    })).toBe(true);
+    await input.fill("Thread draft");
+    await openReply("child-1", "Reply on thread");
+    await expect(input).toHaveValue("Thread draft");
+    await openReply("child-29", "Reply");
+    if (mode === "Full") {
+      await page.route(/\/api\/v1\/cases\/1\/timeline(?:\?|$)/, route => route.fulfill({
+        status: 503, json: { detail: "Temporarily unavailable" },
+      }), { times: 1 });
+      const failed = page.waitForResponse(response => response.status() === 503 && new URL(response.url()).pathname.endsWith("/cases/1/timeline"));
+      await input.press("Enter");
+      await failed;
+      await expect(input).toBeEnabled();
+      await expect(input).toHaveValue("Thread draft");
+      await expect(quick).toBeHidden();
+      const posted = page.waitForRequest(request => request.method() === "POST" && new URL(request.url()).pathname.endsWith("/cases/1/timeline"));
+      await input.press("Enter");
+      expect((await posted).postDataJSON()).toMatchObject({ parent_id: "parent", description: "Thread draft" });
+      await expect(page.getByText("Thread draft", { exact: true })).toBeVisible();
+      await expect(editor).toHaveCount(0);
+      await expect(quick).toBeVisible();
+      await openReply("parent", "Reply on thread");
+      await editor.getByRole("button", { name: "Add timeline item" }).click();
+      await page.getByRole("menuitem", { name: /AI agent activity/i }).click();
+      await page.getByRole("combobox").filter({ hasText: "Choose an activity" }).click();
+      await page.getByRole("option", { name: "File read" }).click();
+      const activityPosted = page.waitForRequest(request => request.method() === "POST" && new URL(request.url()).pathname.endsWith("/cases/1/timeline"));
+      await page.getByRole("button", { name: "Add AI agent activity", exact: true }).click();
+      expect((await activityPosted).postDataJSON()).toMatchObject({ parent_id: "parent", type: "ai_agent" });
+    } else if (mode === "Compact") {
+      await editor.getByRole("button", { name: "Cancel" }).click();
+    } else {
+      await input.press("Escape");
+    }
+    await expect(editor).toHaveCount(0);
+    await expect(quick).toBeVisible();
+    await expect(quick).toHaveValue("Unsent top-level note");
+  }
+});
+
+test("analysts can add and edit a single AI agent event", async ({ page }) => {
+  await installProductionApiMocks(page);
+  await page.addInitScript(() => localStorage.setItem("intercept-ai-pane-collapsed", "true"));
+  const items: Record<string, Record<string, unknown>> = {};
+  const detail = () => ({ ...sampleCase, status: "IN_PROGRESS", timeline_items: items });
+  await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse(detail())));
+  await page.route(/\/api\/v1\/cases\/1\/timeline(?:\/[^/?]+)?(?:\?|$)/, route => {
+    const body = route.request().postDataJSON();
+    items[body.id] = { ...body, created_by: "admin", created_at: now };
+    return route.fulfill(jsonResponse(detail()));
+  });
+  await page.goto("/cases/CAS-0000001");
+  await page.getByRole("button", { name: "Add timeline item" }).click();
+  await page.getByRole("menuitem", { name: /AI agent activity/i }).click();
+  const add = page.getByRole("button", { name: "Add AI agent activity", exact: true });
+  await expect(add).toBeDisabled();
+  await page.getByRole("combobox").filter({ hasText: "Choose an activity" }).click();
+  await page.getByRole("option", { name: "File read" }).click();
+  await page.getByRole("textbox", { name: "Harness", exact: true }).fill("custom_harness");
+  await page.getByRole("textbox", { name: "File path", exact: true }).fill("/reports/example.json");
+  await page.getByRole("textbox", { name: "Source event ID", exact: true }).fill("source-4711");
+  const code = page.getByRole("textbox", { name: "Exit code", exact: true });
+  await code.fill("1.5");
+  await expect(add).toBeDisabled();
+  await code.fill("0");
+  await add.click();
+  await expect.poll(() => Object.keys(items).length).toBe(1);
+  const id = Object.keys(items)[0];
+  const card = page.locator(`#timeline-item-${id}`);
+  await expect(card.getByText("custom_harness", { exact: true })).toBeVisible();
+  await card.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(code).toHaveValue("0");
+  await expect(page.getByRole("textbox", { name: "File path" })).toHaveValue("/reports/example.json");
+  await page.getByRole("textbox", { name: "Note", exact: true }).fill("Reviewed by an analyst");
+  await code.fill("");
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect.poll(() => items[id]).toMatchObject({
+    id, type: "ai_agent", activity: "file_read", harness: "custom_harness", source_event_id: "source-4711",
+    file_path: "/reports/example.json", description: "Reviewed by an analyst", exit_code: null,
+  });
+  await expect(card.getByText("Reviewed by an analyst")).toBeVisible();
+});
+
+test("one Fullscreen footer action selects among previews on the same timeline card", async ({ page }) => {
+  await installProductionApiMocks(page);
+  const code = ["```python", ...Array(16).fill("print('evidence')"), "```"].join("\n");
+  await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse({
+    ...sampleCase, timeline_items: {
+      tree: { id: "tree", type: "process_tree", hostname: "Fixture Host", timestamp: now,
+        description: code, processes: [{ id: "root", process_name: "collector", process_id: 42 }] },
+    },
+  })));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/cases/CAS-0000001");
+  const opener = page.locator("#timeline-item-tree [data-timeline-description]").getByRole("button", { name: "Fullscreen", exact: true });
+  for (const [preview, title] of [["Process tree", "Process tree · Fixture Host"], ["Code · python", "Code — python"]]) {
+    await opener.click();
+    await page.getByRole("menuitem", { name: preview, exact: true }).click();
+    await expect(page.getByRole("dialog", { name: title, exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(opener).toBeFocused();
+  }
+});
+
+test("agent session import, transcript views, edit and JSON export", async ({ page }, testInfo) => {
+  await installProductionApiMocks(page);
+  await page.addInitScript(() => localStorage.setItem("intercept-ai-pane-collapsed", "true"));
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const items: Record<string, Record<string, unknown>> = {};
+  const detail = () => ({ ...sampleCase, status: "IN_PROGRESS", timeline_items: items });
+  await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse(detail())));
+  await page.route(/\/api\/v1\/cases\/1\/timeline(?:\/[^/?]+)?(?:\?|$)/, route => {
+    const body = route.request().postDataJSON();
+    items[body.id] = { ...body, created_by: "admin", created_at: now };
+    return route.fulfill(jsonResponse(detail()));
+  });
+  const session = {
+    id: "session-57", harness: "Codex CLI", agent: "Report assistant", source: "Audit log", model: "test-model",
+    user: "Analyst", started: "09:31:02", ended: "09:37:40",
+    entries: [
+      { id: "1", time: "09:31:02", type: "user", text: "Review the collected report." },
+      { id: "2", time: "09:32:00", type: "tool", kind: "read", tool: "read_file", target: "/report.json", outcome: "Failed", exit: 2, output: "Missing report\nPath: /report.json\nSource: archive\nRetry: skipped\nEnd of diagnostics" },
+      { id: "3", time: "09:37:40", type: "assistant", text: "The requested report was missing." },
+      { id: "4", type: "assistant", text: "Archive entry. ".repeat(40) + "End of archive message." },
+      { id: "5", type: "assistant", text: "The manifest lists a second collection." },
+      { id: "6", type: "assistant", text: "Its timestamps match the requested window." },
+      { id: "7", type: "assistant", text: "Request that collection before closing the investigation." },
+    ],
+  };
+  await page.goto("/cases/CAS-0000001");
+  await page.getByRole("button", { name: "Add timeline item" }).click();
+  await expect(page.getByRole("menuitem", { name: /agent/i })).toHaveCount(1);
+  await page.getByRole("menuitem", { name: /AI agent activity/i }).click();
+  await page.getByRole("radio", { name: "Import session" }).click();
+  const json = page.getByRole("textbox", { name: "Session JSON", exact: true });
+  const add = page.getByRole("button", { name: "Add session", exact: true });
+  await json.fill(JSON.stringify({ ...session, entries: [session.entries[0], session.entries[0]] }));
+  await expect(page.getByRole("alert").filter({ hasText: "repeats the ID" })).toBeVisible();
+  await expect(add).toBeDisabled();
+  await page.getByLabel("Session JSON file").setInputFiles({
+    name: "session.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(session)),
+  });
+  await page.getByRole("textbox", { name: "Analyst note" }).fill("Analyst verified the source log.");
+  await add.click();
+  await expect.poll(() => Object.keys(items).length).toBe(1);
+  const id = Object.keys(items)[0];
+  expect(items[id]).toMatchObject({ id, type: "ai_agent_session", session, description: "Analyst verified the source log." });
+  const item = page.locator(`#timeline-item-${id}`);
+  const density = page.getByRole("group", { name: "Timeline detail" });
+  for (const size of ["Row", "Compact", "Full"]) {
+    await density.getByRole("radio", { name: size, exact: true }).click();
+    await expect(item).toContainText("Analyst verified the source log.");
+    await expect(item).toContainText("1 prompt · 1 tool call");
+    await expect(item.getByRole("region", { name: "Session transcript" })).toHaveCount(size === "Full" ? 1 : 0);
+    if (size === "Compact") {
+      const opener = item.locator("[data-timeline-description]").getByRole("button", { name: "Fullscreen", exact: true });
+      await opener.click();
+      await expect(page.getByRole("dialog")).toContainText(session.entries[6].text!);
+      await page.keyboard.press("Escape");
+      await expect(opener).toBeFocused();
+    }
+  }
+  const transcript = item.getByRole("region", { name: "Session transcript" });
+  await transcript.locator("summary").click();
+  await expect(transcript).toContainText("Showing first 6 of 7 entries");
+  await expect(transcript).toContainText("Retry: skipped…");
+  await expect(transcript).not.toContainText("End of archive message.");
+  await expect(transcript).not.toContainText("End of diagnostics");
+  await expect(transcript).not.toContainText(session.entries[6].text!);
+  await transcript.getByRole("switch", { name: "Show tool calls" }).click();
+  const hidden = transcript.getByRole("button", { name: "1 tool call hidden · 1 failed" });
+  await expect(hidden).toBeVisible();
+  await hidden.click();
+  await testInfo.attach("session-full", { body: await item.screenshot(), contentType: "image/png" });
+  await page.setViewportSize({ width: 390, height: 900 });
+  await expect(transcript).toBeVisible();
+  expect(await transcript.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await item.locator("[data-timeline-description]").getByRole("button", { name: "Fullscreen", exact: true }).click();
+  const viewer = page.getByRole("dialog", { name: /Session transcript/ });
+  await expect(viewer).toContainText("End of archive message.");
+  await viewer.locator("summary").click();
+  await expect(viewer.getByText(/End of diagnostics/)).toBeVisible();
+  expect(await viewer.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await viewer.getByRole("button", { name: "Close viewer" }).click();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const downloadEvent = page.waitForEvent("download");
+  await item.getByRole("button", { name: "Export JSON" }).click();
+  const download = await downloadEvent;
+  expect(download.suggestedFilename()).toBe("session-57.session.json");
+  const stream = await download.createReadStream();
+  const chunks = [];
+  for await (const chunk of stream!) chunks.push(chunk);
+  expect(JSON.parse(Buffer.concat(chunks).toString())).toEqual(session);
+  await item.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(json).toHaveValue(JSON.stringify(session, null, 2));
+  await expect(page.getByRole("radio", { name: "Single event" })).toHaveCount(0);
+  await page.getByRole("textbox", { name: "Analyst note" }).fill("Review completed.");
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(item).toContainText("Review completed.");
+  expect(items[id].session).toEqual(session);
 });
 
 test("profile colours preview live and named themes can be loaded on a fresh device", async ({ page }) => {

@@ -21,7 +21,11 @@ export type { AdminResetPasswordRequest } from './models/AdminResetPasswordReque
 export type { AdminResetPasswordResponse } from './models/AdminResetPasswordResponse';
 export type { AdminUpdateStatusRequest } from './models/AdminUpdateStatusRequest';
 export type { AdminUpdateUserRequest } from './models/AdminUpdateUserRequest';
+export type { AgentSessionMessage } from './models/AgentSessionMessage';
+export type { AgentSessionTool } from './models/AgentSessionTool';
+export type { AgentSessionTranscript } from './models/AgentSessionTranscript';
 export type { AIAgentItem } from './models/AIAgentItem';
+export type { AIAgentSessionItem } from './models/AIAgentSessionItem';
 export type { AIChatMetricsResponse } from './models/AIChatMetricsResponse';
 export type { AIChatMetricsSummary } from './models/AIChatMetricsSummary';
 export type { AIChatWeeklyTrend } from './models/AIChatWeeklyTrend';
