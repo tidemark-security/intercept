@@ -1,0 +1,29 @@
+.card {
+  container-type: inline-size;
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
+  grid-template-areas: "identity target actions";
+  align-items: center;
+}
+
+.identity { grid-area: identity; }
+.target { grid-area: target; }
+.actions { grid-area: actions; }
+.toggle { width: 2rem; height: 2rem; }
+
+@container (max-width: 28rem) {
+  .summary {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "identity actions" "target target";
+    padding-block-end: 0.5rem;
+  }
+
+  .toggle { width: 2.75rem; height: 2.75rem; }
+}
+
+@container (max-width: 20rem) {
+  .outcomeLabel { display: none; }
+}

@@ -92,6 +92,7 @@ export function ProcessTreeSnapshot({
   const selected = selectedId ? processIndex.byId.get(selectedId) : undefined;
   const selectedParent = selected?.parent_id ? processIndex.byId.get(selected.parent_id) : undefined;
   const captured = formatAbsoluteTime(timestamp, PROCESS_TREE_UTC_FORMAT, 'utc');
+  const processCount = `${processes.length} ${processes.length === 1 ? 'process' : 'processes'}`;
 
   const returnFocus = useCallback(() => {
     const opener = openerRef.current;
@@ -159,7 +160,7 @@ export function ProcessTreeSnapshot({
             />
           </div>
           <div className="process-tree-scroll max-h-[27.5rem] min-w-0 overflow-auto border border-neutral-border">
-            <ProcessTreeTable {...tree} opensViewer onSelect={(id, row) => openViewer(row, id)} />
+            <ProcessTreeTable {...tree} showStarted opensViewer onSelect={(id, row) => openViewer(row, id)} />
           </div>
 
           <FullscreenViewer
@@ -169,7 +170,14 @@ export function ProcessTreeSnapshot({
             description={captured ? `Process snapshot captured ${captured}.` : 'Browse the snapshot and inspect a process.'}
             interactive
             returnFocus={returnFocus}
-            toolbar={<TreeControls {...controls} inputRef={viewerFilterRef} />}
+            toolbar={(
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                <span className="hidden text-caption font-caption text-subtext-color xl:inline">
+                  {captured && <><time dateTime={timestamp}>{captured}</time> · </>}{processCount}
+                </span>
+                <TreeControls {...controls} inputRef={viewerFilterRef} />
+              </div>
+            )}
           >
             <div ref={viewerBodyRef} className="process-tree-viewer h-full">
               <div className="process-tree-viewer-layout h-full min-h-0">

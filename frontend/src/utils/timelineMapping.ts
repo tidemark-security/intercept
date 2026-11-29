@@ -1,4 +1,4 @@
-import { Activity, Bell, Blocks, CheckSquare, Code, Cpu, Database, FileText, Fingerprint, GitFork, Link, Mail, MessageSquare, MessageSquareText, Microscope, Network, Notebook, NotebookPen, Paperclip, Pen, Share2, Target, Terminal, User, UserX } from 'lucide-react';
+import { Activity, Bell, Blocks, Bot, CheckSquare, Code, Cpu, Database, FileText, Fingerprint, GitFork, Link, Mail, MessageSquare, MessageSquareText, Microscope, Network, Notebook, NotebookPen, Paperclip, Pen, Share2, Target, Terminal, User, UserX } from 'lucide-react';
 /**
  * Timeline item type mappings and utilities
  * 
@@ -24,6 +24,7 @@ export type TimelineItemType =
   | 'ttp'
   | 'process'
   | 'process_tree'
+  | 'ai_agent'
   | 'network_traffic'
   | 'registry_change'
   | 'forensic_artifact'
@@ -49,6 +50,7 @@ export const TIMELINE_ICONS: Record<TimelineItemType, React.ComponentType<any>> 
   ttp: Blocks,
   process: Terminal,
   process_tree: GitFork,
+  ai_agent: Bot,
   network_traffic: Network,
   registry_change: Database,
   forensic_artifact: Microscope,
@@ -132,6 +134,11 @@ export const TIMELINE_ITEM_TYPE_CONFIG: Record<TimelineItemType, TimelineItemCon
     icon: TIMELINE_ICONS.process_tree,
     label: 'Process Tree',
     action: 'added',
+  },
+  ai_agent: {
+    icon: TIMELINE_ICONS.ai_agent,
+    label: 'AI agent activity',
+    action: 'recorded',
   },
   network_traffic: {
     icon: TIMELINE_ICONS.network_traffic,
