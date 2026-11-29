@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -8,6 +9,7 @@ from httpx import AsyncClient
 
 from app.models.enums import AlertStatus, CaseStatus, TaskStatus
 from app.models.models import Alert, Case, Task
+from app.services import dashboard_service
 from tests.fixtures.auth import DEFAULT_TEST_PASSWORD
 
 
@@ -39,7 +41,17 @@ async def test_sidebar_badge_counts_returns_open_and_unassigned_counts(
     session_maker: Any,
     analyst_user_factory,
     admin_user_factory,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    now = datetime(2026, 11, 29, 4, 30, 0, 750_000, tzinfo=timezone.utc)
+
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz)
+
+    monkeypatch.setattr(dashboard_service, "datetime", FixedClock)
+
     session_cookie = await _login_and_get_session_cookie(
         client,
         session_maker,
@@ -67,6 +79,7 @@ async def test_sidebar_badge_counts_returns_open_and_unassigned_counts(
                     status=CaseStatus.IN_PROGRESS,
                     assignee="analyst-a",
                     created_by="seed-user",
+                    created_at=now - timedelta(milliseconds=250),
                 ),
                 Case(
                     title="Closed unassigned case",

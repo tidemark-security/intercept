@@ -122,7 +122,7 @@ async def _pinned_filter_badges(
     db: AsyncSession, settings: SidebarBadgeSettings
 ) -> list[dict[str, Any]]:
     pinned = await list_pinned_filters(db)
-    now = datetime.now(timezone.utc).replace(microsecond=0)
+    now = datetime.now(timezone.utc)
     badges = []
     for entry in pinned:
         saved = SavedFilterRead.model_validate(entry)
