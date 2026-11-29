@@ -185,6 +185,7 @@ const MenuCardRoot = React.forwardRef<HTMLDivElement, MenuCardRootProps>(
       <MenuCardBase
         variant={variant}
         className={cn(layout === "queue" && styles.queueCard, className)}
+        data-queue-selected={layout === "queue" && variant === "selected" ? "" : undefined}
         ref={ref}
         {...otherProps}
       >

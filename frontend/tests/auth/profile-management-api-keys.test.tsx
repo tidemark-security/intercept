@@ -6,6 +6,7 @@ import { ApiError } from "../../src/types/generated/core/ApiError";
 import ProfileManagement from "../../src/pages/ProfileManagement";
 import { ApiKeysService } from "../../src/types/generated/services/ApiKeysService";
 import { AuthenticationService } from "../../src/types/generated/services/AuthenticationService";
+import { AccountThemeProvider } from "../../src/contexts/ThemeContext";
 import { type SessionContextValue } from "../../src/contexts/sessionContext";
 import { renderWithProviders } from "../test-utils";
 
@@ -29,7 +30,10 @@ const mockSessionValue: SessionContextValue = {
 };
 
 const renderPage = () => {
-  return renderWithProviders(<ProfileManagement />, { sessionValue: mockSessionValue });
+  return renderWithProviders(
+    <AccountThemeProvider><ProfileManagement /></AccountThemeProvider>,
+    { sessionValue: mockSessionValue },
+  );
 };
 
 const showToast = vi.fn();
@@ -51,6 +55,10 @@ vi.mock("@/types/generated/services/AuthenticationService", () => ({
     renameOwnPasskeyApiV1AuthPasskeysPasskeyIdPatch: vi.fn(),
     revokeOwnPasskeyApiV1AuthPasskeysPasskeyIdDelete: vi.fn(),
   },
+}));
+
+vi.mock("@/types/generated/services/PersonalThemesService", () => ({
+  PersonalThemesService: { listPersonalThemes: vi.fn().mockResolvedValue([]) },
 }));
 
 vi.mock("@/types/generated/services/ApiKeysService", () => ({

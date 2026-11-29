@@ -40,6 +40,7 @@ from app.api.routes import (
     oidc,
     queue_status,
     saved_filters,
+    personal_themes,
     search,
     settings as settings_routes,
     soc_metrics,
@@ -312,6 +313,7 @@ api_app.include_router(api_keys.router, prefix="/api/v1")
 api_app.include_router(mcp_oauth.consent_router, prefix="/api/v1")
 api_app.include_router(mcp_oauth.management_router, prefix="/api/v1")
 api_app.include_router(saved_filters.router, prefix="/api/v1")
+api_app.include_router(personal_themes.router, prefix="/api/v1")
 api_app.include_router(search.router, prefix="/api/v1")
 api_app.include_router(validation.router, prefix="/api/v1")
 api_app.include_router(features.router, prefix="/api/v1")

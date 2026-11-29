@@ -7,16 +7,11 @@ import "@tidemark-security/ux/tokens.css";
 import "@tidemark-security/ux/ux.css";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { TimezoneProvider } from "./contexts/TimezoneContext";
-import { VisualFilterProvider } from "./contexts/VisualFilterContext";
 import {
   applyResolvedTheme,
   getStoredThemePreference,
   resolveThemePreference,
 } from "./utils/themePreference";
-import {
-  applyVisualFilterPreference,
-  getStoredVisualFilterPreference,
-} from "./utils/visualFilterPreference";
 import { OpenAPI } from "./types/generated/core/OpenAPI";
 
 // Default to same-origin so nginx, cookies, WebSockets, and attachment traffic
@@ -39,18 +34,15 @@ const queryClient = new QueryClient({
 
 const initialThemePreference = getStoredThemePreference();
 applyResolvedTheme(resolveThemePreference(initialThemePreference));
-applyVisualFilterPreference(getStoredVisualFilterPreference());
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ThemeProvider>
-      <VisualFilterProvider>
-        <TimezoneProvider>
-          <QueryClientProvider client={queryClient}>
-            <App />
-          </QueryClientProvider>
-        </TimezoneProvider>
-      </VisualFilterProvider>
+      <TimezoneProvider>
+        <QueryClientProvider client={queryClient}>
+          <App />
+        </QueryClientProvider>
+      </TimezoneProvider>
     </ThemeProvider>
   </React.StrictMode>
 );

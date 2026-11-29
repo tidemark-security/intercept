@@ -5,7 +5,7 @@
 /**
  * App-specific styles for Tidemark Intercept.
  * Shared tokens (CSS variables, animations, bevels) come from
- * @tidemark-security/ux/tokens.css — imported in main.tsx before index.css.
+ * @tidemark-security/ux/tokens.css.
  */
 
 html {
@@ -13,6 +13,48 @@ html {
   display: flex;
   flex-direction: column;
 }
+
+:root[data-palette] ::selection {
+  color: var(--on-accent-1-primary);
+}
+
+/* The shared controls use fixed ink classes on their solid accent fills. */
+:root[data-palette] .bg-brand-primary:is(.text-black, .text-white):not(:disabled),
+:root[data-palette] :is(
+  .bg-brand-primary,
+  [data-state="on"].data-\[state\=on\]\:bg-brand-primary,
+  [aria-pressed="true"].aria-pressed\:bg-brand-primary
+):not(:disabled) > :is(.text-black, .text-white) {
+  color: var(--on-brand-primary);
+}
+
+:root[data-palette] .bg-error-600:is(.text-black, .text-white):not(:disabled),
+:root[data-palette] .bg-error-600:not(:disabled) > :is(.text-black, .text-white) {
+  color: var(--on-error-600);
+}
+
+:root[data-palette] .bg-brand-primary.hover\:bg-brand-300:not(:disabled):hover > :is(.text-black, .text-white) {
+  color: var(--on-brand-300);
+}
+
+:root[data-palette] .bg-brand-primary.active\:bg-brand-600:not(:disabled):active > :is(.text-black, .text-white) {
+  color: var(--on-brand-600);
+}
+
+:root[data-palette] .bg-p0 { --palette-priority-foreground: var(--on-p0); }
+:root[data-palette] .bg-p1 { --palette-priority-foreground: var(--on-p1); }
+:root[data-palette] .bg-p2 { --palette-priority-foreground: var(--on-p2); }
+:root[data-palette] .bg-p3 { --palette-priority-foreground: var(--on-p3); }
+:root[data-palette] .bg-p4 { --palette-priority-foreground: var(--on-p4); }
+:root[data-palette] .bg-p5 { --palette-priority-foreground: var(--on-p5); }
+
+:root[data-palette] :is(.bg-p0, .bg-p1, .bg-p2, .bg-p3, .bg-p4, .bg-p5) > :is(.text-black, .text-white) {
+  color: var(--palette-priority-foreground);
+}
+
+:root[data-palette] .shadow-success-shadow-medium { box-shadow: 3px 3px 0 0 rgb(var(--color-success-600)); }
+:root[data-palette] .shadow-warning-shadow-medium { box-shadow: 3px 3px 0 0 rgb(var(--color-warning-500)); }
+:root[data-palette] .shadow-error-shadow-medium { box-shadow: 3px 3px 0 0 rgb(var(--color-error-600)); }
 
 /* View transitions API for modern browsers */
 @view-transition {

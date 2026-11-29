@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { BrowserRouter as Router, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { SessionProvider } from './contexts/SessionProvider'
+import { AccountThemeProvider } from './contexts/ThemeContext'
 import { ToastProvider } from './contexts/ToastProvider'
 import { BreakpointProvider } from './contexts/BreakpointContext'
 import { WebSocketProvider } from './contexts/WebSocketContext'
@@ -18,33 +19,35 @@ export default function App() {
   return (
     <BreakpointProvider>
       <SessionProvider>
-        <ToastProvider>
-          <WebSocketProvider>
-            <Router>
-              <Suspense fallback={null}>
-                <Routes>
-                  <Route path="/login" element={<Login />} />
-                  <Route path="/oauth/mcp/consent" element={<McpConsent />} />
-                  <Route path="/reset-password" element={<SetPasswordPage />} />
-                  <Route path="/logout" element={<Logout />} />
-                  <Route path="/change-password" element={<ProtectedRoute><SelfPasswordChange /></ProtectedRoute>} />
+        <AccountThemeProvider>
+          <ToastProvider>
+            <WebSocketProvider>
+              <Router>
+                <Suspense fallback={null}>
+                  <Routes>
+                    <Route path="/login" element={<Login />} />
+                    <Route path="/oauth/mcp/consent" element={<McpConsent />} />
+                    <Route path="/reset-password" element={<SetPasswordPage />} />
+                    <Route path="/logout" element={<Logout />} />
+                    <Route path="/change-password" element={<ProtectedRoute><SelfPasswordChange /></ProtectedRoute>} />
 
-                  <Route element={<ProtectedRoute><AuthenticatedAppShell /></ProtectedRoute>}>
-                    {Object.entries(signedInPages).map(([path, { Component }]) => (
-                      <Route key={path} path={path} element={<Component />} />
-                    ))}
-                    <Route element={<ProtectedRoute requiredRole="ADMIN"><Outlet /></ProtectedRoute>}>
-                      <Route path="/admin/alert-filters" element={<Navigate to="/admin/shared-filters" replace />} />
-                      {Object.entries(adminPages).map(([path, { Component }]) => (
+                    <Route element={<ProtectedRoute><AuthenticatedAppShell /></ProtectedRoute>}>
+                      {Object.entries(signedInPages).map(([path, { Component }]) => (
                         <Route key={path} path={path} element={<Component />} />
                       ))}
+                      <Route element={<ProtectedRoute requiredRole="ADMIN"><Outlet /></ProtectedRoute>}>
+                        <Route path="/admin/alert-filters" element={<Navigate to="/admin/shared-filters" replace />} />
+                        {Object.entries(adminPages).map(([path, { Component }]) => (
+                          <Route key={path} path={path} element={<Component />} />
+                        ))}
+                      </Route>
                     </Route>
-                  </Route>
-                </Routes>
-              </Suspense>
-            </Router>
-          </WebSocketProvider>
-        </ToastProvider>
+                  </Routes>
+                </Suspense>
+              </Router>
+            </WebSocketProvider>
+          </ToastProvider>
+        </AccountThemeProvider>
       </SessionProvider>
     </BreakpointProvider>
   )

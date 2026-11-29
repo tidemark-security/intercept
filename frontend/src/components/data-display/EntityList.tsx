@@ -90,7 +90,7 @@ export function EntityList<T, F = FilterState>({
   return (
     <QueueSearchHighlightScope query={searchQuery}>
       {/* Filter Header */}
-      <div className={`flex w-full flex-col items-start border-b border-solid ${isDarkTheme ? 'border-brand-primary' : 'border-neutral-1000'} px-3 py-3 md:px-6`}>
+      <div className={`flex w-full flex-col items-start border-b border-solid ${isDarkTheme ? 'border-brand-primary' : 'border-neutral-1000'} px-3 py-3 md:px-6 [[data-palette]_&]:border-focus-border`}>
         <div className="flex w-full flex-col items-start gap-4">
           <EntityFilterToolbar
             filters={filters as unknown as FilterState}
@@ -183,7 +183,7 @@ export function EntityList<T, F = FilterState>({
             const content = href ? (
               <Link 
                 to={href} 
-                className="block w-full no-underline"
+                className="block w-full rounded-sm no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-border"
                 onClick={handleClick}
                 onDoubleClick={onDoubleClick ? (e) => {
                   e.preventDefault();

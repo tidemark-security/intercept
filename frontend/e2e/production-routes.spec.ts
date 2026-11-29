@@ -151,7 +151,7 @@ function apiResponse(pathname: string): unknown {
 
   if (pathname === "/api/v1/auth/passkeys") return [];
   if (pathname === "/api/v1/api-keys") return [];
-  if (pathname === "/api/v1/saved-filters") return [];
+  if (pathname === "/api/v1/saved-filters" || pathname === "/api/v1/personal-themes") return [];
   if (pathname === "/api/v1/features") return {};
   if (pathname === "/api/v1/settings/attachment-limits") {
     return {
@@ -3116,4 +3116,53 @@ test("Shared Filters stay with their queues when reordered and moved into naviga
   await memberPage.goto("/admin/shared-filters");
   await expect(memberPage.getByRole("button", { name: `Edit pin for ${existingPin.name}` })).toHaveCount(0);
   await expect(memberPage.getByRole("heading", { name: "Access Denied" })).toBeVisible();
+});
+
+test("profile colours preview live and named themes can be loaded on a fresh device", async ({ page }) => {
+  await installProductionApiMocks(page);
+  let themes: import("../src/types/generated").NamedTheme[] = [];
+  await page.route("**/api/v1/personal-themes*", async route => {
+    if (route.request().method() === "PUT") {
+      themes = [route.request().postDataJSON()];
+      await route.fulfill({ status: 204 });
+    } else if (route.request().method() === "DELETE") {
+      themes = [];
+      await route.fulfill({ status: 204 });
+    } else await route.fulfill(jsonResponse(themes));
+  });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/profile");
+  const appearance = page.locator("#profile-appearance");
+  const colour = appearance.getByLabel("Brand", { exact: true });
+  await expect(appearance.getByText(/Editing the light palette/)).toBeVisible();
+  const originalLight = await colour.inputValue();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(appearance.getByText(/Editing the dark palette/)).toBeVisible();
+  await colour.fill("#426687");
+  const brand = () => page.evaluate(() => document.documentElement.style.getPropertyValue("--color-brand-primary"));
+  await expect.poll(brand).toBe("66 102 135");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(colour).toHaveValue(originalLight);
+  await colour.fill("#269db5");
+  await expect.poll(brand).toBe("38 157 181");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(brand).toBe("66 102 135");
+  await appearance.getByRole("textbox", { name: "Theme name" }).fill("Night shift");
+  await appearance.getByRole("button", { name: "Save theme", exact: true }).click();
+  await expect(appearance.getByText("Saved “Night shift” to your account.")).toBeVisible();
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expect.poll(brand).toBe("");
+  await appearance.getByRole("combobox").filter({ hasText: "Intercept" }).click();
+  await page.getByRole("option", { name: "Night shift (saved)" }).click();
+  await expect.poll(brand).toBe("66 102 135");
+  await expect(colour).toHaveValue("#426687");
+  for (const width of [390, 944, 1920]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const fits = await appearance.evaluate(el => el.scrollWidth <= el.clientWidth + 1);
+    expect(fits).toBe(true);
+  }
+  await appearance.getByRole("button", { name: "Delete saved theme" }).click();
+  await appearance.getByRole("button", { name: "Confirm delete" }).click();
+  await expect(appearance.getByText("Deleted “Night shift” from your saved themes.")).toBeVisible();
 });

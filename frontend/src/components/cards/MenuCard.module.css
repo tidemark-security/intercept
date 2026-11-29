@@ -41,6 +41,27 @@
   flex: none;
 }
 
+:global(:root[data-palette]) .queueCard:hover,
+:global(:root[data-palette]) .queueCard[data-queue-selected] {
+  border-color: rgb(var(--color-focus-border));
+}
+
+:global(:root[data-palette]) .queueCard:hover {
+  background-color: rgb(var(--color-neutral-50));
+}
+
+:global(:root[data-palette]) .queueCard[data-queue-selected] {
+  background-color: rgb(var(--color-neutral-100));
+}
+
+:global(:root[data-palette]) .queueCard .title {
+  color: rgb(var(--color-default-font));
+}
+
+:global(:root[data-palette]) .queueCard :is(.id, .timestamp) {
+  color: rgb(var(--color-subtext-color));
+}
+
 @container queue-card (max-width: 20rem) {
   .queueCard .idLine {
     column-gap: 0.5rem;

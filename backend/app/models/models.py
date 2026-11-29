@@ -3803,3 +3803,11 @@ class SavedQueueFilter(SQLModel, table=True):
     filters: dict[str, Any] = Field(sa_column=Column(JSONB, nullable=False))
     navigation_icon: str | None = Field(default=None, max_length=100)
     navigation_position: int | None = Field(default=None)
+
+
+class PersonalTheme(SQLModel, table=True):
+    __tablename__ = "personal_themes"  # type: ignore
+
+    owner_id: UUID = Field(primary_key=True, foreign_key="user_accounts.id", ondelete="CASCADE")
+    name: str = Field(primary_key=True, max_length=80)
+    document: dict[str, Any] = Field(sa_column=Column(JSONB, nullable=False))
