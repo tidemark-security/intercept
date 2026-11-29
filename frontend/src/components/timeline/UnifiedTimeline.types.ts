@@ -18,6 +18,7 @@ export interface TimelineReplyDraft {
   parentId: string;
   text: string;
   focusRequest: number;
+  submitting?: boolean;
 }
 
 export interface UnifiedTimelineProps {

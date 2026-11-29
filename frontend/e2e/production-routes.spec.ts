@@ -3511,13 +3511,18 @@ test("Reply on thread focuses the inline editor after the last reply in every de
     await expect(input).toHaveValue("Thread draft");
     await openReply("child-29", "Reply");
     if (mode === "Full") {
-      await page.route(/\/api\/v1\/cases\/1\/timeline(?:\?|$)/, route => route.fulfill({
-        status: 503, json: { detail: "Temporarily unavailable" },
-      }), { times: 1 });
-      const failed = page.waitForResponse(response => response.status() === 503 && new URL(response.url()).pathname.endsWith("/cases/1/timeline"));
+      let holdRequest!: (route: Route) => void;
+      const pendingRequest = new Promise<Route>(resolve => { holdRequest = resolve; });
+      await page.route(/\/api\/v1\/cases\/1\/timeline(?:\?|$)/, holdRequest, { times: 1 });
       await input.press("Enter");
-      await failed;
+      const request = await pendingRequest;
+      const newReply = page.locator(`#timeline-item-${request.request().postDataJSON().id}`);
+      await expect(newReply.getByText("Thread draft", { exact: true })).toBeVisible();
+      await expect(editor).toHaveCount(0);
+      await expect(quick).toBeHidden();
+      await request.fulfill({ status: 503, json: { detail: "Temporarily unavailable" } });
       await expect(input).toBeEnabled();
+      await expect(input).toBeFocused();
       await expect(input).toHaveValue("Thread draft");
       await expect(quick).toBeHidden();
       const posted = page.waitForRequest(request => request.method() === "POST" && new URL(request.url()).pathname.endsWith("/cases/1/timeline"));

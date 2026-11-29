@@ -802,7 +802,7 @@ function UnifiedTimelineInner({
     }
     setReply(current => ({
       parentId,
-      text: current?.parentId === parentId ? current.text : '',
+      text: current?.parentId === parentId && !current.submitting ? current.text : '',
       focusRequest: (current?.focusRequest ?? 0) + 1,
     }));
   }
@@ -939,7 +939,7 @@ function UnifiedTimelineInner({
       ];
 
   const canCompose = isEditable && onQuickTerminalSubmit && onSlashCommand && onAddNote && onMenuItemSelect;
-  const replyEditor = reply && replyParent && canCompose ? {
+  const replyEditor = reply && !reply.submitting && replyParent && canCompose ? {
     parentId: reply.parentId,
     content: <InlineReplyTerminal
       key={reply.parentId}
@@ -950,10 +950,18 @@ function UnifiedTimelineInner({
       entityType={entityType}
       parentItemId={reply.parentId}
       inputValue={reply.text}
-      onInputChange={text => setReply(current => current?.parentId === reply.parentId ? { ...current, text } : current)}
+      onInputChange={text => setReply(current => current === reply ? { ...current, text } : current)}
       onSubmitNote={async (text, parentId) => {
-        await onQuickTerminalSubmit(text, parentId);
-        setReply(current => current?.parentId === parentId ? null : current);
+        // Remove the editor before the optimistic reply becomes the last item in the thread.
+        const pending = { ...reply, submitting: true };
+        setReply(pending);
+        try {
+          await onQuickTerminalSubmit(text, parentId);
+          setReply(current => current === pending ? null : current);
+        } catch (error) {
+          setReply(current => current === pending ? reply : current);
+          throw error;
+        }
       }}
       onSlashCommand={onSlashCommand}
       onAddNote={onAddNote}
@@ -1246,7 +1254,7 @@ function UnifiedTimelineInner({
 
       {/* Quick Terminal for rapid note-taking (hide when in reply mode) */}
       {canCompose && (
-        <div hidden={!!replyEditor} className={cn(!replyEditor && "flex", "w-full items-start gap-4 p-6 mobile:p-2 border-t border-solid border-neutral-border")}>
+        <div hidden={!!reply} className={cn(!reply && "flex", "w-full items-start gap-4 p-6 mobile:p-2 border-t border-solid border-neutral-border")}>
           <QuickTerminal
             key={detailKey}
             entityId={selectedEntityId}
@@ -1260,7 +1268,7 @@ function UnifiedTimelineInner({
             isSubmitting={isSubmittingNote}
             showAiChatButton={showAiChatButton}
             onAiChatClick={onAiChatClick}
-            enableGlobalSlashFocus={!replyEditor}
+            enableGlobalSlashFocus={!reply}
             suppressGlobalSlashFocus={suppressGlobalSlashFocus}
             onPasteFiles={onPasteFiles}
             variant={timelineViewMode === 'swimlane' && entityType === 'case' ? 'task-create' : 'default'}
