@@ -36,7 +36,7 @@ from app.services.audit_service import get_audit_service
 from app.services.entity_bulk_update import add_bulk_analyst_note
 from app.services.realtime_service import emit_event
 from app.services import triage_recommendation_service
-from app.services.date_filter_utils import DateFilterValidationError, parse_datetime_filter
+from app.services.date_filter_utils import DateFilterValidationError, resolve_date_filter_bounds
 from app.services.tag_filter_utils import (
     ProtectedTagMutationError,
     append_tag_filters,
@@ -305,8 +305,7 @@ class AlertService:
             )
 
         try:
-            start_dt = parse_datetime_filter(start_date, parameter="start_date")
-            end_dt = parse_datetime_filter(end_date, parameter="end_date")
+            start_dt, end_dt = resolve_date_filter_bounds(start_date, end_date)
         except DateFilterValidationError as exc:
             raise AlertValidationError(str(exc)) from exc
 

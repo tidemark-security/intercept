@@ -40,6 +40,7 @@ from app.models.models import (
     AppSettingRead,
     AppSettingUpdate,
 )
+from app.models.sidebar_badge_settings import SIDEBAR_BADGE_SETTINGS_KEY, SidebarBadgeSettings
 from app.services.audit_service import AuditContext, get_audit_service
 
 logger = logging.getLogger(__name__)
@@ -234,6 +235,15 @@ class SettingsService:
                     f"Invalid value for setting '{key}': expected BOOLEAN "
                     f"(accepted: true/false/1/0/yes/no/on/off), got {raw_value!r}"
                 )
+            return
+
+        if key == SIDEBAR_BADGE_SETTINGS_KEY:
+            try:
+                SidebarBadgeSettings.model_validate_json(raw_value)
+            except ValueError as exc:
+                raise SettingValidationError(
+                    "Sidebar badge settings require an Include Assigned choice and valid statuses for Alerts, Cases, and Tasks."
+                ) from exc
             return
 
         try:

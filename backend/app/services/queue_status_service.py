@@ -16,7 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.models import QueueJobRead, QueueStatsRead
-from app.services.date_filter_utils import parse_utc_datetime
+from app.services.date_filter_utils import resolve_date_filter_bounds
 
 logger = logging.getLogger(__name__)
 
@@ -166,8 +166,7 @@ class QueueStatusService:
         Returns a dict compatible with ``fastapi_pagination`` ``Page``:
         ``{"items": [...], "total": N, "page": P, "size": S, "pages": T}``
         """
-        start_at = parse_utc_datetime(start_date) if start_date is not None else None
-        end_at = parse_utc_datetime(end_date) if end_date is not None else None
+        start_at, end_at = resolve_date_filter_bounds(start_date, end_date)
 
         if not await self._has_pgqueuer_tables():
             return {"items": [], "total": 0, "page": page, "size": size, "pages": 0}

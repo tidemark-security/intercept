@@ -15,6 +15,8 @@ import { cn } from "@/utils/cn";
 import { Switch } from "@/components/forms/Switch";
 import { LangflowConnectionStatus } from "@/components/admin/LangflowConnectionStatus";
 import { LangflowSetupStatus } from "@/components/admin/LangflowSetupStatus";
+import { SIDEBAR_BADGE_SETTINGS_KEY, SidebarBadgeSettingsSection } from "@/components/admin/SidebarBadgeSettingsSection";
+import { sidebarBadgeCountsKey } from "@/hooks/useDashboard";
 import { SectionNavigation, type SectionNavigationItem } from "@/components/navigation";
 import {
   ServiceNowAdminApi,
@@ -112,6 +114,7 @@ const SERVICE_NOW_DEFAULT_CONFIG: ServiceNowConfigureRequest = {
 type ServiceNowPreviewItemType = "internal_actor" | "system";
 
 const CUSTOM_KEYS = new Set([
+  SIDEBAR_BADGE_SETTINGS_KEY,
   "storage.max_upload_size_mb",
   "storage.max_image_preview_size_mb",
   "storage.max_text_preview_size_mb",
@@ -1382,6 +1385,11 @@ function AdminSettings() {
         group: "General",
       },
       {
+        id: "sidebar-badge-settings",
+        label: "Sidebar Badges",
+        group: "User Interface",
+      },
+      {
         id: "attachment-limits-settings",
         label: "Attachment Limits",
         group: "System",
@@ -1544,6 +1552,8 @@ function AdminSettings() {
     };
   }
 
+  const badgeSettings = settingMeta(SIDEBAR_BADGE_SETTINGS_KEY);
+
   return (
     <AdminPageLayout
       title="Configuration Settings"
@@ -1629,6 +1639,33 @@ function AdminSettings() {
                       }
                     />
                   </section>
+                </div>
+
+                <div
+                  id="sidebar-badge-settings"
+                  className="scroll-mt-24 flex flex-col gap-6"
+                >
+                  <h2 className="text-heading-2 font-heading-2 text-default-font">
+                    User Interface
+                  </h2>
+                  <SidebarBadgeSettingsSection
+                    key={badgeSettings.value}
+                    value={badgeSettings.value}
+                    readOnly={badgeSettings.readOnly}
+                    onSave={async (configuration) => {
+                      const saved = await persistSetting(
+                        SIDEBAR_BADGE_SETTINGS_KEY,
+                        JSON.stringify(configuration),
+                        false,
+                        "JSON",
+                      );
+                      if (saved) {
+                        void queryClient.invalidateQueries({ queryKey: sidebarBadgeCountsKey });
+                        showToast("Sidebar badges updated", undefined, "success");
+                      }
+                      return saved;
+                    }}
+                  />
                 </div>
 
                 <div

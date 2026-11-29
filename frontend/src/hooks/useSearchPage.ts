@@ -114,10 +114,10 @@ export function useSearchPage(
     if (searchParams.get('all_time') === 'true') {
       return { start: null, end: null };
     }
-    return {
-      start: searchParams.get('start') || sessionDateRange?.start || null,
-      end: searchParams.get('end') || sessionDateRange?.end || null,
-    };
+    if (searchParams.has('start') || searchParams.has('end')) {
+      return { start: searchParams.get('start'), end: searchParams.get('end') };
+    }
+    return { start: sessionDateRange?.start || null, end: sessionDateRange?.end || null };
   });
   const allTime = !dateRange.start && !dateRange.end;
   const [selectedTags, setSelectedTagsState] = useState<string[]>(() =>

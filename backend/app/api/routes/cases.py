@@ -29,7 +29,7 @@ from app.models.models import (
     TimelineGraphPatch,
     TimelineGraphRead,
 )
-from app.models.enums import CaseStatus
+from app.models.enums import CaseStatus, Priority
 from app.api.route_utils import (
     get_timeline_item_types,
     create_timeline_converter,
@@ -105,6 +105,7 @@ async def get_cases(
     status: Optional[List[CaseStatus]] = Query(
         None, description="Filter by multiple case statuses"
     ),
+    priority: Optional[List[Priority]] = Query(None, description="Filter by multiple priorities"),
     assignee: Optional[List[str]] = Query(None, description="Match any selected username or __unassigned__"),
     include_tags: Optional[List[str]] = Query(None, description="Require cases to include all of these tags"),
     exclude_tags: Optional[List[str]] = Query(None, description="Require cases to exclude all of these tags"),
@@ -114,11 +115,11 @@ async def get_cases(
     ),
     start_date: Optional[str] = Query(
         None,
-        description="Filter cases created after this UTC datetime (ISO8601 format with 'Z' suffix)",
+        description="Filter cases created after this date (ISO8601 or rolling, e.g. -7d)",
     ),
     end_date: Optional[str] = Query(
         None,
-        description="Filter cases created before this UTC datetime (ISO8601 format with 'Z' suffix)",
+        description="Filter cases created before this date (ISO8601 or rolling, e.g. -3d or now)",
     ),
     sort_by: str = Query("created_at", description="Field to sort by"),
     sort_order: str = Query("desc", pattern="^(asc|desc)$", description="Sort order"),
@@ -135,6 +136,7 @@ async def get_cases(
         return await case_service.get_cases(
             db,
             status=status,
+            priority=priority,
             assignee=assignee,
             include_tags=include_tags,
             exclude_tags=exclude_tags,

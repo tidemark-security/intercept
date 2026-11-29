@@ -105,11 +105,11 @@ export class AlertsService {
         excludeTags?: (Array<string> | null),
         hasCase?: (boolean | null),
         /**
-         * Filter alerts created after this UTC datetime (ISO8601 format with 'Z' suffix)
+         * Filter alerts created after this date (ISO8601 or rolling, e.g. -7d)
          */
         startDate?: (string | null),
         /**
-         * Filter alerts created before this UTC datetime (ISO8601 format with 'Z' suffix)
+         * Filter alerts created before this date (ISO8601 or rolling, e.g. -3d or now)
          */
         endDate?: (string | null),
         /**

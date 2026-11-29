@@ -105,13 +105,13 @@ describe('WebSocketProvider', () => {
     vi.restoreAllMocks();
   });
 
-  it('refreshes pinned alert filters on connect and when another user changes the navigation', async () => {
+  it('refreshes saved filters for all queues on connect and when another user changes the navigation', async () => {
     const queryClient = new QueryClient();
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
     render(createWrappedUi(<div />, queryClient));
 
     const expectedQueries = [
-      [{ queryKey: ['saved-filters', 'user-id', 'alerts'] }],
+      [{ queryKey: ['saved-filters', 'user-id'] }],
       [{ queryKey: ['dashboard', 'sidebar-badge-counts'] }],
     ];
     await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1));

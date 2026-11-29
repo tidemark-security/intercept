@@ -21,6 +21,7 @@ describe('useSearchPage', () => {
       startDate: '2026-06-01',
       endDate: '2026-06-20',
     },
+    { url: '/search?tag=phishing&start=-365d&end=-3d', allTime: false, startDate: '-365d', endDate: '-3d' },
   ])('runs filter-only search with the selected date scope ($allTime)', async ({
     url, allTime, startDate, endDate,
   }) => {

@@ -4,6 +4,7 @@
 /* eslint-disable */
 import type { EntityType } from '../models/EntityType';
 import type { PaginatedSearchResponse } from '../models/PaginatedSearchResponse';
+import type { Priority } from '../models/Priority';
 import type { QueueSearchResponse } from '../models/QueueSearchResponse';
 import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
@@ -46,11 +47,11 @@ export class SearchService {
          */
         limit?: number,
         /**
-         * Start of date range (ISO8601 with Z suffix). Default: 30 days ago
+         * Start of date range (ISO8601 or rolling, e.g. -7d). Default: 30 days ago
          */
         startDate?: (string | null),
         /**
-         * End of date range (ISO8601 with Z suffix). Default: now
+         * End of date range (ISO8601 or rolling, e.g. -3d or now). Default: now
          */
         endDate?: (string | null),
         /**
@@ -93,6 +94,7 @@ export class SearchService {
         q,
         entityType,
         status,
+        priority,
         assignee,
         includeTags,
         excludeTags,
@@ -109,10 +111,17 @@ export class SearchService {
         q: string,
         entityType: EntityType,
         status?: (Array<string> | null),
+        priority?: (Array<Priority> | null),
         assignee?: (Array<string> | null),
         includeTags?: (Array<string> | null),
         excludeTags?: (Array<string> | null),
+        /**
+         * Start of date range (ISO8601 or rolling, e.g. -7d)
+         */
         startDate?: (string | null),
+        /**
+         * End of date range (ISO8601 or rolling, e.g. -3d or now)
+         */
         endDate?: (string | null),
         sortBy?: 'created_at' | 'updated_at' | 'priority' | 'status',
         sortOrder?: 'asc' | 'desc',
@@ -126,6 +135,7 @@ export class SearchService {
                 'q': q,
                 'entity_type': entityType,
                 'status': status,
+                'priority': priority,
                 'assignee': assignee,
                 'include_tags': includeTags,
                 'exclude_tags': excludeTags,

@@ -27,10 +27,10 @@ const adminCards: AdminCard[] = [
     link: "/admin/link-templates",
   },
   {
-    title: "Organization alert filters",
-    description: "Manage shared alert filters and pin them to navigation",
+    title: "Shared Filters",
+    description: "Manage and pin shared filters for alerts, cases, and tasks",
     icon: <Bookmark />,
-    link: "/admin/alert-filters",
+    link: "/admin/shared-filters",
   },
   {
     title: "Configuration Settings",

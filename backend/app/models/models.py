@@ -3762,7 +3762,7 @@ class SavedQueueFilter(SQLModel, table=True):
             name="ck_saved_queue_filters_scope_owner",
         ),
         CheckConstraint(
-            "navigation_icon IS NULL OR (scope = 'organization' AND queue = 'alerts')",
+            "navigation_icon IS NULL OR scope = 'organization'",
             name="ck_saved_queue_filters_navigation",
         ),
         CheckConstraint(

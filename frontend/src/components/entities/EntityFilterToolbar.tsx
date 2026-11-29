@@ -22,20 +22,23 @@ import {
 import { Button } from "@tidemark-security/ux";
 import { ToolbarButton } from "@/components/toolbar";
 import { AssigneeSelector } from "@/components/forms/AssigneeSelector";
+import { PrioritySelector } from "@/components/forms/PrioritySelector";
 import { DateRangePicker } from "@/components/forms/DateRangePicker";
 import { TextField } from "@/components/forms/TextField";
 import { DropdownMenu } from "@/components/overlays/DropdownMenu";
 import { usePortalContainer } from "@/contexts/PortalContainerContext";
 import { SessionContext } from "@/contexts/sessionContext";
+import { useTimezonePreference } from "@/contexts/TimezoneContext";
 import type { FilterState, SortOrder } from "@/types/filters";
+import type { Priority } from "@/types/generated/models/Priority";
 import type { AlertStatus } from "@/types/generated/models/AlertStatus";
 import type { SavedFilterQueue } from "@/types/generated/models/SavedFilterQueue";
 import type { SavedFilterSnapshot } from "@/types/generated/models/SavedFilterSnapshot";
 import type { app__api__routes__admin_auth__UserSummary } from "@/types/generated/models/app__api__routes__admin_auth__UserSummary";
 import { cn } from "@/utils/cn";
-import { getRelativeTimeLabel } from "@/utils/dateFilters";
+import { getDateRangeLabel } from "@/utils/dateFilters";
 import { savedFilterToState } from "@/utils/savedQueueFilters";
-import { ALERT_STATUS_OPTIONS, formatAlertStatusLabel, type StatusOption } from "@/utils/statusLabels";
+import { ALERT_STATUS_OPTIONS, PRIORITY_LABELS, formatAlertStatusLabel, type StatusOption } from "@/utils/statusLabels";
 import styles from "./EntityFilterToolbar.module.css";
 import { QueueSearchField } from "./QueueSearchField";
 import { SavedQueueFilters } from "./SavedQueueFilters";
@@ -312,9 +315,12 @@ export function EntityFilterToolbar({
   const excludeTags = normalizeTags(filters?.excludeTags);
   const selectedAssignees = filters?.assignee ?? [];
   const selectedStatuses = filters?.status ?? [];
+  const selectedPriorities = filters?.priority ?? [];
   const statusGroups = getStatusGroups(effectiveStatusOptions);
   const statusFilterModified = !!filters && !haveSameValues(selectedStatuses, statusGroups.defaultOpen);
   const dateRange = filters?.dateRange;
+  const { timezonePreference } = useTimezonePreference();
+  const timeLabel = dateRange ? getDateRangeLabel(dateRange, timezonePreference) : null;
 
   const applySavedFilter = (snapshot: SavedFilterSnapshot) => {
     // A fresh input cancels pending search edits even if the saved query matches the URL.
@@ -348,6 +354,8 @@ export function EntityFilterToolbar({
     );
   };
 
+  const updatePriorities = (next: Priority[]) => updateFilter("priority", next.length ? next : null);
+
   const activeFilters: ActiveFilterChip[] = selectedAssignees.map((assignee) => {
     const label = assignee === "__unassigned__" ? "Unassigned" : assignee;
     return {
@@ -367,11 +375,18 @@ export function EntityFilterToolbar({
       onRemove: () => updateFilter("status", statusGroups.defaultOpen as FilterState["status"]),
     });
   }
-  if (dateRange) {
-    const label = dateRange.preset && dateRange.preset !== "custom"
-      ? getRelativeTimeLabel(dateRange.preset) : "Custom range";
+  for (const priority of selectedPriorities) {
+    const label = PRIORITY_LABELS[priority];
     activeFilters.push({
-      key: "time", label, removeLabel: `Remove time filter: ${label}`,
+      key: `priority:${priority}`,
+      label,
+      removeLabel: `Remove ${label} priority`,
+      onRemove: () => updatePriorities(selectedPriorities.filter((value) => value !== priority)),
+    });
+  }
+  if (timeLabel) {
+    activeFilters.push({
+      key: "time", label: timeLabel, removeLabel: `Remove time filter: ${timeLabel}`,
       onRemove: () => updateFilter("dateRange", null),
     });
   }
@@ -514,10 +529,17 @@ export function EntityFilterToolbar({
           </DropdownMenu.Content>
         </DropdownMenu.Root>
 
+        <PrioritySelector
+          presentation="toolbar"
+          className={styles.filterRow}
+          value={selectedPriorities}
+          onChange={updatePriorities}
+        />
+
         <DateRangePicker
           presentation="toolbar"
           className={styles.filterRow}
-          value={filters?.dateRange ?? null}
+          value={dateRange ?? null}
           onChange={(value) => updateFilter("dateRange", value)}
         />
 

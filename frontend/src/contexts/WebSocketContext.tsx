@@ -116,7 +116,7 @@ export function WebSocketProvider({ children }: { children: React.ReactNode }) {
   const currentUserId = user?.id;
 
   const refreshPinnedFilters = useCallback(() => {
-    if (currentUserId) void invalidateSavedQueueFilters(queryClient, 'alerts', currentUserId);
+    if (currentUserId) void invalidateSavedQueueFilters(queryClient, currentUserId);
   }, [currentUserId, queryClient]);
 
   const invalidateEntity = useCallback(

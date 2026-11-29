@@ -34,6 +34,7 @@ const organization: SavedFilterRead = {
   queue: "alerts",
   filters: {
     search: "dns failure",
+    priority: ["HIGH", "CRITICAL"],
     status: ["NEW"],
     assignee: ["analyst"],
     include_tags: ["dns"],
@@ -44,13 +45,14 @@ const organization: SavedFilterRead = {
   },
 };
 
-function renderToolbar(isAdmin = false, initialSearch = "") {
+function renderToolbar(isAdmin = false, initialSearch = "", priority: FilterState["priority"] = null) {
   const onSearchChange = vi.fn();
   const onFilterChange = vi.fn();
 
   function Toolbar() {
     const [filters, setFilters] = useState<FilterState>({
       search: initialSearch,
+      priority,
       status: ["NEW", "IN_PROGRESS"],
       assignee: null,
       includeTags: null,
@@ -95,8 +97,8 @@ describe("Saved queue filters", () => {
   it("saves the live search input before its debounce and warns about organization visibility", async () => {
     const user = userEvent.setup();
     vi.mocked(SavedFiltersService.createSavedFilter).mockResolvedValue(organization);
-    const { onSearchChange } = renderToolbar(true);
-    await user.click(screen.getByRole("button", { name: "Filters" }));
+    const { onSearchChange } = renderToolbar(true, "", ["HIGH", "CRITICAL"]);
+    await user.click(screen.getByRole("button", { name: /^Filters/ }));
     await screen.findByRole("button", { name: "Apply Org triage" });
 
     fireEvent.change(screen.getByRole("textbox", { name: "Search this queue" }), {
@@ -109,7 +111,7 @@ describe("Saved queue filters", () => {
     expect(dialog.getByText("This search will be included in the saved filter.")).toBeVisible();
     expect(dialog.getByText("vpn outage")).toBeVisible();
     await user.type(dialog.getByRole("textbox", { name: "Filter name" }), "VPN outages");
-    await user.click(dialog.getByRole("radio", { name: "Org-wide" }));
+    await user.click(dialog.getByRole("radio", { name: "Shared Filters" }));
     expect(dialog.getByText("This search text will be visible to everyone in your organization.")).toBeVisible();
     await user.click(dialog.getByRole("button", { name: "Save filter" }));
 
@@ -120,6 +122,7 @@ describe("Saved queue filters", () => {
         scope: "organization",
         filters: {
           search: "vpn outage",
+          priority: ["HIGH", "CRITICAL"],
           status: ["NEW", "IN_PROGRESS"],
           assignee: null,
           include_tags: null,
@@ -150,7 +153,7 @@ describe("Saved queue filters", () => {
     const dialog = within(screen.getByRole("dialog", { name: "Save current filter" }));
     await user.type(dialog.getByRole("textbox", { name: "Filter name" }), "Short query");
     expect(dialog.getByRole("alert")).toHaveTextContent("characters in the search box or clear it");
-    expect(dialog.queryByRole("radio", { name: "Org-wide" })).not.toBeInTheDocument();
+    expect(dialog.queryByRole("radio", { name: "Shared Filters" })).not.toBeInTheDocument();
     expect(dialog.getByRole("button", { name: "Save filter" })).toBeDisabled();
     expect(SavedFiltersService.createSavedFilter).not.toHaveBeenCalled();
   });
@@ -163,6 +166,7 @@ describe("Saved queue filters", () => {
 
     expect(onFilterChange).toHaveBeenCalledWith({
       search: "dns failure",
+      priority: ["HIGH", "CRITICAL"],
       status: ["NEW"],
       assignee: ["analyst"],
       includeTags: ["dns"],
@@ -172,11 +176,13 @@ describe("Saved queue filters", () => {
       sortOrder: "asc",
     });
     expect(screen.getByRole("textbox", { name: "Search this queue" })).toHaveValue("dns failure");
+    expect(screen.getByRole("button", { name: "Remove Critical priority" })).toBeVisible();
     expect(screen.queryByRole("dialog", { name: "Queue filters" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /^Filters/ }));
     await user.click(await screen.findByRole("button", { name: "Apply My open alerts" }));
     expect(screen.getByRole("textbox", { name: "Search this queue" })).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "Remove Critical priority" })).not.toBeInTheDocument();
   });
 
   it("cancels a pending edit when the chosen preset matches the current query", async () => {

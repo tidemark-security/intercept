@@ -2,10 +2,12 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { Priority } from './Priority';
 import type { SavedFilterDateRange } from './SavedFilterDateRange';
 export type SavedFilterSnapshot = {
     search?: string;
     status?: (Array<string> | null);
+    priority?: (Array<Priority> | null);
     assignee?: (Array<string> | null);
     include_tags?: (Array<string> | null);
     exclude_tags?: (Array<string> | null);

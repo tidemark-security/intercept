@@ -88,7 +88,7 @@ const routePaths = [
   "/admin/users",
   "/admin/audit",
   "/admin/link-templates",
-  "/admin/alert-filters",
+  "/admin/shared-filters",
   "/admin/settings",
   "/admin/queue",
   "/ai-chat",
@@ -400,6 +400,156 @@ test("sidebar links support new tabs and normal navigation", async ({ page, cont
     await expect(item).toHaveJSProperty("tagName", "A");
     await expect(item).toHaveAttribute("href", href);
   }
+});
+
+test("mobile navigation moves links from right to left into full-width menu rows", async ({ page }) => {
+  await installProductionApiMocks(page);
+  await page.emulateMedia({ colorScheme: "dark" });
+  const casePin = {
+    id: "overflow-case-filter", name: "Pinned case filter", queue: "cases", scope: "organization",
+    navigation_icon: "Shield", navigation_position: 0, filters: { status: ["NEW"] },
+  };
+  const lastPin = { ...casePin, id: "last-case-filter", name: "Second case filter", navigation_position: 1 };
+  await page.route("**/api/v1/dashboard/sidebar-badge-counts", (route) => route.fulfill(jsonResponse({
+    pinned_shared_filters: [casePin, lastPin].map((filter) => ({ filter, counts: { open: 2, unassigned: 1 } })),
+  })));
+  await page.setViewportSize({ width: 645, height: 844 });
+  await page.goto("/alerts");
+  const nav = page.getByRole("navigation");
+  const trigger = nav.getByRole("button", { name: "More navigation" });
+  const menu = page.getByRole("menu", { name: "More navigation" });
+  const runbooks = { name: "Runbooks", exact: true };
+  await expect(nav.getByRole("link", runbooks)).toBeVisible();
+
+  await page.setViewportSize({ width: 455, height: 844 });
+  await expect(nav.getByRole("link", runbooks)).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Context", exact: true })).toBeVisible();
+  await trigger.click();
+  await expect(menu.getByRole("menuitem", runbooks)).toHaveAttribute("href", "/case-runbooks");
+  await expect(menu.getByRole("menuitem", { name: "Context", exact: true })).toHaveCount(0);
+  const admin = menu.getByRole("menuitem", { name: "Admin", exact: true });
+  const widths = await admin.evaluate((row) => {
+    const content = row.closest('[role="menu"]')!;
+    const { paddingLeft, paddingRight } = getComputedStyle(content);
+    return [row.getBoundingClientRect().width, content.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)];
+  });
+  expect(widths[0]).toBeCloseTo(widths[1]);
+
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 200, height: 720 });
+  await expect(nav.getByRole("link", { name: "Alerts", exact: true })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Cases", exact: true })).toHaveCount(0);
+  await trigger.click();
+  const cases = menu.getByRole("group", { name: "Cases" });
+  await expect(cases.getByRole("menuitem", { name: "Cases", exact: true })).toHaveAttribute("href", "/cases");
+  await expect(cases.getByRole("menuitem", { name: casePin.name })).toHaveAttribute("href", /saved_filter=overflow-case-filter/);
+  await expect(menu.getByRole("menuitem", { name: "Tasks", exact: true })).toHaveAttribute("href", "/tasks");
+
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 645, height: 844 });
+  await expect(nav.getByRole("link", runbooks)).toBeVisible();
+
+  const parent = nav.getByRole("link", { name: "Cases", exact: true });
+  const firstChild = nav.getByRole("link", { name: casePin.name, exact: true });
+  const lastChild = nav.getByRole("link", { name: lastPin.name, exact: true });
+  await expect(firstChild).toBeVisible();
+  await expect(lastChild).toBeVisible();
+  await expect(parent).toHaveCSS("border-width", "1px");
+  const group = parent.locator("..");
+  const background = await group.evaluate((node) => getComputedStyle(node).backgroundColor);
+  expect(background).not.toBe("rgba(0, 0, 0, 0)");
+  await expect(group.getByRole("link")).toHaveCount(3);
+
+  const parentGuide = await parent.evaluate((node) => {
+    const guide = getComputedStyle(node, "::before");
+    return {
+      color: guide.backgroundColor,
+      bottom: parseFloat(guide.bottom) + parseFloat(getComputedStyle(node).borderBottomWidth),
+      width: parseFloat(guide.width),
+    };
+  });
+  expect(parentGuide.color).not.toBe(background);
+  await expect(parent).toHaveCSS("border-color", parentGuide.color);
+  await expect(parent).toHaveCSS("background-color", /^color\(srgb /);
+  await expect(parent).not.toHaveCSS("background-color", background);
+  await expect(parent).not.toHaveCSS("background-color", parentGuide.color);
+  const parentBounds = (await parent.boundingBox())!;
+  const firstBounds = (await firstChild.boundingBox())!;
+  const lastBounds = (await lastChild.boundingBox())!;
+  expect(parentBounds.x + parentBounds.width + parentGuide.width).toBeCloseTo(firstBounds.x);
+
+  const firstGuide = await firstChild.evaluate((node) => {
+    const guide = getComputedStyle(node, "::before");
+    const branch = getComputedStyle(node, "::after");
+    return {
+      bottom: parseFloat(guide.bottom),
+      width: parseFloat(guide.width),
+      branchColor: branch.backgroundColor,
+      branchBottom: parseFloat(branch.bottom),
+      branchHeight: parseFloat(branch.height),
+    };
+  });
+  expect(firstGuide.bottom).toBe(parentGuide.bottom);
+  expect(firstGuide.branchColor).toBe(parentGuide.color);
+  expect(firstGuide.branchBottom).toBe(firstGuide.bottom + 1);
+  expect(firstBounds.x + firstGuide.width).toBeCloseTo(lastBounds.x);
+  const lastGuideWidth = await lastChild.evaluate((node) => parseFloat(getComputedStyle(node, "::before").width));
+  expect(lastGuideWidth).toBeCloseTo(lastBounds.width / 2 + 1);
+
+  const parentIcon = (await parent.locator("svg").boundingBox())!;
+  const childIcon = (await firstChild.locator("svg").boundingBox())!;
+  expect(parentIcon.y + parentIcon.height / 2 - (childIcon.y + childIcon.height / 2)).toBeCloseTo(4);
+  const branchTop = firstBounds.y + firstBounds.height - firstGuide.branchBottom - firstGuide.branchHeight;
+  expect(branchTop).toBeGreaterThanOrEqual(childIcon.y + childIcon.height);
+});
+
+test("desktop navigation collapses the footer together before moving links from the bottom", async ({ page }) => {
+  await installProductionApiMocks(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/alerts");
+  const nav = page.getByRole("navigation");
+  const trigger = nav.getByRole("button", { name: "More navigation" });
+  const menu = page.getByRole("menu", { name: "More navigation" });
+  const timezone = { name: /^Timezone/ };
+  const admin = { name: "Admin", exact: true };
+  const runbooks = { name: "Runbooks", exact: true };
+  await expect(nav.getByRole("button", timezone)).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Profile", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Logout", exact: true })).toBeVisible();
+
+  await page.setViewportSize({ width: 1280, height: 690 });
+  await expect(trigger).toBeVisible();
+  await expect(nav.getByRole("button", timezone)).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Profile", exact: true })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Logout", exact: true })).toHaveCount(0);
+  await expect(nav.getByRole("link", admin)).toBeVisible();
+  await trigger.click();
+  await expect(menu.getByRole("menuitem", admin)).toHaveCount(0);
+  await expect(menu.getByRole("menuitem", { name: "Profile" })).toHaveAttribute("href", "/profile");
+  await expect(menu.getByRole("menuitem", { name: "Logout" })).toHaveAttribute("href", "/logout");
+  const settings = menu.getByRole("menuitem", timezone);
+  await settings.press("ArrowRight");
+  await page.getByRole("menuitemradio", { name: "UTC" }).click();
+  await expect(settings).toHaveAccessibleName("Timezone (UTC)");
+  await expect(page.getByRole("menuitemradio", { name: "UTC" })).toBeChecked();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await expect(nav.getByRole("link", admin)).toHaveCount(0);
+  await expect(nav.getByRole("link", runbooks)).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await expect(nav.getByRole("link", runbooks)).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Context", exact: true })).toBeVisible();
+  await trigger.click();
+  await expect(menu.getByRole("menuitem", runbooks)).toHaveAttribute("href", "/case-runbooks");
+  await expect(menu.getByRole("menuitem", admin)).toHaveAttribute("href", "/admin");
+
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(nav.getByRole("link", admin)).toBeVisible();
+  await expect(nav.getByRole("button", timezone)).toHaveAccessibleName("Timezone (UTC)");
+  await expect(trigger).toHaveCount(0);
 });
 
 function pageModuleRequest(name: string) {
@@ -931,6 +1081,138 @@ for (const { resource, sample, prefix } of assigneeFilterRoutes) {
     await expect(page).toHaveURL((url) => url.searchParams.get("include_tags") === "incident");
   });
 }
+
+for (const { resource } of assigneeFilterRoutes) {
+  test(resource + " applies priority filters to both queue requests and search", async ({ page }) => {
+    await installProductionApiMocks(page);
+    await page.route("**/api/v1/search/queue?*", (route) =>
+      route.fulfill(jsonResponse({ results: [], total: 0, query: "priority marker" })),
+    );
+    await page.goto("/" + resource);
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    const filterPanel = page.getByRole("dialog", { name: "Queue filters" });
+    const trigger = filterPanel.getByRole("button", { name: /^Priority/ });
+    await trigger.click();
+    const high = page.getByRole("menuitemcheckbox", { name: "High", exact: true });
+    const critical = page.getByRole("menuitemcheckbox", { name: "Critical", exact: true });
+    await expect(high.locator("svg.lucide-chevron-up")).toBeVisible();
+    await high.click();
+    await expect(high).toBeChecked();
+
+    const listRequest = page.waitForRequest((request) => {
+      const url = new URL(request.url());
+      return url.pathname === "/api/v1/" + resource && url.searchParams.getAll("priority").length === 2;
+    });
+    await critical.click();
+    await expect(critical).toBeChecked();
+    expect(new URL((await listRequest).url()).searchParams.getAll("priority").sort()).toEqual(["CRITICAL", "HIGH"]);
+    await expect(page).toHaveURL((url) => url.searchParams.get("priority") === "HIGH,CRITICAL");
+
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Remove High priority" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Remove Critical priority" })).toBeVisible();
+    const searchRequest = page.waitForRequest((request) => {
+      const url = new URL(request.url());
+      return url.pathname === "/api/v1/search/queue" && url.searchParams.get("q") === "priority marker";
+    });
+    const search = page.getByRole("textbox", { name: "Search this queue" });
+    await search.fill("priority marker");
+    await search.press("Enter");
+    expect(new URL((await searchRequest).url()).searchParams.getAll("priority").sort()).toEqual(["CRITICAL", "HIGH"]);
+
+    await page.getByRole("button", { name: "Remove High priority" }).click();
+    await expect(page).toHaveURL((url) => url.searchParams.get("priority") === "CRITICAL");
+    await page.getByRole("button", { name: "Remove Critical priority" }).click();
+    await expect(page).toHaveURL((url) => !url.searchParams.has("priority") && url.searchParams.get("search") === "priority marker");
+  });
+}
+
+test("typed rolling bounds survive queue navigation, saving, and reapplying", async ({ page }) => {
+  await installProductionApiMocks(page);
+  await page.clock.install();
+  const savedFilters: Array<{ id: string }> = [];
+  await page.route(/\/api\/v1\/saved-filters(?:\?|$)/, (route) => {
+    if (route.request().method() === "POST") {
+      const filter = { id: "rolling-queue-filter", ...route.request().postDataJSON() };
+      savedFilters.push(filter);
+      return route.fulfill(jsonResponse(filter, 201));
+    }
+    return route.fulfill(jsonResponse(savedFilters));
+  });
+  await page.goto("/cases");
+  const filters = page.getByRole("button", { name: /^Filters/ });
+  await filters.click();
+  const panel = page.getByRole("dialog", { name: "Queue filters" });
+  await panel.getByRole("button", { name: "Time All time" }).click();
+  await page.getByText("Custom Range", { exact: true }).click();
+  const start = page.getByRole("textbox", { name: "Start date" });
+  const end = page.getByRole("textbox", { name: "End date" });
+  const apply = page.getByRole("button", { name: "Apply", exact: true });
+  await start.fill("-365d");
+  await end.fill("2026-11-26");
+  await apply.click();
+  await expect(page.getByRole("alert").filter({ hasText: "Start and end dates must both be fixed or both be rolling." })).toBeVisible();
+  await expect(start).toHaveValue("-365d");
+  await expect(end).toHaveValue("2026-11-26");
+  await expect(page).toHaveURL((url) => !url.searchParams.has("start_date"));
+  await end.fill("-3d");
+
+  const hasDateBounds = (url: URL) => url.searchParams.has("start_date") && url.searchParams.has("end_date");
+  const rollingURL = (url: URL) => url.searchParams.get("start_date") === "-365d" && url.searchParams.get("end_date") === "-3d";
+  const isQueueRequest = (url: URL) => url.pathname === "/api/v1/cases" && hasDateBounds(url);
+  const queueResponse = page.waitForResponse((response) => isQueueRequest(new URL(response.url())));
+  await apply.click();
+  await expect(page.getByRole("dialog", { name: "Time range" })).toBeHidden();
+  expect(rollingURL(new URL((await queueResponse).url()))).toBe(true);
+  await expect(page).toHaveURL(rollingURL);
+  const label = "365 days ago – 3 days ago";
+  await expect(panel.getByRole("button", { name: "Time " + label })).toBeVisible();
+
+  const [refresh] = await Promise.all([
+    page.waitForRequest((request) => isQueueRequest(new URL(request.url())), { timeout: 7_000 }),
+    page.clock.fastForward(65_000),
+  ]);
+  expect(rollingURL(new URL(refresh.url()))).toBe(true);
+
+  await panel.getByRole("button", { name: "Save current filter" }).click();
+  const dialog = page.getByRole("dialog", { name: "Save current filter" });
+  await dialog.getByRole("textbox", { name: "Filter name" }).fill("Rolling case filter");
+  await dialog.getByRole("button", { name: "Save filter" }).click();
+  await expect(dialog).toBeHidden();
+  expect(savedFilters).toMatchObject([{ filters: { date_range: { start: "-365d", end: "-3d" } } }]);
+
+  await page.reload();
+  await expect(page).toHaveURL(rollingURL);
+  const chip = page.getByRole("button", { name: "Remove time filter: " + label });
+  await expect(chip).toBeVisible();
+  await chip.click();
+  await filters.click();
+  await panel.getByRole("button", { name: "Apply Rolling case filter" }).click();
+  await expect(page).toHaveURL(rollingURL);
+  await expect(chip).toBeVisible();
+});
+
+test("the Time filter and chip show both years for a fixed date range", async ({ page }) => {
+  await installProductionApiMocks(page);
+  await page.goto("/cases?start_date=2025-11-29T12:00:00Z&end_date=2026-11-29T12:00:00Z");
+  const summary = "Nov 29, 2025 – Nov 29, 2026";
+  const chip = page.getByRole("button", { name: "Remove time filter: " + summary });
+  await expect(chip).toHaveText(summary);
+
+  await page.getByRole("button", { name: /^Filters/ }).click();
+  const panel = page.getByRole("dialog", { name: "Queue filters" });
+  const time = panel.getByRole("button", { name: "Time " + summary });
+  const rangeLabel = time.getByText(summary, { exact: true });
+  const assigneeLabel = panel.getByRole("button", { name: "Assignee Any" }).getByText("Any");
+  await expect(rangeLabel).toBeVisible();
+  await expect(rangeLabel).toHaveCSS("text-align", "right");
+  const rightEdge = async (label: typeof rangeLabel) => label.evaluate((element) => element.getBoundingClientRect().right);
+  expect(await rightEdge(rangeLabel)).toBeCloseTo(await rightEdge(assigneeLabel), 1);
+  await time.click();
+  await page.getByText("Last 7 days", { exact: true }).click();
+  await expect(panel.getByRole("button", { name: "Time Last 7 days" })).toBeVisible();
+  await expect(page).toHaveURL((url) => url.searchParams.get("timeframe") === "-7d");
+});
 
 test("queue filters float over the compact list with independent sorting and clear controls", async ({ page }) => {
   await installProductionApiMocks(page);
@@ -2482,8 +2764,88 @@ test("profile positions triage and context independently on alert details", asyn
   await expectPlacement(sampleAlert, "embed", "embed");
 });
 
-test("an admin can pin and reorder organization alert filters with live sidebar updates", async ({ page, context }) => {
+test("User Interface settings update queue and Shared Filter badges", async ({ page }) => {
   await installProductionApiMocks(page);
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  const key = "sidebar.badge_counts";
+  let settings = {
+    include_assigned: false,
+    alerts: ["NEW", "IN_PROGRESS"],
+    cases: ["NEW", "IN_PROGRESS"],
+    tasks: ["TODO", "IN_PROGRESS"],
+  };
+  const setting = () => ({
+    id: 24,
+    key,
+    value: JSON.stringify(settings),
+    value_type: "JSON",
+    category: "user_interface",
+    local_only: false,
+    source: "database",
+  });
+  const pin = {
+    id: "overdue-cases",
+    name: "Overdue cases",
+    queue: "cases",
+    scope: "organization",
+    navigation_icon: "Bookmark",
+    navigation_position: 0,
+    filters: { date_range: { start: "-365d", end: "-3d", preset: "custom" } },
+  };
+
+  await page.route("**/api/v1/admin/settings", (route) => route.fulfill(jsonResponse([setting()])));
+  await page.route(`**/api/v1/admin/settings/${key}`, (route) => {
+    expect(route.request().method()).toBe("PUT");
+    settings = JSON.parse(route.request().postDataJSON().value);
+    return route.fulfill(jsonResponse(setting()));
+  });
+  await page.route("**/api/v1/dashboard/sidebar-badge-counts", (route) => route.fulfill(jsonResponse({
+    settings,
+    cases: { open: 20, unassigned: 4, count: settings.include_assigned ? 20 : 4 },
+    pinned_shared_filters: [{
+      filter: pin,
+      counts: { open: 5, unassigned: 0, count: settings.include_assigned ? 5 : 0 },
+    }],
+  })));
+
+  await page.goto("/admin/settings");
+  await expect(page.getByRole("heading", { name: "User Interface", exact: true })).toBeVisible();
+  const section = page.locator("#sidebar-badge-settings");
+  const assigned = section.getByRole("checkbox", { name: "Include assigned items" });
+  const inProgress = section.getByRole("group", { name: "Cases" }).getByRole("checkbox", { name: "In Progress" });
+  const save = section.getByRole("button", { name: "Save Sidebar Badges" });
+  const nav = page.getByRole("navigation").filter({ has: page.getByRole("link", { name: "Overdue cases", exact: true }) });
+  const casesLink = nav.getByRole("link", { name: "Cases", exact: true });
+  const pinLink = nav.getByRole("link", { name: "Overdue cases", exact: true });
+  await expect(casesLink).toHaveText("4");
+  await expect(pinLink).toHaveText("");
+  await expect(save).toBeDisabled();
+  await section.getByText("Include assigned items", { exact: true }).click();
+  await section.getByRole("group", { name: "Cases" }).getByText("In Progress", { exact: true }).click();
+  await expect(assigned).toBeChecked();
+  await expect(inProgress).not.toBeChecked();
+  await save.click();
+
+  await expect(casesLink).toHaveText("20");
+  await expect(pinLink).toHaveText("5");
+  expect(settings).toMatchObject({ include_assigned: true, cases: ["NEW"] });
+
+  await page.reload();
+  await expect(assigned).toBeChecked();
+  await expect(inProgress).not.toBeChecked();
+  await expect(pinLink).toHaveText("5");
+
+  for (const width of [390, 768, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(save).toBeVisible();
+    await expect.poll(() => section.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  }
+});
+
+test("Shared Filters stay with their queues when reordered and moved into navigation menus", async ({ page, context }) => {
+  await installProductionApiMocks(page);
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 1200 });
   const filter = {
     id: "89330fd9-d93c-49b0-965d-27ab90ca35a8",
     name: "Identity queue",
@@ -2501,6 +2863,9 @@ test("an admin can pin and reorder organization alert filters with live sidebar 
     navigation_position: 0,
   };
   const personal = { ...filter, id: "personal", name: "Personal queue", scope: "personal" };
+  const firstCase = { ...existingPin, id: "first-case", name: "Priority cases", queue: "cases", navigation_icon: "NotebookPen" };
+  const secondCase = { ...firstCase, id: "second-case", name: "Review cases", navigation_position: 1 };
+  const task = { ...existingPin, id: "first-task", name: "Review tasks", queue: "tasks", navigation_icon: "SquareCheck", filters: { status: ["TODO"] } };
   let memberSocket: WebSocketRoute | undefined;
   const notifyMember = () => memberSocket?.send(JSON.stringify({
     type: "event",
@@ -2508,15 +2873,17 @@ test("an admin can pin and reorder organization alert filters with live sidebar 
   }));
   const dashboardResponse = () => ({
     alerts: { open: 4, unassigned: 3 },
-    cases: { open: 0, unassigned: 0 },
-    tasks: { open: 0, unassigned: 0 },
-    pinned_alert_filters: [existingPin, filter]
+    cases: { open: 8, unassigned: 5 },
+    tasks: { open: 4, unassigned: 2 },
+    pinned_shared_filters: [existingPin, filter, firstCase, secondCase, task]
       .filter((entry) => entry.navigation_position !== null)
-      .sort((a, b) => a.navigation_position! - b.navigation_position!)
+      .sort((a, b) => a.queue.localeCompare(b.queue) || a.navigation_position! - b.navigation_position!)
       .map((entry) => ({ filter: entry, counts: { open: 2, unassigned: 1 } })),
   });
 
   await page.route(/\/api\/v1\/saved-filters\?queue=alerts$/, (route) => route.fulfill(jsonResponse([filter, existingPin, personal])));
+  await page.route("**/api/v1/saved-filters?queue=cases", (route) => route.fulfill(jsonResponse([firstCase, secondCase])));
+  await page.route("**/api/v1/saved-filters?queue=tasks", (route) => route.fulfill(jsonResponse([task])));
   await page.route(`**/api/v1/saved-filters/${filter.id}/navigation`, (route) => {
     expect(route.request().method()).toBe("PUT");
     filter.navigation_icon = route.request().postDataJSON().icon_name;
@@ -2524,10 +2891,17 @@ test("an admin can pin and reorder organization alert filters with live sidebar 
     notifyMember();
     return route.fulfill(jsonResponse(filter));
   });
-  await page.route("**/api/v1/saved-filters/navigation/order", (route) => {
+  await page.route("**/api/v1/saved-filters/navigation/order?queue=alerts", (route) => {
     expect(route.request().postDataJSON()).toEqual({ filter_ids: [filter.id, existingPin.id] });
     filter.navigation_position = 0;
     existingPin.navigation_position = 1;
+    notifyMember();
+    return route.fulfill({ status: 204 });
+  });
+  await page.route("**/api/v1/saved-filters/navigation/order?queue=cases", (route) => {
+    expect(route.request().postDataJSON()).toEqual({ filter_ids: [secondCase.id, firstCase.id] });
+    secondCase.navigation_position = 0;
+    firstCase.navigation_position = 1;
     notifyMember();
     return route.fulfill({ status: 204 });
   });
@@ -2547,21 +2921,47 @@ test("an admin can pin and reorder organization alert filters with live sidebar 
   await memberPage.route("**/api/v1/auth/session", (route) => route.fulfill(jsonResponse({
     ...session, user: { ...session.user, id: "member-id", role: "ANALYST" },
   })));
-  await memberPage.route("**/api/v1/dashboard/sidebar-badge-counts", (route) => route.fulfill(jsonResponse(dashboardResponse())));
+  await memberPage.route("**/api/v1/dashboard/sidebar-badge-counts", (route) => route.fulfill(jsonResponse({
+    ...dashboardResponse(),
+    alerts: { open: 120, unassigned: 110 },
+  })));
   await memberPage.goto("/alerts");
   await expect.poll(() => Boolean(memberSocket)).toBe(true);
   const memberNav = memberPage.getByRole("navigation");
-  const mobilePin = memberNav.getByRole("link", { name: filter.name, exact: true });
-  await expect(memberNav.getByRole("link", { name: existingPin.name, exact: true })).toBeVisible();
+  const mobileAlertsTrigger = memberNav.getByRole("button", { name: "Alerts", exact: true });
+  await expect(mobileAlertsTrigger).toHaveText("99+");
+  const mobileChevron = mobileAlertsTrigger.locator("svg.lucide-chevron-up");
+  await expect(mobileChevron).toHaveCSS("top", "-2px");
+  await expect(mobileChevron).toHaveCSS("z-index", "0");
+  const mobileAlertBadge = mobileAlertsTrigger.getByText("99+", { exact: true });
+  await expect(mobileAlertBadge).toHaveCSS("z-index", "10");
+  await expect(mobileAlertBadge).toHaveCSS("right", "1px");
+  await expect(mobileAlertBadge).toHaveCSS("top", "2px");
+  const chevronBounds = (await mobileChevron.boundingBox())!;
+  const badgeBounds = (await mobileAlertBadge.boundingBox())!;
+  expect(chevronBounds.x + chevronBounds.width).toBeLessThanOrEqual(badgeBounds.x);
+  await mobileAlertsTrigger.click();
+  const mobileAlertsMenu = memberPage.getByRole("menu", { name: "Alerts" });
+  const mobilePin = mobileAlertsMenu.getByRole("menuitem", { name: filter.name, exact: true });
+  await expect(mobileAlertsMenu).toHaveAttribute("data-side", "top");
+  await expect(mobileAlertsMenu.getByRole("menuitem").last()).toHaveAccessibleName("Alerts");
+  await expect(mobileAlertsMenu.getByRole("separator")).toBeVisible();
+  await expect(mobileAlertsMenu.getByRole("menuitem", { name: existingPin.name })).toBeVisible();
   await expect(mobilePin).toHaveCount(0);
   await page.bringToFront();
 
   await page.goto("/admin");
-  await page.getByRole("link", { name: /Organization alert filters/ }).click();
-  await expect(page).toHaveURL(/\/admin\/alert-filters$/);
+  await page.getByRole("link", { name: /Shared Filters/ }).click();
+  await expect(page).toHaveURL(/\/admin\/shared-filters$/);
   await expect(page.getByText(personal.name)).toHaveCount(0);
-  const pinnedList = page.getByRole("list", { name: "Pinned filters" });
-  const unpinnedList = page.getByRole("list", { name: "Unpinned filters" });
+  const alertsSection = page.getByRole("region", { name: "Alerts" });
+  const casesSection = page.getByRole("region", { name: "Cases" });
+  const tasksSection = page.getByRole("region", { name: "Tasks" });
+  const pinnedList = alertsSection.getByRole("list", { name: "Pinned filters" });
+  const unpinnedList = alertsSection.getByRole("list", { name: "Unpinned filters" });
+  await expect(tasksSection.getByRole("link", { name: task.name })).toHaveAttribute("href", /\/tasks\?status=TODO/);
+  await casesSection.getByRole("button", { name: `Move ${secondCase.name} up` }).click();
+  await expect(casesSection.getByRole("list").getByRole("link").first()).toHaveAccessibleName(secondCase.name);
   await expect(pinnedList.getByRole("link", { name: existingPin.name })).toBeVisible();
   await expect(unpinnedList.getByRole("link", { name: filter.name })).toBeVisible();
   await expect(pinnedList.getByRole("button", { name: `Move ${existingPin.name} up` })).toBeDisabled();
@@ -2595,20 +2995,90 @@ test("an admin can pin and reorder organization alert filters with live sidebar 
   const nav = page.getByRole("navigation");
   const pin = nav.getByRole("link", { name: filter.name, exact: true });
   await expect(pin).toHaveText("1");
-  await expect(mobilePin).toHaveText("1");
+  await expect(mobilePin.getByText("1", { exact: true })).toBeVisible();
   await expect(mobilePin).toBeInViewport();
-  await expect(nav.getByRole("link", { name: "Alerts", exact: true })).toHaveText("3");
+  const desktopAlertBadge = nav.getByRole("link", { name: "Alerts", exact: true }).getByText("3", { exact: true });
+  await expect(desktopAlertBadge).toHaveCSS("top", "2px");
+  await expect(desktopAlertBadge).toHaveCSS("right", "1px");
   await expect.poll(() => filter.navigation_icon).toBe("MSTeamsIcon");
   await expect(unpinnedList).toHaveCount(0);
   const pinNames = /^(Identity queue|Malware queue)$/;
   const sidebarPins = nav.getByRole("link", { name: pinNames });
-  const memberPins = memberNav.getByRole("link", { name: pinNames });
+  const memberPins = mobileAlertsMenu.getByRole("menuitem", { name: pinNames });
   await expect(pinnedList.getByRole("link").first()).toHaveAccessibleName(existingPin.name);
   await expect(sidebarPins.first()).toHaveAccessibleName(existingPin.name);
   await pinnedList.getByRole("button", { name: `Move ${filter.name} up` }).click();
   await expect(pinnedList.getByRole("link").first()).toHaveAccessibleName(filter.name);
   await expect(sidebarPins.first()).toHaveAccessibleName(filter.name);
   await expect(memberPins.first()).toHaveAccessibleName(filter.name);
+
+  const queueLinks = nav.getByRole("link", { name: /^(Alerts|Cases|Tasks|Identity queue|Malware queue|Priority cases|Review cases|Review tasks)$/ });
+  await expect(queueLinks).toHaveCount(8);
+  expect(await queueLinks.evaluateAll((links) => links.map((link) => link.getAttribute("aria-label")))).toEqual([
+    "Alerts", filter.name, existingPin.name, "Cases", secondCase.name, firstCase.name, "Tasks", task.name,
+  ]);
+  const casesLink = nav.getByRole("link", { name: "Cases", exact: true });
+  const firstCasePin = nav.getByRole("link", { name: secondCase.name });
+  const lastCasePin = nav.getByRole("link", { name: firstCase.name });
+  await expect(firstCasePin.locator("svg")).toBeVisible();
+  const parentBounds = (await casesLink.boundingBox())!;
+  const pinBounds = (await firstCasePin.boundingBox())!;
+  const parentIcon = (await casesLink.locator("svg").boundingBox())!;
+  const pinIcon = (await firstCasePin.locator("svg").boundingBox())!;
+  expect(pinBounds.width).toBe(parentBounds.width);
+  expect(pinIcon.x + pinIcon.width / 2 - (parentIcon.x + parentIcon.width / 2)).toBeCloseTo(4);
+  await expect(casesLink).toHaveCSS("border-width", "1px");
+  const casesGroup = casesLink.locator("..");
+  await expect(casesGroup.getByRole("link")).toHaveCount(3);
+  const groupBackground = await casesGroup.evaluate((node) => getComputedStyle(node).backgroundColor);
+  expect(groupBackground).not.toBe("rgba(0, 0, 0, 0)");
+
+  const parentGuide = await casesLink.evaluate((node) => {
+    const { borderBottomColor, borderBottomWidth, borderTopWidth } = getComputedStyle(node);
+    const guide = getComputedStyle(node, "::before");
+    return {
+      borderColor: borderBottomColor,
+      borderWidth: parseFloat(borderBottomWidth),
+      color: guide.backgroundColor,
+      top: parseFloat(guide.top) + parseFloat(borderTopWidth),
+      height: parseFloat(guide.height),
+    };
+  });
+  expect(parentGuide.color).not.toBe(groupBackground);
+  expect(parentGuide.borderColor).toBe(parentGuide.color);
+  expect(parentGuide.borderWidth).toBe(1);
+  await expect(casesLink).toHaveCSS("border-color", parentGuide.color);
+  await expect(casesLink).toHaveCSS("background-color", /^color\(srgb /);
+  await expect(casesLink).not.toHaveCSS("background-color", groupBackground);
+  await expect(casesLink).not.toHaveCSS("background-color", parentGuide.color);
+  expect(parentGuide.top).toBeCloseTo(parentBounds.height);
+  expect(parentBounds.y + parentGuide.top + parentGuide.height).toBeCloseTo(pinBounds.y);
+  expect(await firstCasePin.evaluate((node) => getComputedStyle(node, "::after").backgroundColor)).toBe(parentGuide.color);
+  const branchHeights = await Promise.all([firstCasePin, lastCasePin].map((link) =>
+    link.evaluate((node) => parseFloat(getComputedStyle(node, "::before").height)),
+  ));
+  expect(branchHeights[0]).toBeGreaterThan(pinBounds.height);
+  expect(branchHeights[1]).toBeCloseTo(pinBounds.height / 2 + 1);
+  expect(await mobilePin.evaluate((node) => getComputedStyle(node, "::before").content)).toBe("none");
+
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await expect(pin).toHaveCount(0);
+  await expect(nav.getByRole("button", { name: "Cases" })).toHaveText("5");
+  await expect(nav.getByRole("button", { name: "Tasks" })).toHaveText("2");
+  const desktopCasesTrigger = nav.getByRole("button", { name: "Cases" });
+  await expect(desktopCasesTrigger.locator("svg.lucide-chevron-right")).toBeVisible();
+  await desktopCasesTrigger.click();
+  const casesMenu = page.getByRole("menu", { name: "Cases" });
+  await expect(casesMenu).toHaveAttribute("data-side", "right");
+  const caseMenuItems = casesMenu.getByRole("menuitem");
+  await expect(caseMenuItems.nth(0)).toHaveAttribute("href", "/cases");
+  await expect(caseMenuItems.nth(1)).toHaveAccessibleName(secondCase.name);
+  await expect(caseMenuItems.nth(2)).toHaveAccessibleName(firstCase.name);
+  await expect(caseMenuItems.nth(1).locator("svg")).toBeVisible();
+  await expect(caseMenuItems.nth(1).getByText("1", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  await expect(queueLinks).toHaveCount(8);
   const scopedRequest = page.waitForRequest((request) => {
     const url = new URL(request.url());
     return url.pathname === "/api/v1/alerts" && url.searchParams.getAll("include_tags").includes("identity");
@@ -2622,13 +3092,28 @@ test("an admin can pin and reorder organization alert filters with live sidebar 
   await expect(pin).toHaveAttribute("aria-current", "page");
 
   await page.goto("/admin/alert-filters");
+  await expect(page).toHaveURL(/\/admin\/shared-filters$/);
   await page.getByRole("button", { name: `Edit pin for ${filter.name}` }).click();
   await page.getByRole("button", { name: "Unpin", exact: true }).click();
   await expect(pin).toHaveCount(0);
   await expect(mobilePin).toHaveCount(0);
   await expect(unpinnedList.getByRole("button", { name: `Pin ${filter.name}` })).toBeVisible();
 
-  await memberPage.goto("/admin/alert-filters");
+  await memberPage.keyboard.press("Escape");
+  const mobileTasksTrigger = memberNav.getByRole("button", { name: "Tasks", exact: true });
+  await mobileTasksTrigger.click();
+  const mobileTasksMenu = memberPage.getByRole("menu", { name: "Tasks" });
+  const mobileTaskPin = mobileTasksMenu.getByRole("menuitem", { name: task.name });
+  await mobileTaskPin.click();
+  await expect(memberPage).toHaveURL((url) => url.pathname === "/tasks"
+    && url.searchParams.get("status") === "TODO" && url.searchParams.get("saved_filter") === task.id);
+  await mobileTasksTrigger.click();
+  await expect(mobileTaskPin).toHaveAttribute("aria-current", "page");
+  await expect(mobileTasksMenu.getByRole("menuitem").last()).toHaveAccessibleName("Tasks");
+  await mobileTasksMenu.getByRole("menuitem", { name: "Tasks", exact: true }).click();
+  await expect(memberPage).toHaveURL(/\/tasks$/);
+
+  await memberPage.goto("/admin/shared-filters");
   await expect(memberPage.getByRole("button", { name: `Edit pin for ${existingPin.name}` })).toHaveCount(0);
   await expect(memberPage.getByRole("heading", { name: "Access Denied" })).toBeVisible();
 });

@@ -37,7 +37,7 @@ export function useDashboard(
 }
 
 /**
- * Hook to fetch authoritative sidebar badge counts for open and unassigned work
+ * Hook to fetch sidebar badge counts using the organization settings
  */
 export function useSidebarBadgeCounts(): UseQueryResult<SidebarBadgeCountsResponse, Error> {
   return useQuery({

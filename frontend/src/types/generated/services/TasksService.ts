@@ -8,6 +8,7 @@ import type { Page_TaskRead_ } from '../models/Page_TaskRead_';
 import type { PresignedDownloadResponse } from '../models/PresignedDownloadResponse';
 import type { PresignedUploadRequest } from '../models/PresignedUploadRequest';
 import type { PresignedUploadResponse } from '../models/PresignedUploadResponse';
+import type { Priority } from '../models/Priority';
 import type { TaskBulkUpdate } from '../models/TaskBulkUpdate';
 import type { TaskCreate } from '../models/TaskCreate';
 import type { TaskRead } from '../models/TaskRead';
@@ -64,6 +65,7 @@ export class TasksService {
      */
     public static getTasksApiV1TasksGet({
         status,
+        priority,
         assignee,
         caseId,
         includeTags,
@@ -80,6 +82,10 @@ export class TasksService {
          * Filter by multiple task statuses
          */
         status?: (Array<TaskStatus> | null),
+        /**
+         * Filter by multiple priorities
+         */
+        priority?: (Array<Priority> | null),
         /**
          * Match any selected username or __unassigned__
          */
@@ -101,11 +107,11 @@ export class TasksService {
          */
         search?: (string | null),
         /**
-         * Filter tasks created after this UTC datetime (ISO8601 format with 'Z' suffix)
+         * Filter tasks created after this date (ISO8601 or rolling, e.g. -7d)
          */
         startDate?: (string | null),
         /**
-         * Filter tasks created before this UTC datetime (ISO8601 format with 'Z' suffix)
+         * Filter tasks created before this date (ISO8601 or rolling, e.g. -3d or now)
          */
         endDate?: (string | null),
         /**
@@ -130,6 +136,7 @@ export class TasksService {
             url: '/api/v1/tasks',
             query: {
                 'status': status,
+                'priority': priority,
                 'assignee': assignee,
                 'case_id': caseId,
                 'include_tags': includeTags,

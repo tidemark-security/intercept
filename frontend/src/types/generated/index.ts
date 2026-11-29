@@ -153,6 +153,7 @@ export type { PersonalLinkTemplateRead } from './models/PersonalLinkTemplateRead
 export type { PersonalLinkTemplateUpdate } from './models/PersonalLinkTemplateUpdate';
 export type { PICERLStage } from './models/PICERLStage';
 export type { PinnedAlertFilterBadge } from './models/PinnedAlertFilterBadge';
+export type { PinnedSharedFilterBadge } from './models/PinnedSharedFilterBadge';
 export type { PortableLinkTemplate } from './models/PortableLinkTemplate';
 export type { PresignedDownloadResponse } from './models/PresignedDownloadResponse';
 export type { PresignedUploadRequest } from './models/PresignedUploadRequest';
@@ -197,6 +198,7 @@ export type { SessionSummary } from './models/SessionSummary';
 export type { SettingType } from './models/SettingType';
 export type { SidebarBadgeCount } from './models/SidebarBadgeCount';
 export type { SidebarBadgeCountsResponse } from './models/SidebarBadgeCountsResponse';
+export type { SidebarBadgeSettings } from './models/SidebarBadgeSettings';
 export type { SOCMetricsResponse } from './models/SOCMetricsResponse';
 export type { SOCMetricsSummary } from './models/SOCMetricsSummary';
 export type { SOCMetricsWindow } from './models/SOCMetricsWindow';

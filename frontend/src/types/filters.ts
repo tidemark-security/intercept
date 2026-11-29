@@ -5,6 +5,7 @@
 import type { AlertStatus } from './generated/models/AlertStatus';
 import type { CaseStatus } from './generated/models/CaseStatus';
 import type { TaskStatus } from './generated/models/TaskStatus';
+import type { Priority } from './generated/models/Priority';
 
 export type SortOrder = 'asc' | 'desc';
 
@@ -13,24 +14,13 @@ export interface SortState {
   sortOrder?: SortOrder | null;
 }
 
-/**
- * Date range filter value
- * All dates are stored as UTC ISO8601 strings with 'Z' suffix
- * Format: "YYYY-MM-DDTHH:mm:ssZ" (e.g., "2025-10-20T14:30:00Z")
- * 
- * Supported formats for input:
- * - Relative expressions: "-15m", "-1h", "-24h", "-7d", "-30d", "now"
- * - ISO8601: "YYYY-MM-DDTHH:mm:ss" (with or without 'T', with or without 'Z')
- * - Native datetime-local picker values
- * 
- * All dates are converted to UTC before storage and API transmission.
- */
+/** A fixed UTC date range or a rolling range evaluated at request time. */
 export interface DateRange {
-  /** Start date in UTC ISO8601 format with 'Z' suffix (e.g., "2025-10-20T14:30:00Z") */
+  /** ISO 8601 timestamp, rolling expression such as -7d or now, or empty when omitted. */
   start: string;
-  /** End date in UTC ISO8601 format with 'Z' suffix (e.g., "2025-10-20T18:30:00Z") */
+  /** ISO 8601 timestamp, rolling expression such as -3d or now, or empty when omitted. */
   end: string;
-  /** Optional relative expression for display purposes (e.g., "-7d" for "Last 7 days", "custom" for custom ranges) */
+  /** Rolling preset expression or "custom" for explicitly entered bounds. */
   preset?: string;
 }
 
@@ -53,6 +43,7 @@ export interface FilterState extends SortState {
    * Empty array is treated as null (no filter applied)
    */
   status: AlertStatus[] | null;
+  priority?: Priority[] | null;
   /** Tags alerts must include. Empty array is treated as null. */
   includeTags?: string[] | null;
   /** Tags alerts must exclude. Empty array is treated as null. */
@@ -83,6 +74,7 @@ export interface CaseFilterState extends SortState {
    * Empty array is treated as null (no filter applied)
    */
   status: CaseStatus[] | null;
+  priority?: Priority[] | null;
   /** Tags cases must include. Empty array is treated as null. */
   includeTags?: string[] | null;
   /** Tags cases must exclude. Empty array is treated as null. */
@@ -113,6 +105,7 @@ export interface TaskFilterState extends SortState {
    * Empty array is treated as null (no filter applied)
    */
   status: TaskStatus[] | null;
+  priority?: Priority[] | null;
   /** Tags tasks must include. Empty array is treated as null. */
   includeTags?: string[] | null;
   /** Tags tasks must exclude. Empty array is treated as null. */

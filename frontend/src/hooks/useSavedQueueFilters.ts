@@ -15,10 +15,9 @@ export function useSavedQueueFilters(queue: SavedFilterQueue, userId: string) {
   });
 }
 
-export async function invalidateSavedQueueFilters(queryClient: QueryClient, queue: SavedFilterQueue, userId: string) {
-  const refreshes = [queryClient.invalidateQueries({ queryKey: savedFilterKey(queue, userId) })];
-  if (queue === "alerts") {
-    refreshes.push(queryClient.invalidateQueries({ queryKey: sidebarBadgeCountsKey }));
-  }
-  await Promise.all(refreshes);
+export async function invalidateSavedQueueFilters(queryClient: QueryClient, userId: string, queue?: SavedFilterQueue) {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: queue ? savedFilterKey(queue, userId) : ["saved-filters", userId] }),
+    queryClient.invalidateQueries({ queryKey: sidebarBadgeCountsKey }),
+  ]);
 }

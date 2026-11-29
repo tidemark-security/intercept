@@ -39,7 +39,7 @@ from app.models.search_schemas import (
 )
 from app.core.validation import STRICT_PATTERNS
 from app.models.models import Alert, Case, Task
-from app.models.enums import AlertStatus, CaseStatus, TaskStatus
+from app.models.enums import AlertStatus, CaseStatus, Priority, TaskStatus
 from app.services.assignee_filter_utils import append_assignee_filter
 from app.services.tag_filter_utils import append_tag_filters
 
@@ -956,6 +956,7 @@ class SearchService:
         sort_order: str,
         skip: int,
         limit: int,
+        priority: list[Priority] | None = None,
     ) -> QueueSearchResponse:
         """Use Search matching with the queue's scope, sort and row projection."""
         model, status_enum = QUEUE_MODELS[entity_type]
@@ -969,6 +970,8 @@ class SearchService:
         filters: list[Any] = []
         if statuses:
             filters.append(model.status.in_(statuses))
+        if priority:
+            filters.append(model.priority.in_(priority))
         append_assignee_filter(filters, model.assignee, assignee)
         append_tag_filters(filters, model.tags, include_tags, exclude_tags)
         if start_date is not None:

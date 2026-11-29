@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { Page_TaskRead_ } from '@/types/generated/models/Page_TaskRead_';
 import type { TaskStatus } from '@/types/generated/models/TaskStatus';
+import type { Priority } from '@/types/generated/models/Priority';
 import { TasksService } from '@/types/generated/services/TasksService';
 import { QUERY_STALE_TIMES, QUERY_REFETCH_INTERVALS, QUERY_REFETCH_INTERVALS_WS } from '@/config/queryConfig';
 import { useWebSocket } from '@/contexts/WebSocketContext';
@@ -10,6 +11,7 @@ export interface UseTasksParams {
   page?: number;
   size?: number;
   status?: TaskStatus[] | null;
+  priority?: Priority[] | null;
   assignee?: string[] | null;
   caseId?: number | null;
   includeTags?: string[] | null;
@@ -40,6 +42,7 @@ export function useTasks({
   page = 1,
   size = 50,
   status = null,
+  priority = null,
   assignee = null,
   caseId = null,
   includeTags = null,
@@ -54,12 +57,13 @@ export function useTasks({
 
   return useQuery<Page_TaskRead_, Error>({
     enabled,
-    queryKey: ['tasks', { page, size, status, assignee, caseId, includeTags, excludeTags, search, startDate, endDate, sortBy, sortOrder }],
+    queryKey: ['tasks', { page, size, status, priority, assignee, caseId, includeTags, excludeTags, search, startDate, endDate, sortBy, sortOrder }],
     queryFn: async () => {
       const response = await TasksService.getTasksApiV1TasksGet({
         page,
         size,
         status: status || undefined,
+        priority: priority || undefined,
         assignee: assignee || undefined,
         caseId: caseId || undefined,
         includeTags: includeTags || undefined,

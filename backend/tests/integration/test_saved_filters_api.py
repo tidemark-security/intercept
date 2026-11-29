@@ -10,8 +10,8 @@ from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from app.models.enums import AlertStatus
-from app.models.models import Alert, UserAccount
+from app.models.enums import AlertStatus, CaseStatus, Priority, TaskStatus
+from app.models.models import Alert, Case, Task, UserAccount
 from app.services.audit_service import AuditService
 from app.services.auth_service import auth_service
 from app.services.realtime_service import CHANNEL
@@ -62,6 +62,7 @@ async def test_personal_filters_round_trip_for_owner_only(
     other_user = await _login(client, session_maker, admin_user_factory())
     snapshot = {
         "search": "spoofed  login",
+        "priority": ["CRITICAL", "HIGH"],
         "status": ["NEW", "IN_PROGRESS"],
         "assignee": ["__unassigned__"],
         "include_tags": ["identity"],
@@ -238,6 +239,7 @@ async def test_invalid_snapshots_and_names_are_rejected(
         {**payload, "name": "a" * 101},
         {**payload, "owner_id": "c727ef67-7edb-4300-8a63-f96962119503"},
         {**payload, "filters": {"status": ["TODO"]}},
+        {**payload, "filters": {"priority": ["URGENT"]}},
         {**payload, "filters": {"search": "*"}},
         {**payload, "filters": {"search": "q" * 201}},
         {**payload, "filters": {"sort_by": "name"}},
@@ -321,15 +323,13 @@ async def test_pinned_alert_filter_counts_for_members_and_admin_only_management(
         "date_range": {"start": "2020-01-01", "end": "2020-01-02", "preset": "-1h"},
     })
     personal = await save_filter(scope="personal")
-    cases = await save_filter(queue="cases")
     path = f"{SAVED_FILTERS_PATH}/{saved['id']}/navigation"
     icon = {"icon_name": "MSTeamsIcon"}
     assert (await client.put(path, json=icon)).status_code == 401
     assert (await client.put(path, headers=member, json=icon)).status_code == 403
-    for invalid_target in (personal, cases):
-        assert (await client.put(
-            f"{SAVED_FILTERS_PATH}/{invalid_target['id']}/navigation", headers=owner, json=icon,
-        )).status_code == 404
+    assert (await client.put(
+        f"{SAVED_FILTERS_PATH}/{personal['id']}/navigation", headers=owner, json=icon,
+    )).status_code == 404
     assert (await client.put(path, headers=owner, json={"icon_name": "<svg>"})).status_code == 422
 
     response = await client.put(path, headers=owner, json=icon)
@@ -341,10 +341,11 @@ async def test_pinned_alert_filter_counts_for_members_and_admin_only_management(
     dashboard = "/api/v1/dashboard/sidebar-badge-counts"
     counts = await client.get(dashboard, headers=member)
     assert counts.status_code == 200, counts.text
-    assert counts.json()["alerts"] == {"open": 6, "unassigned": 5}
+    assert counts.json()["alerts"] == {"open": 6, "unassigned": 5, "count": 5}
     assert counts.json()["pinned_alert_filters"] == [
-        {"filter": pinned, "counts": {"open": 3, "unassigned": 2}},
+        {"filter": pinned, "counts": {"open": 3, "unassigned": 2, "count": 2}},
     ]
+    assert counts.json()["pinned_shared_filters"] == counts.json()["pinned_alert_filters"]
 
     renamed = await client.patch(f"{SAVED_FILTERS_PATH}/{saved['id']}", headers=owner, json={"name": "Identity queue"})
     assert renamed.json()["navigation_icon"] == "MSTeamsIcon"
@@ -361,6 +362,129 @@ async def test_pinned_alert_filter_counts_for_members_and_admin_only_management(
     assert len(navigation_events) == 4
     assert json.loads(navigation_events[0]["new_value"])["navigation_icon"] == "MSTeamsIcon"
     assert all("identity review" not in (event["new_value"] or "") for event in navigation_events)
+
+
+@pytest.mark.asyncio
+async def test_shared_pins_keep_separate_queue_orders_and_counts(
+    client: AsyncClient,
+    session_maker: async_sessionmaker[AsyncSession],
+    admin_user_factory,
+    analyst_user_factory,
+) -> None:
+    admin = await _login(client, session_maker, admin_user_factory())
+    member = await _login(client, session_maker, analyst_user_factory())
+    async with session_maker() as session:
+        session.add_all([
+            Case(title="New priority case", status=CaseStatus.NEW, priority=Priority.HIGH, tags=["priority"], created_by="test"),
+            Case(title="Lower priority case", status=CaseStatus.NEW, priority=Priority.LOW, tags=["priority"], created_by="test"),
+            Case(title="Unrelated case", status=CaseStatus.NEW, tags=["noise"], created_by="test"),
+            Case(title="Closed priority case", status=CaseStatus.CLOSED, tags=["priority"], created_by="test"),
+            Task(title="Assigned priority task", status=TaskStatus.TODO, tags=["priority"], assignee="analyst", created_by="test"),
+            Task(title="New priority task", status=TaskStatus.TODO, tags=["priority"], created_by="test"),
+            Task(title="Done priority task", status=TaskStatus.DONE, tags=["priority"], created_by="test"),
+        ])
+        await session.commit()
+
+    async def pin(
+        queue: str, name: str, tags: list[str], position: int, priority: list[str] | None = None
+    ) -> str:
+        created = await client.post(SAVED_FILTERS_PATH, headers=admin, json={
+            "queue": queue, "scope": "organization", "name": name,
+            "filters": {"include_tags": tags, "priority": priority},
+        })
+        assert created.status_code == 201, created.text
+        filter_id = created.json()["id"]
+        pinned = await client.put(
+            f"{SAVED_FILTERS_PATH}/{filter_id}/navigation", headers=admin, json={"icon_name": "Bookmark"},
+        )
+        assert pinned.status_code == 200, pinned.text
+        assert pinned.json()["navigation_position"] == position
+        return filter_id
+
+    alerts = await pin("alerts", "Alert pin", [], 0)
+    cases = await pin("cases", "Priority cases", ["priority"], 0, ["HIGH"])
+    tasks = await pin("tasks", "Priority tasks", ["priority"], 0)
+    other_cases = await pin("cases", "Other cases", ["noise"], 1)
+    order_path = f"{SAVED_FILTERS_PATH}/navigation/order"
+    for ids, code in (([tasks, cases], 409), ([other_cases, cases], 204)):
+        response = await client.put(order_path, headers=admin, params={"queue": "cases"}, json={"filter_ids": ids})
+        assert response.status_code == code, response.text
+
+    response = await client.get("/api/v1/dashboard/sidebar-badge-counts", headers=member)
+    assert response.status_code == 200, response.text
+    pins = response.json()["pinned_shared_filters"]
+    assert [entry["filter"]["id"] for entry in pins] == [alerts, other_cases, cases, tasks]
+    assert [entry["filter"]["navigation_position"] for entry in pins] == [0, 0, 1, 0]
+    assert pins[2]["filter"]["filters"]["priority"] == ["HIGH"]
+    assert [entry["counts"] for entry in pins] == [
+        {"open": 0, "unassigned": 0, "count": 0},
+        {"open": 1, "unassigned": 1, "count": 1},
+        {"open": 1, "unassigned": 1, "count": 1},
+        {"open": 2, "unassigned": 1, "count": 1},
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("queue", "model", "status"), [
+    ("alerts", Alert, AlertStatus.NEW),
+    ("cases", Case, CaseStatus.NEW),
+    ("tasks", Task, TaskStatus.TODO),
+])
+async def test_rolling_shared_filter_moves_on_refresh(
+    client: AsyncClient,
+    session_maker: async_sessionmaker[AsyncSession],
+    admin_user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+    queue: str,
+    model: type[Alert] | type[Case] | type[Task],
+    status,
+) -> None:
+    from app.services import dashboard_service, date_filter_utils
+
+    now = datetime(2026, 11, 29, 8, tzinfo=timezone.utc)
+
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz)
+
+    monkeypatch.setattr(date_filter_utils, "_now_utc", lambda: now)
+    monkeypatch.setattr(dashboard_service, "datetime", FixedClock)
+
+    admin = await _login(client, session_maker, admin_user_factory())
+    title = "Rolling date boundary"
+    async with session_maker() as session:
+        item = model(title=title, status=status, created_at=now - timedelta(days=2, hours=12))
+        if isinstance(item, (Case, Task)):
+            item.created_by = "test"
+        session.add(item)
+        await session.commit()
+
+    date_range = {"start": "-365d", "end": "-3d", "preset": "custom"}
+    create = await client.post(SAVED_FILTERS_PATH, headers=admin, json={
+        "queue": queue, "scope": "organization", "name": "Rolling review",
+        "filters": {"date_range": date_range},
+    })
+    assert create.status_code == 201, create.text
+    filter_id = create.json()["id"]
+    pin = await client.put(
+        f"{SAVED_FILTERS_PATH}/{filter_id}/navigation", headers=admin, json={"icon_name": "Bookmark"},
+    )
+    assert pin.status_code == 200, pin.text
+    params = {"start_date": date_range["start"], "end_date": date_range["end"]}
+
+    for count in (0, 1):
+        results = await client.get(f"/api/v1/{queue}", headers=admin, params=params)
+        assert results.status_code == 200, results.text
+        assert [item["title"] for item in results.json()["items"]] == [title] * count
+
+        badges = await client.get("/api/v1/dashboard/sidebar-badge-counts", headers=admin)
+        assert badges.status_code == 200, badges.text
+        [saved_pin] = badges.json()["pinned_shared_filters"]
+        assert saved_pin["filter"]["id"] == filter_id
+        assert saved_pin["filter"]["filters"]["date_range"] == date_range
+        assert saved_pin["counts"] == {"open": count, "unassigned": count, "count": count}
+        now += timedelta(days=1)
 
 
 @pytest.mark.asyncio

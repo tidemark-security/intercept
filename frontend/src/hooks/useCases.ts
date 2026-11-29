@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { Page_CaseRead_ } from '@/types/generated/models/Page_CaseRead_';
 import type { CaseStatus } from '@/types/generated/models/CaseStatus';
+import type { Priority } from '@/types/generated/models/Priority';
 import { CasesService } from '@/types/generated/services/CasesService';
 import { QUERY_STALE_TIMES, QUERY_REFETCH_INTERVALS, QUERY_REFETCH_INTERVALS_WS } from '@/config/queryConfig';
 import { useWebSocket } from '@/contexts/WebSocketContext';
@@ -10,6 +11,7 @@ export interface UseCasesParams {
   page?: number;
   size?: number;
   status?: CaseStatus[] | null;
+  priority?: Priority[] | null;
   assignee?: string[] | null;
   includeTags?: string[] | null;
   excludeTags?: string[] | null;
@@ -39,6 +41,7 @@ export function useCases({
   page = 1,
   size = 50,
   status = null,
+  priority = null,
   assignee = null,
   includeTags = null,
   excludeTags = null,
@@ -52,12 +55,13 @@ export function useCases({
 
   return useQuery<Page_CaseRead_, Error>({
     enabled,
-    queryKey: ['cases', { page, size, status, assignee, includeTags, excludeTags, search, startDate, endDate, sortBy, sortOrder }],
+    queryKey: ['cases', { page, size, status, priority, assignee, includeTags, excludeTags, search, startDate, endDate, sortBy, sortOrder }],
     queryFn: async () => {
       const response = await CasesService.getCasesApiV1CasesGet({
         page,
         size,
         status: status || undefined,
+        priority: priority || undefined,
         assignee: assignee || undefined,
         includeTags: includeTags || undefined,
         excludeTags: excludeTags || undefined,

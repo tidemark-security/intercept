@@ -163,8 +163,9 @@ def test_parse_datetime_preserves_exact_invalid_date_response(
     value: str,
     param_name: str,
 ) -> None:
+    bounds = (value, None) if param_name == "start" else (None, value)
     with pytest.raises(HTTPException) as exc_info:
-        soc_metrics.parse_datetime(value, param_name)
+        soc_metrics._parse_time_range(*bounds)
 
     assert exc_info.value.status_code == status.HTTP_400_BAD_REQUEST
     assert exc_info.value.detail == (
@@ -176,17 +177,13 @@ def test_parse_datetime_preserves_exact_invalid_date_response(
 def test_parse_datetime_does_not_misclassify_unexpected_value_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def raise_unexpected(_value: str, *, parameter: str) -> None:
-        raise ValueError(f"{parameter} parser defect")
+    def raise_unexpected(_start: str, _end: str | None, *, parameters: tuple[str, str]) -> None:
+        raise ValueError(f"{parameters[0]} parser defect")
 
-    monkeypatch.setattr(
-        soc_metrics,
-        "parse_datetime_filter",
-        raise_unexpected,
-    )
+    monkeypatch.setattr(soc_metrics, "resolve_date_filter_bounds", raise_unexpected)
 
     with pytest.raises(ValueError, match="start parser defect"):
-        soc_metrics.parse_datetime("2025-12-01T00:00:00Z", "start")
+        soc_metrics._parse_time_range("2025-12-01T00:00:00Z", None)
 
 
 @pytest.mark.asyncio

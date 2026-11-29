@@ -5,6 +5,7 @@ type EntityListFilterState<Status> = Omit<FilterState, 'status'> & { status: Sta
 export function toEntityListQueryFilters<Status>(filters: EntityListFilterState<Status>) {
   return {
     status: filters.status,
+    priority: filters.priority?.length ? [...new Set(filters.priority)].sort() : null,
     // Selection order does not affect results or the query cache key.
     assignee: filters.assignee?.length ? [...new Set(filters.assignee)].sort() : null,
     includeTags: filters.includeTags ?? null,

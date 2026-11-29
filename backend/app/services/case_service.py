@@ -15,7 +15,7 @@ from app.models.models import (
     CaseTimelineItem, CaseAlertClosureUpdate,
     CaseLinkedAlertResolutionRequest, AlertBulkActionResponse,
 )
-from app.models.enums import CaseStatus, AlertStatus, TaskStatus, RealtimeEventType, TimelineActivityKind
+from app.models.enums import CaseStatus, AlertStatus, TaskStatus, RealtimeEventType, TimelineActivityKind, Priority
 from app.services.alert_triage_apply_service import CLOSED_ALERT_STATUSES, apply_triage_state
 from app.services.timeline_add_service import (
     add_timeline_item_and_commit,
@@ -28,7 +28,7 @@ from app.services.audit_service import get_audit_service
 from app.services.realtime_service import emit_event
 from app.services import triage_recommendation_service
 from app.services.assignee_filter_utils import append_assignee_filter
-from app.services.date_filter_utils import DateFilterValidationError, parse_datetime_filter
+from app.services.date_filter_utils import DateFilterValidationError, resolve_date_filter_bounds
 from app.services.entity_bulk_update import run_bulk_update
 from app.services.tag_filter_utils import (
     ProtectedTagMutationError,
@@ -213,12 +213,14 @@ class CaseService:
         start_date: Optional[str] = None,
         end_date: Optional[str] = None,
         sort_by: str = "created_at",
-        sort_order: str = "desc"
+        sort_order: str = "desc",
+        priority: Optional[List[Priority]] = None,
     ) -> Page[Case]:
         """Get cases with optional filtering and pagination.
         
         Args:
             status: Filter by case status (can filter by multiple statuses)
+            priority: Match any selected priority
             assignee: Match any selected username or unassigned
             include_tags: Tags cases must include
             exclude_tags: Tags cases must exclude
@@ -232,12 +234,13 @@ class CaseService:
         filters = []
         if status:
             filters.append(col(Case.status).in_(status))
+        if priority:
+            filters.append(col(Case.priority).in_(priority))
         append_assignee_filter(filters, col(Case.assignee), assignee)
 
         append_tag_filters(filters, Case.tags, include_tags, exclude_tags)
         try:
-            start_dt = parse_datetime_filter(start_date, parameter="start_date")
-            end_dt = parse_datetime_filter(end_date, parameter="end_date")
+            start_dt, end_dt = resolve_date_filter_bounds(start_date, end_date)
         except DateFilterValidationError as exc:
             raise CaseValidationError(str(exc)) from exc
 

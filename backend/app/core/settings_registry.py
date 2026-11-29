@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
 from app.models.enums import SettingType
+from app.models.sidebar_badge_settings import DEFAULT_SIDEBAR_BADGE_SETTINGS, SIDEBAR_BADGE_SETTINGS_KEY
 
 
 @dataclass(frozen=True)
@@ -1008,6 +1009,13 @@ _register(
         category="features",
         description="Recommended tags for case closure",
         default=None,
+    ),
+    _def(
+        SIDEBAR_BADGE_SETTINGS_KEY,
+        value_type=SettingType.JSON,
+        category="user_interface",
+        description="Which items count toward navigation badges for queues and pinned Shared Filters",
+        default=DEFAULT_SIDEBAR_BADGE_SETTINGS.model_dump(mode="json"),
     ),
     _def(
         "link_templates.allowed_url_schemes_extra",

@@ -18,7 +18,7 @@ from sqlmodel import col
 
 from app.models.enums import SessionRevokedReason, UserRole, UserStatus
 from app.models.models import AuditLog
-from app.services.date_filter_utils import parse_datetime_filter
+from app.services.date_filter_utils import resolve_date_filter_bounds
 
 
 logger = logging.getLogger("app.audit")
@@ -100,17 +100,12 @@ class AuditService:
         if performed_by:
             filters.append(col(AuditLog.performed_by) == performed_by)
 
-        start_dt = parse_datetime_filter(
-            start_date,
-            parameter="audit log start_date",
+        start_dt, end_dt = resolve_date_filter_bounds(
+            start_date, end_date, parameters=("audit log start_date", "audit log end_date")
         )
         if start_dt is not None:
             filters.append(col(AuditLog.performed_at) >= start_dt)
 
-        end_dt = parse_datetime_filter(
-            end_date,
-            parameter="audit log end_date",
-        )
         if end_dt is not None:
             filters.append(col(AuditLog.performed_at) <= end_dt)
 

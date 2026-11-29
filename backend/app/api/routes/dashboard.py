@@ -13,6 +13,7 @@ from app.core.database import get_db
 from app.services.dashboard_service import dashboard_service
 from app.models.models import UserAccount
 from app.models.saved_filter_schemas import SavedFilterRead
+from app.models.sidebar_badge_settings import SidebarBadgeSettings
 from app.models.enums import Priority
 from app.api.routes.admin_auth import require_authenticated_user
 
@@ -34,24 +35,31 @@ class DashboardStatsResponse(BaseModel):
 
 
 class SidebarBadgeCount(BaseModel):
-    """Open and unassigned counts for one sidebar entity."""
+    """Counts for a queue or a pinned filter."""
 
     open: int
     unassigned: int
+    count: int
 
 
-class PinnedAlertFilterBadge(BaseModel):
+class PinnedSharedFilterBadge(BaseModel):
     filter: SavedFilterRead
     counts: SidebarBadgeCount
+
+
+class PinnedAlertFilterBadge(PinnedSharedFilterBadge):
+    """Legacy alerts-only representation used by existing clients."""
 
 
 class SidebarBadgeCountsResponse(BaseModel):
     """Response model for sidebar badge counts."""
 
+    settings: SidebarBadgeSettings
     alerts: SidebarBadgeCount
     cases: SidebarBadgeCount
     tasks: SidebarBadgeCount
     pinned_alert_filters: list[PinnedAlertFilterBadge]
+    pinned_shared_filters: list[PinnedSharedFilterBadge]
 
 
 class RecentItem(BaseModel):
@@ -78,7 +86,7 @@ async def get_sidebar_badge_counts(
     db: AsyncSession = Depends(get_db),
     _current_user: UserAccount = Depends(require_authenticated_user)
 ):
-    """Get authoritative sidebar badge counts for open and unassigned work."""
+    """Get sidebar badge counts according to the organization settings."""
     return await dashboard_service.get_sidebar_badge_counts(db)
 
 

@@ -23,7 +23,7 @@ def _assert_search_error(
 
 def test_invalid_date_preserves_search_error_shape() -> None:
     with pytest.raises(HTTPException) as exc_info:
-        search_routes._parse_iso_date("not-a-date", "start_date")
+        search_routes._parse_date_bounds("not-a-date", None)
 
     _assert_search_error(
         exc_info.value,
@@ -38,17 +38,13 @@ def test_invalid_date_preserves_search_error_shape() -> None:
 def test_date_parser_does_not_mask_unexpected_value_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def raise_unexpected(_value: str, *, parameter: str) -> None:
-        raise ValueError(f"{parameter} parser defect")
+    def raise_unexpected(_start: str, _end: str | None) -> None:
+        raise ValueError("Date parser defect")
 
-    monkeypatch.setattr(
-        search_routes,
-        "parse_datetime_filter",
-        raise_unexpected,
-    )
+    monkeypatch.setattr(search_routes, "resolve_date_filter_bounds", raise_unexpected)
 
-    with pytest.raises(ValueError, match="start_date parser defect"):
-        search_routes._parse_iso_date("2025-01-01T00:00:00Z", "start_date")
+    with pytest.raises(ValueError, match="Date parser defect"):
+        search_routes._parse_date_bounds("2025-01-01T00:00:00Z", None)
 
 
 @pytest.mark.parametrize(

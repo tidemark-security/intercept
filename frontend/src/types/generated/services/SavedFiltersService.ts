@@ -105,7 +105,7 @@ export class SavedFiltersService {
     }
     /**
      * Set Saved Filter Navigation
-     * Pin, update the icon, or unpin an organization-wide alert filter.
+     * Pin, update the icon, or unpin a shared filter.
      * @returns SavedFilterRead Successful Response
      * @throws ApiError
      */
@@ -131,18 +131,23 @@ export class SavedFiltersService {
     }
     /**
      * Set Saved Filter Navigation Order
-     * Set the navigation order of all pinned organization alert filters.
+     * Set the navigation order of all pinned shared filters in one queue.
      * @returns void
      * @throws ApiError
      */
     public static setSavedFilterNavigationOrder({
         requestBody,
+        queue = 'alerts',
     }: {
         requestBody: SavedFilterNavigationOrder,
+        queue?: SavedFilterQueue,
     }): CancelablePromise<void> {
         return __request(OpenAPI, {
             method: 'PUT',
             url: '/api/v1/saved-filters/navigation/order',
+            query: {
+                'queue': queue,
+            },
             body: requestBody,
             mediaType: 'application/json',
             errors: {

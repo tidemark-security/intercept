@@ -3,6 +3,7 @@ Dashboard Service
 
 Provides aggregated statistics for the dashboard homepage.
 """
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
@@ -15,12 +16,21 @@ from sqlmodel import col
 from app.core.entity_ids import ALERT_PREFIX, CASE_PREFIX, TASK_PREFIX, format_entity_id
 from app.models.enums import AlertStatus, CaseStatus, TaskStatus, Priority
 from app.models.models import Alert, Case, Task
-from app.models.saved_filter_schemas import SavedFilterRead
+from app.models.saved_filter_schemas import SavedFilterQueue, SavedFilterRead
 from app.models.search_schemas import EntityType
+from app.models.sidebar_badge_settings import (
+    DEFAULT_SIDEBAR_BADGE_SETTINGS,
+    SIDEBAR_BADGE_SETTINGS_KEY,
+    SidebarBadgeSettings,
+)
 from app.services.assignee_filter_utils import append_assignee_filter
-from app.services.saved_filter_service import list_pinned_alert_filters
+from app.services.saved_filter_service import list_pinned_filters
 from app.services.search_service import search_service
+from app.services.settings_service import SettingsService
 from app.services.tag_filter_utils import append_tag_filters
+
+
+logger = logging.getLogger(__name__)
 
 
 _DASHBOARD_ITEM_METADATA = {
@@ -30,9 +40,15 @@ _DASHBOARD_ITEM_METADATA = {
 }
 
 _OPEN_ITEM_STATUSES = {
-    Alert: (AlertStatus.NEW, AlertStatus.IN_PROGRESS),
-    Case: (CaseStatus.NEW, CaseStatus.IN_PROGRESS),
-    Task: (TaskStatus.TODO, TaskStatus.IN_PROGRESS),
+    Alert: DEFAULT_SIDEBAR_BADGE_SETTINGS.alerts,
+    Case: DEFAULT_SIDEBAR_BADGE_SETTINGS.cases,
+    Task: DEFAULT_SIDEBAR_BADGE_SETTINGS.tasks,
+}
+
+_FILTER_QUEUES = {
+    SavedFilterQueue.ALERTS: (Alert, AlertStatus, EntityType.ALERT),
+    SavedFilterQueue.CASES: (Case, CaseStatus, EntityType.CASE),
+    SavedFilterQueue.TASKS: (Task, TaskStatus, EntityType.TASK),
 }
 
 _PRIORITY_ORDER = {
@@ -75,45 +91,67 @@ async def _count_entities(
     return result.scalar() or 0
 
 
-async def _alert_badge_counts(db: AsyncSession, *criteria: Any) -> dict[str, int]:
-    """Use the same open and unassigned rules for the main and pinned Alerts links."""
+async def _queue_badge_counts(
+    db: AsyncSession,
+    queue: SavedFilterQueue,
+    settings: SidebarBadgeSettings,
+    *criteria: Any,
+) -> dict[str, int]:
+    """Count the configured statuses alongside the existing open totals."""
+    model, _, _ = _FILTER_QUEUES[queue]
+    counted_statuses = getattr(settings, queue.value)
+    status = col(model.status)
+    open_status = status.in_(_OPEN_ITEM_STATUSES[model])
+    unassigned = col(model.assignee).is_(None)
+    badge_filters = [status.in_(counted_statuses)]
+    if not settings.include_assigned:
+        badge_filters.append(unassigned)
+    count = func.count(model.id)
     result = await db.execute(
-        select(func.count(Alert.id), func.count(Alert.id).filter(col(Alert.assignee).is_(None)))
-        .where(col(Alert.status).in_(_OPEN_ITEM_STATUSES[Alert]), *criteria)
+        select(
+            count.filter(open_status),
+            count.filter(open_status, unassigned),
+            count.filter(*badge_filters),
+        ).where(status.in_(set(_OPEN_ITEM_STATUSES[model]).union(counted_statuses)), *criteria)
     )
-    open_count, unassigned_count = result.one()
-    return {"open": open_count, "unassigned": unassigned_count}
+    open_count, unassigned_count, display_count = result.one()
+    return {"open": open_count, "unassigned": unassigned_count, "count": display_count}
 
 
-async def _pinned_alert_badges(db: AsyncSession) -> list[dict[str, Any]]:
-    pinned = await list_pinned_alert_filters(db)
+async def _pinned_filter_badges(
+    db: AsyncSession, settings: SidebarBadgeSettings
+) -> list[dict[str, Any]]:
+    pinned = await list_pinned_filters(db)
     now = datetime.now(timezone.utc).replace(microsecond=0)
     badges = []
     for entry in pinned:
         saved = SavedFilterRead.model_validate(entry)
+        model, status_enum, entity_type = _FILTER_QUEUES[saved.queue]
         filters = saved.filters
         criteria: list[Any] = []
         if filters.status:
-            criteria.append(col(Alert.status).in_([AlertStatus(value) for value in filters.status]))
-        append_assignee_filter(criteria, col(Alert.assignee), filters.assignee)
-        append_tag_filters(criteria, Alert.tags, filters.include_tags, filters.exclude_tags)
+            criteria.append(col(model.status).in_([status_enum(value) for value in filters.status]))
+        if filters.priority:
+            criteria.append(col(model.priority).in_(filters.priority))
+        append_assignee_filter(criteria, col(model.assignee), filters.assignee)
+        append_tag_filters(criteria, model.tags, filters.include_tags, filters.exclude_tags)
         if filters.date_range is not None:
             start, end = filters.date_range.resolve_bounds(now)
             if start is not None:
-                criteria.append(Alert.created_at >= start)
+                criteria.append(model.created_at >= start)
             if end is not None:
-                criteria.append(Alert.created_at <= end)
-        counts = {"open": 0, "unassigned": 0}
+                criteria.append(model.created_at <= end)
+        counts = {"open": 0, "unassigned": 0, "count": 0}
         if filters.search:
             # Resolve exact, content or fuzzy matches in the full saved scope
             # before intersecting those results with the open badge statuses.
             predicates, total = await search_service.queue_match_predicates(
-                db, filters.search, EntityType.ALERT, criteria,
+                db, filters.search, entity_type, criteria,
             )
             if total:
-                counts = await _alert_badge_counts(db, *criteria, or_(*predicates))
+                counts = await _queue_badge_counts(db, saved.queue, settings, *criteria, or_(*predicates))
         else:
-            counts = await _alert_badge_counts(db, *criteria)
+            counts = await _queue_badge_counts(db, saved.queue, settings, *criteria)
         badges.append({"filter": saved, "counts": counts})
     return badges
 
@@ -178,39 +216,19 @@ class DashboardService:
     """Service for dashboard statistics."""
 
     async def get_sidebar_badge_counts(self, db: AsyncSession) -> dict[str, Any]:
-        """Get open and unassigned counts for sidebar badges."""
-        case_open_statuses = [CaseStatus.NEW, CaseStatus.IN_PROGRESS]
-        task_open_statuses = [TaskStatus.TODO, TaskStatus.IN_PROGRESS]
-
+        """Get the effective configuration and counts for sidebar badges."""
+        try:
+            raw_settings = await SettingsService(db).get(SIDEBAR_BADGE_SETTINGS_KEY)
+            settings = SidebarBadgeSettings.model_validate(raw_settings)
+        except ValueError:
+            logger.warning("Invalid sidebar badge settings. Using defaults.")
+            settings = DEFAULT_SIDEBAR_BADGE_SETTINGS
+        pinned = await _pinned_filter_badges(db, settings)
         return {
-            "alerts": await _alert_badge_counts(db),
-            "pinned_alert_filters": await _pinned_alert_badges(db),
-            "cases": {
-                "open": await _count_entities(
-                    db,
-                    Case,
-                    col(Case.status).in_(case_open_statuses),
-                ),
-                "unassigned": await _count_entities(
-                    db,
-                    Case,
-                    col(Case.status).in_(case_open_statuses),
-                    Case.assignee.is_(None),
-                ),
-            },
-            "tasks": {
-                "open": await _count_entities(
-                    db,
-                    Task,
-                    col(Task.status).in_(task_open_statuses),
-                ),
-                "unassigned": await _count_entities(
-                    db,
-                    Task,
-                    col(Task.status).in_(task_open_statuses),
-                    Task.assignee.is_(None),
-                ),
-            },
+            "settings": settings,
+            **{queue.value: await _queue_badge_counts(db, queue, settings) for queue in SavedFilterQueue},
+            "pinned_shared_filters": pinned,
+            "pinned_alert_filters": [entry for entry in pinned if entry["filter"].queue == SavedFilterQueue.ALERTS],
         }
     
     async def get_dashboard_stats(

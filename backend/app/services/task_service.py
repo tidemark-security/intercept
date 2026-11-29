@@ -10,7 +10,7 @@ from fastapi_pagination.ext.sqlalchemy import apaginate
 
 from app.core.entity_ids import TASK_PREFIX
 from app.models.models import Task, TaskBulkUpdate, TaskCreate, TaskUpdate, TaskTimelineItem
-from app.models.enums import TaskStatus, RealtimeEventType, TimelineActivityKind
+from app.models.enums import TaskStatus, RealtimeEventType, TimelineActivityKind, Priority
 from app.services.timeline_add_service import (
     add_timeline_item_and_commit,
     remove_timeline_item_and_commit,
@@ -21,7 +21,7 @@ from app.services.timeline_service import timeline_service
 from app.services.audit_service import get_audit_service
 from app.services.realtime_service import emit_event
 from app.services.assignee_filter_utils import append_assignee_filter
-from app.services.date_filter_utils import DateFilterValidationError, parse_datetime_filter
+from app.services.date_filter_utils import DateFilterValidationError, resolve_date_filter_bounds
 from app.services.entity_bulk_update import run_bulk_update
 from app.services.tag_filter_utils import (
     ProtectedTagMutationError,
@@ -174,12 +174,14 @@ class TaskService:
         start_date: Optional[str] = None,
         end_date: Optional[str] = None,
         sort_by: str = "created_at",
-        sort_order: str = "desc"
+        sort_order: str = "desc",
+        priority: Optional[List[Priority]] = None,
     ) -> Page[Task]:
         """Get tasks with optional filtering and pagination.
         
         Args:
             status: Filter by task status (can filter by multiple statuses)
+            priority: Match any selected priority
             assignee: Match any selected username or unassigned
             case_id: Filter by case ID (for tasks linked to a specific case)
             include_tags: Tags tasks must include
@@ -194,14 +196,15 @@ class TaskService:
         filters = []
         if status:
             filters.append(col(Task.status).in_(status))
+        if priority:
+            filters.append(col(Task.priority).in_(priority))
         append_assignee_filter(filters, col(Task.assignee), assignee)
         if case_id is not None:
             filters.append(Task.case_id == case_id)
 
         append_tag_filters(filters, Task.tags, include_tags, exclude_tags)
         try:
-            start_dt = parse_datetime_filter(start_date, parameter="start_date")
-            end_dt = parse_datetime_filter(end_date, parameter="end_date")
+            start_dt, end_dt = resolve_date_filter_bounds(start_date, end_date)
         except DateFilterValidationError as exc:
             raise TaskValidationError(str(exc)) from exc
 

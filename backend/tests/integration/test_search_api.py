@@ -22,7 +22,7 @@ from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from app.models.enums import AlertStatus, CaseStatus, TaskStatus
+from app.models.enums import AlertStatus, CaseStatus, Priority, TaskStatus
 from app.models.models import Alert, Case, Task
 from tests.fixtures.auth import DEFAULT_TEST_PASSWORD
 
@@ -106,10 +106,10 @@ async def test_queue_search_filters_before_sorting_counting_and_paging(
 
     async with session_maker() as session:
         matched = [
-            model(title="QuartzMarker named", assignee="analyst", tags=["keep", "required"], created_at=newer, **owner),
-            model(title="QuartzMarker unassigned", tags=["keep", "required"], created_at=old, **owner),
+            model(title="QuartzMarker named", priority=Priority.CRITICAL, assignee="analyst", tags=["keep", "required"], created_at=newer, **owner),
+            model(title="QuartzMarker unassigned", priority=Priority.HIGH, tags=["keep", "required"], created_at=old, **owner),
             model(
-                title="Timeline-only match", assignee="analyst", tags=["keep", "required"], created_at=old,
+                title="Timeline-only match", priority=Priority.LOW, assignee="analyst", tags=["keep", "required"], created_at=old,
                 timeline_items={"note-1": {"type": "note", "description": "QuartzMarker"}}, **owner,
             ),
         ]
@@ -153,6 +153,13 @@ async def test_queue_search_filters_before_sorting_counting_and_paging(
         assert [item["id"] for item in page["results"]] == [expected]
     assert (await search(skip=3, limit=1))["total"] == 3
     assert (await search(skip=3, limit=1))["results"] == []
+    selected_priorities = ["HIGH", "CRITICAL"]
+    filtered = await search(priority=selected_priorities, limit=1)
+    assert filtered["total"] == 2
+    assert [item["id"] for item in filtered["results"]] == [unassigned]
+    listed = await client.get(f"/api/v1/{entity_type}s", params={"priority": selected_priorities}, cookies=cookies)
+    assert listed.status_code == 200, listed.text
+    assert {item["id"] for item in listed.json()["items"]} == {named, unassigned}
     assert [item["id"] for item in (await search(start_date="2021-01-01"))["results"]] == [named]
     assert {item["id"] for item in (await search(end_date="2021-01-01"))["results"]} == {unassigned, timeline}
     assert (await search(q=f"{prefix}-{named}"))["total"] == 1

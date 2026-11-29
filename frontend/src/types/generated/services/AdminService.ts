@@ -297,11 +297,11 @@ export class AdminService {
          */
         search?: (string | null),
         /**
-         * Filter events performed after this UTC datetime
+         * Filter events performed after this date (ISO8601 or rolling, e.g. -7d)
          */
         startDate?: (string | null),
         /**
-         * Filter events performed before this UTC datetime
+         * Filter events performed before this date (ISO8601 or rolling, e.g. -3d or now)
          */
         endDate?: (string | null),
         /**
@@ -706,11 +706,11 @@ export class AdminService {
          */
         status?: (string | null),
         /**
-         * Filter jobs created after this UTC datetime
+         * Start of date range (ISO8601 or rolling, e.g. -7d)
          */
         startDate?: (string | null),
         /**
-         * Filter jobs created before this UTC datetime
+         * End of date range (ISO8601 or rolling, e.g. -3d or now)
          */
         endDate?: (string | null),
         /**

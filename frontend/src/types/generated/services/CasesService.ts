@@ -17,6 +17,7 @@ import type { Page_CaseRead_ } from '../models/Page_CaseRead_';
 import type { PresignedDownloadResponse } from '../models/PresignedDownloadResponse';
 import type { PresignedUploadRequest } from '../models/PresignedUploadRequest';
 import type { PresignedUploadResponse } from '../models/PresignedUploadResponse';
+import type { Priority } from '../models/Priority';
 import type { TimelineGraphPatch } from '../models/TimelineGraphPatch';
 import type { TimelineGraphRead } from '../models/TimelineGraphRead';
 import type { CancelablePromise } from '../core/CancelablePromise';
@@ -65,6 +66,7 @@ export class CasesService {
      */
     public static getCasesApiV1CasesGet({
         status,
+        priority,
         assignee,
         includeTags,
         excludeTags,
@@ -80,6 +82,10 @@ export class CasesService {
          * Filter by multiple case statuses
          */
         status?: (Array<CaseStatus> | null),
+        /**
+         * Filter by multiple priorities
+         */
+        priority?: (Array<Priority> | null),
         /**
          * Match any selected username or __unassigned__
          */
@@ -97,11 +103,11 @@ export class CasesService {
          */
         search?: (string | null),
         /**
-         * Filter cases created after this UTC datetime (ISO8601 format with 'Z' suffix)
+         * Filter cases created after this date (ISO8601 or rolling, e.g. -7d)
          */
         startDate?: (string | null),
         /**
-         * Filter cases created before this UTC datetime (ISO8601 format with 'Z' suffix)
+         * Filter cases created before this date (ISO8601 or rolling, e.g. -3d or now)
          */
         endDate?: (string | null),
         /**
@@ -126,6 +132,7 @@ export class CasesService {
             url: '/api/v1/cases',
             query: {
                 'status': status,
+                'priority': priority,
                 'assignee': assignee,
                 'include_tags': includeTags,
                 'exclude_tags': excludeTags,

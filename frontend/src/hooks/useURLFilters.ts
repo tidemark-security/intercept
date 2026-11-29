@@ -1,14 +1,16 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useCallback, useEffect, useMemo } from 'react';
 import type { FilterState, CaseFilterState, TaskFilterState } from '@/types/filters';
-import { formatForBackend, parseRelativeTime } from '@/utils/dateFilters';
+import type { Priority } from '@/types/generated/models/Priority';
+import { PRIORITY_LABELS } from '@/utils/statusLabels';
+import { rollingDateRange } from '@/utils/dateFilters';
 
 // Union of all filter state types
 type AnyFilterState = FilterState | CaseFilterState | TaskFilterState;
 
 /**
  * Parse URL search params into a filter state object.
- * Supports: search, status (comma-separated), assignee (comma-separated), alert tag filters, dateRange (start/end)
+ * Supports: search, status, priority and assignee (comma-separated), tags, and date range
  */
 export function parseFiltersFromURL(searchParams: URLSearchParams): Partial<AnyFilterState> {
   const filters: Partial<AnyFilterState> = {};
@@ -21,6 +23,10 @@ export function parseFiltersFromURL(searchParams: URLSearchParams): Partial<AnyF
   if (status) {
     filters.status = status.split(',').filter(Boolean) as any[];
   }
+
+  const priorities = parseListParam(searchParams, 'priority')
+    .filter((value): value is Priority => Object.hasOwn(PRIORITY_LABELS, value));
+  if (priorities.length) filters.priority = priorities;
 
   const assignee = searchParams.get('assignee');
   if (assignee) {
@@ -48,13 +54,9 @@ export function parseFiltersFromURL(searchParams: URLSearchParams): Partial<AnyF
   }
 
   const timeframe = searchParams.get('timeframe');
-  const relativeRange = timeframe ? parseRelativeTime(timeframe) : null;
-  if (timeframe && relativeRange) {
-    filters.dateRange = {
-      start: formatForBackend(relativeRange.start),
-      end: formatForBackend(relativeRange.end),
-      preset: timeframe,
-    };
+  const relativeRange = timeframe ? rollingDateRange(timeframe) : null;
+  if (relativeRange) {
+    filters.dateRange = relativeRange;
   } else {
     const startDate = searchParams.get('start_date');
     const endDate = searchParams.get('end_date');
@@ -92,6 +94,10 @@ export function filtersToURLParams(filters: AnyFilterState, page?: number): URLS
 
   if (filters.status && filters.status.length > 0) {
     params.set('status', filters.status.join(','));
+  }
+
+  if (filters.priority?.length) {
+    params.set('priority', filters.priority.join(','));
   }
 
   if (filters.assignee && filters.assignee.length > 0) {
@@ -183,8 +189,7 @@ export function useURLFilters<T extends AnyFilterState>(
   }, [location, storageKey]);
   const searchParams = useMemo(
     () => new URLSearchParams(location.search || restoredSearch),
-    // Applying a relative date preset again should resolve it at the new time.
-    [location, restoredSearch],
+    [location.search, restoredSearch],
   );
 
   const updateURL = useCallback((search: string) => {

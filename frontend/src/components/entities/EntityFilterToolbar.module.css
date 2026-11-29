@@ -17,6 +17,10 @@
   flex: none;
 }
 
+.filterRow > span:has(> span) > span:last-child {
+  text-align: right;
+}
+
 .filterRow > [data-modified-indicator] {
   display: none;
 }

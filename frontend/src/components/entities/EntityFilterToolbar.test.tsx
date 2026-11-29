@@ -440,6 +440,7 @@ describe("EntityFilterToolbar", () => {
         search: "suspicious",
         assignee: ["analyst"],
         status: ["NEW"],
+        priority: ["HIGH"],
         sortBy: "created_at",
         sortOrder: "asc",
         includeTags: ["phishing"],

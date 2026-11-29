@@ -25,7 +25,7 @@ from app.models.models import (
     TimelineGraphPatch,
     TimelineGraphRead,
 )
-from app.models.enums import TaskStatus
+from app.models.enums import TaskStatus, Priority
 from app.api.route_utils import (
     get_timeline_item_types,
     create_timeline_converter,
@@ -91,13 +91,14 @@ async def create_task(
 @router.get("", response_model=Page[TaskRead])
 async def get_tasks(
     status: Optional[List[TaskStatus]] = Query(None, description="Filter by multiple task statuses"),
+    priority: Optional[List[Priority]] = Query(None, description="Filter by multiple priorities"),
     assignee: Optional[List[str]] = Query(None, description="Match any selected username or __unassigned__"),
     case_id: Optional[int] = Query(None, description="Filter by case ID"),
     include_tags: Optional[List[str]] = Query(None, description="Require tasks to include all of these tags"),
     exclude_tags: Optional[List[str]] = Query(None, description="Require tasks to exclude all of these tags"),
     search: Optional[str] = Query(None, description="Search tasks by title or description (case-insensitive partial match)"),
-    start_date: Optional[str] = Query(None, description="Filter tasks created after this UTC datetime (ISO8601 format with 'Z' suffix)"),
-    end_date: Optional[str] = Query(None, description="Filter tasks created before this UTC datetime (ISO8601 format with 'Z' suffix)"),
+    start_date: Optional[str] = Query(None, description="Filter tasks created after this date (ISO8601 or rolling, e.g. -7d)"),
+    end_date: Optional[str] = Query(None, description="Filter tasks created before this date (ISO8601 or rolling, e.g. -3d or now)"),
     sort_by: str = Query("created_at", description="Field to sort by"),
     sort_order: str = Query("desc", pattern="^(asc|desc)$", description="Sort order"),
     db: AsyncSession = Depends(get_db)
@@ -113,6 +114,7 @@ async def get_tasks(
         return await task_service.get_tasks(
             db,
             status=status,
+            priority=priority,
             assignee=assignee,
             case_id=case_id,
             include_tags=include_tags,

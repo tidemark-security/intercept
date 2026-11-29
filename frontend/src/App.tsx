@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { BrowserRouter as Router, Outlet, Route, Routes } from 'react-router-dom'
+import { BrowserRouter as Router, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { SessionProvider } from './contexts/SessionProvider'
 import { ToastProvider } from './contexts/ToastProvider'
 import { BreakpointProvider } from './contexts/BreakpointContext'
@@ -34,6 +34,7 @@ export default function App() {
                       <Route key={path} path={path} element={<Component />} />
                     ))}
                     <Route element={<ProtectedRoute requiredRole="ADMIN"><Outlet /></ProtectedRoute>}>
+                      <Route path="/admin/alert-filters" element={<Navigate to="/admin/shared-filters" replace />} />
                       {Object.entries(adminPages).map(([path, { Component }]) => (
                         <Route key={path} path={path} element={<Component />} />
                       ))}

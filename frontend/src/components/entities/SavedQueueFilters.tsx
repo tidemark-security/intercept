@@ -31,7 +31,7 @@ interface SavedQueueFiltersProps {
 
 const scopes = [
   { value: "personal", label: "Personal" },
-  { value: "organization", label: "Org-wide" },
+  { value: "organization", label: "Shared Filters" },
 ] as const;
 
 const titles = {
@@ -56,6 +56,7 @@ function createSnapshot(filters: FilterState, search: string): SavedFilterSnapsh
   return {
     search,
     status: filters.status,
+    priority: filters.priority ?? null,
     assignee: filters.assignee,
     include_tags: filters.includeTags ?? null,
     exclude_tags: filters.excludeTags ?? null,
@@ -95,7 +96,7 @@ export function SavedFilterDialog({
       return await SavedFiltersService.deleteSavedFilter({ filterId: action.filter.id });
     },
     onSuccess: () => {
-      invalidateSavedQueueFilters(queryClient, queue, userId);
+      void invalidateSavedQueueFilters(queryClient, userId, queue);
       onClose();
     },
   });

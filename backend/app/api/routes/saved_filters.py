@@ -96,13 +96,13 @@ async def set_saved_filter_navigation(
     db: AsyncSession = Depends(get_db),
     user: UserAccount = Depends(require_shared_authentication),
 ) -> SavedFilterRead:
-    """Pin, update the icon, or unpin an organization-wide alert filter."""
+    """Pin, update the icon, or unpin a shared filter."""
     await require_admin_user(request, user)
     saved_filter = await saved_filter_service.set_saved_filter_navigation(
         db, filter_id, payload.icon_name, actor=user, audit_context=build_audit_context(request)
     )
     if saved_filter is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization alert filter not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shared filter not found")
     return saved_filter
 
 
@@ -110,14 +110,15 @@ async def set_saved_filter_navigation(
 async def set_saved_filter_navigation_order(
     payload: SavedFilterNavigationOrder,
     request: Request,
+    queue: SavedFilterQueue = SavedFilterQueue.ALERTS,
     db: AsyncSession = Depends(get_db),
     user: UserAccount = Depends(require_shared_authentication),
 ) -> None:
-    """Set the navigation order of all pinned organization alert filters."""
+    """Set the navigation order of all pinned shared filters in one queue."""
     await require_admin_user(request, user)
     try:
         await saved_filter_service.set_navigation_order(
-            db, payload.filter_ids, actor=user, audit_context=build_audit_context(request)
+            db, queue, payload.filter_ids, actor=user, audit_context=build_audit_context(request)
         )
     except saved_filter_service.NavigationOrderConflict as exc:
         raise HTTPException(

@@ -27,7 +27,7 @@ from app.models.models import (
 from app.models.enums import Priority, RejectionCategory, TriageDisposition, RecommendationStatus, MessageFeedback
 from app.services.date_filter_utils import (
     DateFilterValidationError,
-    parse_datetime_filter,
+    resolve_date_filter_bounds,
 )
 from app.services.metrics_service import metrics_service
 from app.api.routes.admin_auth import (
@@ -45,28 +45,21 @@ router = APIRouter(
 MetricType = Literal["soc", "analyst", "alert"]
 
 
-def parse_datetime(value: Optional[str], param_name: str) -> Optional[datetime]:
-    """Parse ISO8601 datetime string with timezone awareness."""
-    try:
-        return parse_datetime_filter(value, parameter=param_name)
-    except DateFilterValidationError as exc:
-        parse_error = exc.__cause__ or exc
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=(
-                f"Invalid {param_name} format. Use ISO8601 "
-                f"(e.g., '2025-12-01T00:00:00Z'): {parse_error}"
-            ),
-        ) from exc
-
-
 def _parse_time_range(
     start: Optional[str],
     end: Optional[str],
 ) -> tuple[Optional[datetime], Optional[datetime]]:
     """Parse optional start and end query parameters."""
-    return parse_datetime(start, "start"), parse_datetime(end, "end")
-
+    try:
+        return resolve_date_filter_bounds(start, end, parameters=("start", "end"))
+    except DateFilterValidationError as exc:
+        detail = str(exc)
+        if exc.parameter:
+            detail = (
+                f"Invalid {exc.parameter} format. Use ISO8601 "
+                f"(e.g., '2025-12-01T00:00:00Z'): {exc.__cause__ or exc}"
+            )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail) from exc
 
 @router.get(
     "",
@@ -83,7 +76,7 @@ Query SOC operational metrics aggregated in 15-minute windows.
 **Time Range:**
 - Start and end times are automatically binned to 15-minute boundaries
 - Default range is last 7 days if not specified
-- Format: ISO8601 with timezone (e.g., '2025-12-01T00:00:00Z')
+- Format: ISO8601 with timezone or rolling bounds (e.g., '-7d' to 'now')
 
 **Filters:**
 - `priority` - Filter by priority level (INFO, LOW, MEDIUM, HIGH, CRITICAL, EXTREME)
@@ -99,11 +92,11 @@ async def get_metrics(
     ),
     start: Optional[str] = Query(
         None,
-        description="Period start (ISO8601 with 'Z' suffix, e.g., '2025-12-01T00:00:00Z'). Defaults to 7 days ago."
+        description="Period start (ISO8601 or rolling, e.g. -7d). Defaults to 7 days ago."
     ),
     end: Optional[str] = Query(
         None,
-        description="Period end (ISO8601 with 'Z' suffix). Defaults to now."
+        description="Period end (ISO8601 or rolling, e.g. -3d or now). Defaults to now."
     ),
     priority: Optional[Priority] = Query(
         None,
@@ -195,8 +188,8 @@ async def get_metrics(
     description="Shorthand for GET /metrics?type=soc",
 )
 async def get_soc_metrics(
-    start: Optional[str] = Query(None, description="Period start (ISO8601)"),
-    end: Optional[str] = Query(None, description="Period end (ISO8601)"),
+    start: Optional[str] = Query(None, description="Period start (ISO8601 or rolling, e.g. -7d)"),
+    end: Optional[str] = Query(None, description="Period end (ISO8601 or rolling, e.g. -3d or now)"),
     priority: Optional[Priority] = Query(None, description="Filter by priority"),
     source: Optional[str] = Query(None, description="Filter by alert source"),
     db: AsyncSession = Depends(get_db),
@@ -222,8 +215,8 @@ async def get_soc_metrics(
     dependencies=[Depends(require_admin_user)],
 )
 async def get_analyst_metrics(
-    start: Optional[str] = Query(None, description="Period start (ISO8601)"),
-    end: Optional[str] = Query(None, description="Period end (ISO8601)"),
+    start: Optional[str] = Query(None, description="Period start (ISO8601 or rolling, e.g. -7d)"),
+    end: Optional[str] = Query(None, description="Period end (ISO8601 or rolling, e.g. -3d or now)"),
     analyst: Optional[str] = Query(None, description="Filter by analyst username"),
     db: AsyncSession = Depends(get_db),
     admin_user: UserAccount = Depends(require_admin_user),
@@ -246,8 +239,8 @@ async def get_analyst_metrics(
     description="Alert performance metrics for detection engineering analysis.",
 )
 async def get_alert_metrics(
-    start: Optional[str] = Query(None, description="Period start (ISO8601)"),
-    end: Optional[str] = Query(None, description="Period end (ISO8601)"),
+    start: Optional[str] = Query(None, description="Period start (ISO8601 or rolling, e.g. -7d)"),
+    end: Optional[str] = Query(None, description="Period end (ISO8601 or rolling, e.g. -3d or now)"),
     source: Optional[str] = Query(None, description="Filter by alert source"),
     priority: Optional[Priority] = Query(None, description="Filter by priority"),
     group_by: str = Query("source", description="Dimension to group by: 'source', 'title', or 'tag'"),
@@ -291,8 +284,8 @@ Includes:
 """,
 )
 async def get_ai_triage_metrics(
-    start: Optional[str] = Query(None, description="Period start (ISO8601)"),
-    end: Optional[str] = Query(None, description="Period end (ISO8601)"),
+    start: Optional[str] = Query(None, description="Period start (ISO8601 or rolling, e.g. -7d)"),
+    end: Optional[str] = Query(None, description="Period end (ISO8601 or rolling, e.g. -3d or now)"),
     db: AsyncSession = Depends(get_db),
     current_user: UserAccount = Depends(require_authenticated_user),
 ):
@@ -321,8 +314,8 @@ Includes:
 """,
 )
 async def get_ai_chat_metrics(
-    start: Optional[str] = Query(None, description="Period start (ISO8601)"),
-    end: Optional[str] = Query(None, description="Period end (ISO8601)"),
+    start: Optional[str] = Query(None, description="Period start (ISO8601 or rolling, e.g. -7d)"),
+    end: Optional[str] = Query(None, description="Period end (ISO8601 or rolling, e.g. -3d or now)"),
     db: AsyncSession = Depends(get_db),
     current_user: UserAccount = Depends(require_authenticated_user),
 ):
@@ -366,8 +359,8 @@ async def get_ai_triage_recommendations_drilldown(
     disposition: Optional[TriageDisposition] = Query(None, description="Filter by disposition"),
     rejection_category: Optional[RejectionCategory] = Query(None, description="Filter by rejection category"),
     status: Optional[RecommendationStatus] = Query(None, description="Filter by status"),
-    start: Optional[str] = Query(None, description="Period start (ISO8601)"),
-    end: Optional[str] = Query(None, description="Period end (ISO8601)"),
+    start: Optional[str] = Query(None, description="Period start (ISO8601 or rolling, e.g. -7d)"),
+    end: Optional[str] = Query(None, description="Period end (ISO8601 or rolling, e.g. -3d or now)"),
     limit: int = Query(50, ge=1, le=200, description="Maximum items to return"),
     offset: int = Query(0, ge=0, description="Items to skip"),
     db: AsyncSession = Depends(get_db),
@@ -410,8 +403,8 @@ with session and user information for detailed analysis.
 )
 async def get_ai_chat_feedback_drilldown(
     feedback: Optional[MessageFeedback] = Query(None, description="Filter by feedback type"),
-    start: Optional[str] = Query(None, description="Period start (ISO8601)"),
-    end: Optional[str] = Query(None, description="Period end (ISO8601)"),
+    start: Optional[str] = Query(None, description="Period start (ISO8601 or rolling, e.g. -7d)"),
+    end: Optional[str] = Query(None, description="Period end (ISO8601 or rolling, e.g. -3d or now)"),
     limit: int = Query(50, ge=1, le=200, description="Maximum items to return"),
     offset: int = Query(0, ge=0, description="Items to skip"),
     db: AsyncSession = Depends(get_db),

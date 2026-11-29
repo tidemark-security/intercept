@@ -30,7 +30,7 @@ export class MetricsService {
      * **Time Range:**
      * - Start and end times are automatically binned to 15-minute boundaries
      * - Default range is last 7 days if not specified
-     * - Format: ISO8601 with timezone (e.g., '2025-12-01T00:00:00Z')
+     * - Format: ISO8601 with timezone or rolling bounds (e.g., '-7d' to 'now')
      *
      * **Filters:**
      * - `priority` - Filter by priority level (INFO, LOW, MEDIUM, HIGH, CRITICAL, EXTREME)
@@ -53,11 +53,11 @@ export class MetricsService {
          */
         type: 'soc' | 'analyst' | 'alert',
         /**
-         * Period start (ISO8601 with 'Z' suffix, e.g., '2025-12-01T00:00:00Z'). Defaults to 7 days ago.
+         * Period start (ISO8601 or rolling, e.g. -7d). Defaults to 7 days ago.
          */
         start?: (string | null),
         /**
-         * Period end (ISO8601 with 'Z' suffix). Defaults to now.
+         * Period end (ISO8601 or rolling, e.g. -3d or now). Defaults to now.
          */
         end?: (string | null),
         /**
@@ -107,11 +107,11 @@ export class MetricsService {
         source,
     }: {
         /**
-         * Period start (ISO8601)
+         * Period start (ISO8601 or rolling, e.g. -7d)
          */
         start?: (string | null),
         /**
-         * Period end (ISO8601)
+         * Period end (ISO8601 or rolling, e.g. -3d or now)
          */
         end?: (string | null),
         /**
@@ -149,11 +149,11 @@ export class MetricsService {
         analyst,
     }: {
         /**
-         * Period start (ISO8601)
+         * Period start (ISO8601 or rolling, e.g. -7d)
          */
         start?: (string | null),
         /**
-         * Period end (ISO8601)
+         * Period end (ISO8601 or rolling, e.g. -3d or now)
          */
         end?: (string | null),
         /**
@@ -188,11 +188,11 @@ export class MetricsService {
         groupBy = 'source',
     }: {
         /**
-         * Period start (ISO8601)
+         * Period start (ISO8601 or rolling, e.g. -7d)
          */
         start?: (string | null),
         /**
-         * Period end (ISO8601)
+         * Period end (ISO8601 or rolling, e.g. -3d or now)
          */
         end?: (string | null),
         /**
@@ -241,11 +241,11 @@ export class MetricsService {
         end,
     }: {
         /**
-         * Period start (ISO8601)
+         * Period start (ISO8601 or rolling, e.g. -7d)
          */
         start?: (string | null),
         /**
-         * Period end (ISO8601)
+         * Period end (ISO8601 or rolling, e.g. -3d or now)
          */
         end?: (string | null),
     }): CancelablePromise<AITriageMetricsResponse> {
@@ -278,11 +278,11 @@ export class MetricsService {
         end,
     }: {
         /**
-         * Period start (ISO8601)
+         * Period start (ISO8601 or rolling, e.g. -7d)
          */
         start?: (string | null),
         /**
-         * Period end (ISO8601)
+         * Period end (ISO8601 or rolling, e.g. -3d or now)
          */
         end?: (string | null),
     }): CancelablePromise<AIChatMetricsResponse> {
@@ -339,11 +339,11 @@ export class MetricsService {
          */
         status?: (RecommendationStatus | null),
         /**
-         * Period start (ISO8601)
+         * Period start (ISO8601 or rolling, e.g. -7d)
          */
         start?: (string | null),
         /**
-         * Period end (ISO8601)
+         * Period end (ISO8601 or rolling, e.g. -3d or now)
          */
         end?: (string | null),
         /**
@@ -401,11 +401,11 @@ export class MetricsService {
          */
         feedback?: (MessageFeedback | null),
         /**
-         * Period start (ISO8601)
+         * Period start (ISO8601 or rolling, e.g. -7d)
          */
         start?: (string | null),
         /**
-         * Period end (ISO8601)
+         * Period end (ISO8601 or rolling, e.g. -3d or now)
          */
         end?: (string | null),
         /**

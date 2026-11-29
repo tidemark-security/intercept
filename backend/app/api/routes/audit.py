@@ -25,8 +25,8 @@ async def get_audit_logs(
     entity_id: Optional[str] = Query(None, description="Filter by entity ID"),
     performed_by: Optional[str] = Query(None, description="Filter by actor username or identifier"),
     search: Optional[str] = Query(None, description="Search event type, description, entity ID, or actor"),
-    start_date: Optional[str] = Query(None, description="Filter events performed after this UTC datetime"),
-    end_date: Optional[str] = Query(None, description="Filter events performed before this UTC datetime"),
+    start_date: Optional[str] = Query(None, description="Filter events performed after this date (ISO8601 or rolling, e.g. -7d)"),
+    end_date: Optional[str] = Query(None, description="Filter events performed before this date (ISO8601 or rolling, e.g. -3d or now)"),
     db: AsyncSession = Depends(get_db),
 ):
     """Get paginated audit logs for admin users."""

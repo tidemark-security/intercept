@@ -11,12 +11,15 @@ import { useSession } from "@/contexts/sessionContext";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { invalidateSavedQueueFilters, useSavedQueueFilters } from "@/hooks/useSavedQueueFilters";
 import { ApiError } from "@/types/generated/core/ApiError";
+import type { SavedFilterQueue } from "@/types/generated/models/SavedFilterQueue";
 import type { SavedFilterRead } from "@/types/generated/models/SavedFilterRead";
 import { SavedFiltersService } from "@/types/generated/services/SavedFiltersService";
 import { getIconComponent, normalizeLinkTemplateIconName } from "@/utils/iconMapping";
-import { alertFilterHref } from "@/utils/savedQueueFilters";
+import { savedFilterHref, savedFilterQueues } from "@/utils/savedQueueFilters";
 
 type FilterAction = { kind: "rename" | "delete" | "navigation"; filter: SavedFilterRead };
+
+const defaultFilterIcon = { alerts: "Bell", cases: "NotebookPen", tasks: "SquareCheck" };
 
 function NavigationDialog({ filter, userId, onClose }: {
   filter: SavedFilterRead;
@@ -24,7 +27,7 @@ function NavigationDialog({ filter, userId, onClose }: {
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [iconName, setIconName] = useState(() => normalizeLinkTemplateIconName(filter.navigation_icon ?? "Bell"));
+  const [iconName, setIconName] = useState(() => normalizeLinkTemplateIconName(filter.navigation_icon ?? defaultFilterIcon[filter.queue]));
   const pinned = Boolean(filter.navigation_icon);
   const mutation = useMutation({
     mutationFn: (icon: string | null) => SavedFiltersService.setSavedFilterNavigation({
@@ -32,7 +35,7 @@ function NavigationDialog({ filter, userId, onClose }: {
       requestBody: { icon_name: icon },
     }),
     onSuccess: () => {
-      invalidateSavedQueueFilters(queryClient, "alerts", userId);
+      void invalidateSavedQueueFilters(queryClient, userId, filter.queue);
       onClose();
     },
   });
@@ -75,9 +78,9 @@ function NavigationDialog({ filter, userId, onClose }: {
   );
 }
 
-function OrganizationAlertFilters({ userId }: { userId: string }) {
+function SharedFilterSection({ queue, label, userId }: { queue: SavedFilterQueue; label: string; userId: string }) {
   const queryClient = useQueryClient();
-  const savedFilters = useSavedQueueFilters("alerts", userId);
+  const savedFilters = useSavedQueueFilters(queue, userId);
   const [action, setAction] = useState<FilterAction | null>(null);
   const filters = savedFilters.data?.filter(({ scope }) => scope === "organization") ?? [];
   const pinnedFilters = filters
@@ -89,9 +92,10 @@ function OrganizationAlertFilters({ userId }: { userId: string }) {
   ];
   const reorder = useMutation({
     mutationFn: (filterIds: string[]) => SavedFiltersService.setSavedFilterNavigationOrder({
+      queue,
       requestBody: { filter_ids: filterIds },
     }),
-    onSettled: () => invalidateSavedQueueFilters(queryClient, "alerts", userId),
+    onSettled: () => invalidateSavedQueueFilters(queryClient, userId, queue),
   });
 
   function movePinnedFilter(index: number, direction: -1 | 1) {
@@ -102,16 +106,17 @@ function OrganizationAlertFilters({ userId }: { userId: string }) {
   }
 
   return (
-    <>
+    <section aria-labelledby={`shared-filters-${queue}`} className="flex w-full flex-col gap-4 border-t border-neutral-border pt-4">
+      <h2 id={`shared-filters-${queue}`} className="text-heading-2 font-heading-2 text-default-font">{label}</h2>
       {savedFilters.isPending ? (
-        <p role="status" className="text-subtext-color">Loading organization alert filters…</p>
+        <p role="status" className="text-subtext-color">Loading shared filters…</p>
       ) : savedFilters.isError ? (
         <div className="flex flex-wrap items-center gap-2">
-          <p role="alert" className="text-error-color">Couldn’t load organization alert filters.</p>
+          <p role="alert" className="text-error-color">Couldn’t load shared filters.</p>
           <Button type="button" variant="neutral-secondary" onClick={() => void savedFilters.refetch()}>Try again</Button>
         </div>
       ) : filters.length === 0 ? (
-        <p className="text-subtext-color">No organization alert filters yet. Open <Link className="underline" to="/alerts">Alerts</Link> and save a filter with Org-wide visibility.</p>
+        <p className="text-subtext-color">No shared filters yet. Open <Link className="underline" to={`/${queue}`}>{label}</Link> and choose Shared Filters when saving a filter.</p>
       ) : (
         <div className="flex w-full flex-col gap-4">
           {reorder.isError && (
@@ -123,11 +128,11 @@ function OrganizationAlertFilters({ userId }: { userId: string }) {
           )}
           {sections.filter((section) => section.filters.length > 0).map((section) => (
             <section key={section.title} className="flex w-full flex-col gap-2">
-              <h2 className="text-heading-3 font-heading-3 text-default-font">{section.title}</h2>
+              <h3 className="text-heading-3 font-heading-3 text-default-font">{section.title}</h3>
               <ul aria-label={section.title} className="w-full divide-y divide-neutral-border rounded-md border border-neutral-border bg-default-background">
                 {section.filters.map((filter, index) => (
                   <li key={filter.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 p-4">
-                    <Link className="flex min-w-0 items-center gap-2 break-words text-body-bold font-body-bold text-default-font hover:underline" to={alertFilterHref(filter)}>
+                    <Link className="flex min-w-0 items-center gap-2 break-words text-body-bold font-body-bold text-default-font hover:underline" to={savedFilterHref(filter)}>
                       {filter.navigation_icon && (
                         <span aria-hidden="true" className="shrink-0 text-subtext-color">{getIconComponent(filter.navigation_icon)}</span>
                       )}
@@ -179,19 +184,21 @@ function OrganizationAlertFilters({ userId }: { userId: string }) {
         <NavigationDialog filter={action.filter} userId={userId} onClose={() => setAction(null)} />
       )}
       {action && (action.kind === "rename" || action.kind === "delete") && (
-        <SavedFilterDialog action={{ kind: action.kind, filter: action.filter }} queue="alerts" userId={userId} isAdmin onClose={() => setAction(null)} />
+        <SavedFilterDialog action={{ kind: action.kind, filter: action.filter }} queue={queue} userId={userId} isAdmin onClose={() => setAction(null)} />
       )}
-    </>
+    </section>
   );
 }
 
-export default function AdminAlertFilters() {
-  useDocumentTitle("Organization alert filters");
+export default function AdminSharedFilters() {
+  useDocumentTitle("Shared Filters");
   const { user } = useSession();
 
   return (
-    <AdminPageLayout title="Organization alert filters" subtitle="Manage shared filters and choose which appear in navigation.">
-      {user?.role === "ADMIN" && <OrganizationAlertFilters userId={user.id} />}
+    <AdminPageLayout title="Shared Filters" subtitle="Choose which filters appear in navigation for everyone.">
+      {user?.role === "ADMIN" && savedFilterQueues.map(({ queue, label }) => (
+        <SharedFilterSection key={queue} queue={queue} label={label} userId={user.id} />
+      ))}
     </AdminPageLayout>
   );
 }

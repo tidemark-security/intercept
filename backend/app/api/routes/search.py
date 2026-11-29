@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes.admin_auth import require_authenticated_user
 from app.core.database import get_db
+from app.models.enums import Priority
 from app.models.models import UserAccount
 from app.models.search_schemas import (
     EntityType,
@@ -21,7 +22,7 @@ from app.models.search_schemas import (
 )
 from app.services.date_filter_utils import (
     DateFilterValidationError,
-    parse_datetime_filter,
+    resolve_date_filter_bounds,
 )
 from app.services.search_service import (
     SearchDateRangeValidationError,
@@ -56,18 +57,19 @@ def _validate_query(query: str, *, allow_wildcard: bool = True) -> str:
         raise _invalid_search_request(str(exc), "INVALID_QUERY") from exc
 
 
-def _parse_iso_date(date_str: str, param_name: str) -> datetime:
-    """Parse ISO8601 date string to datetime."""
+def _parse_date_bounds(
+    start_date: str | None, end_date: str | None
+) -> tuple[datetime | None, datetime | None]:
     try:
-        parsed = parse_datetime_filter(date_str, parameter=param_name)
-        if parsed is None:
-            raise DateFilterValidationError(f"Invalid {param_name} format")
-        return parsed
-    except DateFilterValidationError:
-        raise _invalid_search_request(
-            f"Invalid date format for {param_name}. Use ISO8601 format (e.g., 2024-12-01T00:00:00Z)",
-            "INVALID_DATE_RANGE",
-        )
+        return resolve_date_filter_bounds(start_date, end_date)
+    except DateFilterValidationError as exc:
+        error = str(exc)
+        if exc.parameter:
+            error = (
+                f"Invalid date format for {exc.parameter}. Use ISO8601 format "
+                "(e.g., 2024-12-01T00:00:00Z)"
+            )
+        raise _invalid_search_request(error, "INVALID_DATE_RANGE") from exc
 
 
 def _parse_date_range(
@@ -77,8 +79,7 @@ def _parse_date_range(
     all_time: bool = False,
 ) -> tuple[datetime | None, datetime | None]:
     """Parse optional bounds, apply defaults, and validate the resolved range."""
-    parsed_start = _parse_iso_date(start_date, "start_date") if start_date else None
-    parsed_end = _parse_iso_date(end_date, "end_date") if end_date else None
+    parsed_start, parsed_end = _parse_date_bounds(start_date, end_date)
     try:
         return resolve_search_date_range(parsed_start, parsed_end, all_time=all_time)
     except SearchDateRangeValidationError as exc:
@@ -128,12 +129,12 @@ async def unified_search(
     ),
     start_date: Optional[str] = Query(
         default=None,
-        description="Start of date range (ISO8601 with Z suffix). Default: 30 days ago",
+        description="Start of date range (ISO8601 or rolling, e.g. -7d). Default: 30 days ago",
         examples=["2024-12-01T00:00:00Z"],
     ),
     end_date: Optional[str] = Query(
         default=None,
-        description="End of date range (ISO8601 with Z suffix). Default: now",
+        description="End of date range (ISO8601 or rolling, e.g. -3d or now). Default: now",
         examples=["2024-12-29T23:59:59Z"],
     ),
     all_time: Annotated[bool, Query(
@@ -178,11 +179,12 @@ async def queue_search(
     q: str = Query(..., description="Search text (2–200 characters)"),
     entity_type: EntityType = Query(...),
     status: list[str] | None = Query(None),
+    priority: list[Priority] | None = Query(None),
     assignee: list[str] | None = Query(None),
     include_tags: list[str] | None = Query(None),
     exclude_tags: list[str] | None = Query(None),
-    start_date: str | None = Query(None),
-    end_date: str | None = Query(None),
+    start_date: str | None = Query(None, description="Start of date range (ISO8601 or rolling, e.g. -7d)"),
+    end_date: str | None = Query(None, description="End of date range (ISO8601 or rolling, e.g. -3d or now)"),
     sort_by: Literal["created_at", "updated_at", "priority", "status"] = Query("created_at"),
     sort_order: Literal["asc", "desc"] = Query("desc"),
     skip: int = Query(0, ge=0),
@@ -191,14 +193,13 @@ async def queue_search(
 ) -> QueueSearchResponse:
     """Return matching rows with queue filters and ordering, without global defaults."""
     query = _validate_query(q, allow_wildcard=False)
-    start = _parse_iso_date(start_date, "start_date") if start_date is not None else None
-    end = _parse_iso_date(end_date, "end_date") if end_date is not None else None
+    start, end = _parse_date_bounds(start_date, end_date)
     if start is not None and end is not None and start > end:
         raise _invalid_search_request("Start date must be before end date", "INVALID_DATE_RANGE")
     try:
         return await search_service.search_queue(
             db,
-            query=query, entity_type=entity_type, status=status, assignee=assignee,
+            query=query, entity_type=entity_type, status=status, priority=priority, assignee=assignee,
             include_tags=include_tags, exclude_tags=exclude_tags,
             start_date=start, end_date=end, sort_by=sort_by, sort_order=sort_order,
             skip=skip, limit=limit,

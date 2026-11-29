@@ -29,16 +29,16 @@ class NavigationOrderConflict(Exception):
     """The requested order no longer matches the set of pinned filters."""
 
 
-def _pinned_alert_filters_query():
+def _pinned_filters_query():
     return (
         select(SavedQueueFilter)
         .where(col(SavedQueueFilter.navigation_position).is_not(None))
-        .order_by(SavedQueueFilter.navigation_position)
+        .order_by(SavedQueueFilter.queue, SavedQueueFilter.navigation_position, SavedQueueFilter.id)
     )
 
 
-async def list_pinned_alert_filters(db: AsyncSession) -> Sequence[SavedQueueFilter]:
-    return (await db.scalars(_pinned_alert_filters_query())).all()
+async def list_pinned_filters(db: AsyncSession) -> Sequence[SavedQueueFilter]:
+    return (await db.scalars(_pinned_filters_query())).all()
 
 
 async def _lock_navigation_order(db: AsyncSession) -> None:
@@ -184,11 +184,7 @@ async def set_saved_filter_navigation(
 ) -> SavedFilterRead | None:
     await _lock_navigation_order(db)
     saved_filter = await get_visible_saved_filter_for_update(db, filter_id, actor.id)
-    if (
-        saved_filter is None
-        or saved_filter.scope != SavedFilterScope.ORGANIZATION
-        or saved_filter.queue != SavedFilterQueue.ALERTS
-    ):
+    if saved_filter is None or saved_filter.scope != SavedFilterScope.ORGANIZATION:
         return None
     if saved_filter.navigation_icon == icon_name:
         return SavedFilterRead.model_validate(saved_filter)
@@ -196,7 +192,10 @@ async def set_saved_filter_navigation(
     if icon_name is None:
         saved_filter.navigation_position = None
     elif saved_filter.navigation_position is None:
-        last_position = await db.scalar(select(func.max(SavedQueueFilter.navigation_position)))
+        last_position = await db.scalar(
+            select(func.max(SavedQueueFilter.navigation_position))
+            .where(SavedQueueFilter.queue == saved_filter.queue)
+        )
         saved_filter.navigation_position = 0 if last_position is None else last_position + 1
     saved_filter.navigation_icon = icon_name
     result = SavedFilterRead.model_validate(saved_filter)
@@ -216,13 +215,16 @@ async def set_saved_filter_navigation(
 
 async def set_navigation_order(
     db: AsyncSession,
+    queue: SavedFilterQueue,
     filter_ids: list[UUID],
     *,
     actor: UserAccount,
     audit_context: AuditContext,
 ) -> None:
     await _lock_navigation_order(db)
-    pinned = (await db.scalars(_pinned_alert_filters_query().with_for_update())).all()
+    pinned = (await db.scalars(
+        _pinned_filters_query().where(SavedQueueFilter.queue == queue.value).with_for_update()
+    )).all()
     by_id = {entry.id: entry for entry in pinned}
     if len(filter_ids) != len(by_id) or set(filter_ids) != by_id.keys():
         raise NavigationOrderConflict

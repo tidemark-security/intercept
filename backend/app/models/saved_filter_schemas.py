@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from enum import Enum
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
-from app.models.enums import AlertStatus, CaseStatus, TaskStatus
-from app.services.date_filter_utils import parse_datetime_filter
+from app.models.enums import AlertStatus, CaseStatus, Priority, TaskStatus
+from app.services.date_filter_utils import is_relative_date_filter, resolve_date_filter_bounds
 from app.services.search_service import normalize_search_query
 
 
@@ -31,8 +30,6 @@ _QUEUE_STATUSES = {
     SavedFilterQueue.CASES: {status.value for status in CaseStatus},
     SavedFilterQueue.TASKS: {status.value for status in TaskStatus},
 }
-_RELATIVE_PRESET = re.compile(r"-([0-9]+)(m|min|h|hr|d)")
-_MINUTES_PER_UNIT = {"m": 1, "min": 1, "h": 60, "hr": 60, "d": 1440}
 
 FilterValue = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1024, pattern=r"^[^\x00]+$")
@@ -45,43 +42,28 @@ FilterName = Annotated[
 class SavedFilterDateRange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    start: str = Field(max_length=64)
-    end: str = Field(max_length=64)
+    start: str = Field(max_length=64, description="Start bound as ISO8601 or a rolling expression such as -7d")
+    end: str = Field(max_length=64, description="End bound as ISO8601 or a rolling expression such as -3d or now")
     preset: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=16)] | None = None
 
     @model_validator(mode="after")
     def validate_range(self) -> Self:
-        start = parse_datetime_filter(self.start, parameter="start date")
-        end = parse_datetime_filter(self.end, parameter="end date")
-        if self.preset in (None, "", "custom"):
-            if start is None and end is None:
-                raise ValueError("A custom date range needs a start or end date")
-        elif self.preset != "now":
-            match = _RELATIVE_PRESET.fullmatch(self.preset)
-            if not match:
-                raise ValueError("Invalid relative date preset")
-            amount, unit = match.groups()
-            minutes = int(amount) * _MINUTES_PER_UNIT[unit]
-            try:
-                datetime.now(timezone.utc) - timedelta(minutes=minutes)
-            except OverflowError as exc:
-                raise ValueError("Relative date preset is out of range") from exc
+        if self.preset not in (None, "", "custom") and not is_relative_date_filter(self.preset):
+            raise ValueError("Invalid relative date preset")
+        start, end = resolve_date_filter_bounds(self.start, self.end)
+        if self.preset and self.preset != "custom":
+            self.resolve_bounds()
+        elif start is None and end is None:
+            raise ValueError("A custom date range needs a start or end date")
         if start is not None and end is not None and start > end:
             raise ValueError("Start date must be before end date")
         return self
 
-    def resolve_bounds(self, now: datetime) -> tuple[datetime | None, datetime | None]:
-        """Resolve rolling presets at count time."""
-        if self.preset == "now":
-            return now, now
-        match = _RELATIVE_PRESET.fullmatch(self.preset or "")
-        if match:
-            amount, unit = match.groups()
-            return now - timedelta(minutes=int(amount) * _MINUTES_PER_UNIT[unit]), now
-        return (
-            parse_datetime_filter(self.start, parameter="start date"),
-            parse_datetime_filter(self.end, parameter="end date"),
-        )
+    def resolve_bounds(self, now: datetime | None = None) -> tuple[datetime | None, datetime | None]:
+        """Resolve rolling presets and custom bounds at count time."""
+        if self.preset and self.preset != "custom":
+            return resolve_date_filter_bounds(self.preset, "now", now=now)
+        return resolve_date_filter_bounds(self.start, self.end, now=now)
 
 
 class SavedFilterSnapshot(BaseModel):
@@ -89,6 +71,7 @@ class SavedFilterSnapshot(BaseModel):
 
     search: str = Field(default="", max_length=200, pattern=r"^[^\x00]*$")
     status: list[FilterValue] | None = Field(default=None, max_length=100)
+    priority: list[Priority] | None = Field(default=None, max_length=100)
     assignee: list[FilterValue] | None = Field(default=None, max_length=100)
     include_tags: list[FilterValue] | None = Field(default=None, max_length=100)
     exclude_tags: list[FilterValue] | None = Field(default=None, max_length=100)
