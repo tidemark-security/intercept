@@ -5,6 +5,8 @@
 import type { AccountType } from '../models/AccountType';
 import type { AdminCreateNHIRequest } from '../models/AdminCreateNHIRequest';
 import type { AdminCreateNHIResponse } from '../models/AdminCreateNHIResponse';
+import type { AdminCreateOIDCUserRequest } from '../models/AdminCreateOIDCUserRequest';
+import type { AdminCreateOIDCUserResponse } from '../models/AdminCreateOIDCUserResponse';
 import type { AdminCreateUserRequest } from '../models/AdminCreateUserRequest';
 import type { AdminCreateUserResponse } from '../models/AdminCreateUserResponse';
 import type { AdminPasskeyRead } from '../models/AdminPasskeyRead';
@@ -90,6 +92,27 @@ export class AdminService {
         return __request(OpenAPI, {
             method: 'POST',
             url: '/api/v1/admin/auth/users',
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Pre-provision an OIDC user account
+     * Admin endpoint to provision a human account bound to an exact OIDC identity
+     * @returns AdminCreateOIDCUserResponse Successful Response
+     * @throws ApiError
+     */
+    public static createOidcUserApiV1AdminAuthUsersOidcPost({
+        requestBody,
+    }: {
+        requestBody: AdminCreateOIDCUserRequest,
+    }): CancelablePromise<AdminCreateOIDCUserResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/v1/admin/auth/users/oidc',
             body: requestBody,
             mediaType: 'application/json',
             errors: {
@@ -274,11 +297,11 @@ export class AdminService {
          */
         search?: (string | null),
         /**
-         * Filter events performed after this UTC datetime
+         * Filter events performed after this date (ISO8601 or rolling, e.g. -7d)
          */
         startDate?: (string | null),
         /**
-         * Filter events performed before this UTC datetime
+         * Filter events performed before this date (ISO8601 or rolling, e.g. -3d or now)
          */
         endDate?: (string | null),
         /**
@@ -683,11 +706,11 @@ export class AdminService {
          */
         status?: (string | null),
         /**
-         * Filter jobs created after this UTC datetime
+         * Start of date range (ISO8601 or rolling, e.g. -7d)
          */
         startDate?: (string | null),
         /**
-         * Filter jobs created before this UTC datetime
+         * End of date range (ISO8601 or rolling, e.g. -3d or now)
          */
         endDate?: (string | null),
         /**

@@ -16,7 +16,7 @@ import {
   isNoteItem, isTaskItem, isObservableItem, isSystemItem,
   isInternalActorItem, isExternalActorItem, isThreatActorItem,
   isEmailItem, isLinkItem, isAttachmentItem, isNetworkTrafficItem,
-  isProcessItem, isRegistryChangeItem, isTTPItem, isForensicArtifactItem
+  isAIAgentSessionItem, isAIAgentItem, isProcessItem, isProcessTreeItem, isRegistryChangeItem, isTTPItem, isForensicArtifactItem
 } from "@/types/timeline";
 import { TimelineFormProvider } from "@/contexts/TimelineFormContext";
 import { NoteForm } from "@/components/timeline/forms/NoteForm";
@@ -29,6 +29,9 @@ import { AddTaskForm } from "@/components/timeline/forms/TaskForm";
 import { AddAttachmentForm } from "@/components/timeline/forms/AttachmentForm";
 import { AddNetworkForm } from "@/components/timeline/forms/NetworkForm";
 import { AddProcessForm } from "@/components/timeline/forms/ProcessForm";
+import { AgentActivityChooser, AgentSessionForm } from "@/components/timeline/forms/AgentSessionForm";
+import { AIAgentActivityForm } from "@/components/timeline/forms/AIAgentActivityForm";
+import { ProcessTreeForm } from "@/components/timeline/forms/ProcessTreeForm";
 import { AddRegistryForm } from "@/components/timeline/forms/RegistryForm";
 import { AddTTPForm } from "@/components/timeline/forms/TTPForm";
 import { AddArtifactForm } from "@/components/timeline/forms/ArtifactForm";
@@ -170,6 +173,21 @@ function renderFormContent(
       return <AddProcessForm 
         initialData={editMode && itemData && isProcessItem(itemData as TimelineItem) ? (itemData as any) : undefined}
       />;
+
+    case "ai_agent": {
+      if (!editMode) return <AgentActivityChooser />;
+      const item = itemData as TimelineItem | undefined;
+      return item && isAIAgentItem(item) ? <AIAgentActivityForm key={item.id} initialData={item} /> : null;
+    }
+    case "ai_agent_session": {
+      const item = itemData as TimelineItem | undefined;
+      return item && isAIAgentSessionItem(item) ? <AgentSessionForm key={item.id} initialData={item} /> : null;
+    }
+
+    case "process_tree": {
+      const timelineItem = itemData as TimelineItem | undefined;
+      return <ProcessTreeForm initialData={editMode && timelineItem && isProcessTreeItem(timelineItem) ? timelineItem : undefined} />;
+    }
     
     default:
       return null;

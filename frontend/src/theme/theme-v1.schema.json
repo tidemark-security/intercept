@@ -1,0 +1,197 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Intercept personal colour theme v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "method": {
+      "enum": [
+        "guided",
+        "tokens",
+        "simple"
+      ]
+    },
+    "draft": {
+      "$ref": "#/definitions/draft"
+    }
+  },
+  "required": [
+    "version",
+    "method",
+    "draft"
+  ],
+  "definitions": {
+    "colour": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$"
+    },
+    "colourWithAlpha": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+    },
+    "overrides": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "p0": {
+          "$ref": "#/definitions/colour"
+        },
+        "p1": {
+          "$ref": "#/definitions/colour"
+        },
+        "p2": {
+          "$ref": "#/definitions/colour"
+        },
+        "p3": {
+          "$ref": "#/definitions/colour"
+        },
+        "p4": {
+          "$ref": "#/definitions/colour"
+        },
+        "p5": {
+          "$ref": "#/definitions/colour"
+        },
+        "brand-600": {
+          "$ref": "#/definitions/colour"
+        },
+        "accent-1-600": {
+          "$ref": "#/definitions/colour"
+        },
+        "accent-2-600": {
+          "$ref": "#/definitions/colour"
+        },
+        "accent-3-600": {
+          "$ref": "#/definitions/colour"
+        },
+        "neutral-50": {
+          "$ref": "#/definitions/colour"
+        },
+        "neutral-600": {
+          "$ref": "#/definitions/colour"
+        },
+        "warning-600": {
+          "$ref": "#/definitions/colour"
+        },
+        "error-600": {
+          "$ref": "#/definitions/colour"
+        },
+        "success-600": {
+          "$ref": "#/definitions/colour"
+        },
+        "brand-primary-blush": {
+          "$ref": "#/definitions/colourWithAlpha"
+        },
+        "default-font": {
+          "$ref": "#/definitions/colour"
+        },
+        "subtext-color": {
+          "$ref": "#/definitions/colour"
+        },
+        "neutral-border": {
+          "$ref": "#/definitions/colour"
+        },
+        "focus-border": {
+          "$ref": "#/definitions/colour"
+        },
+        "black": {
+          "$ref": "#/definitions/colour"
+        },
+        "default-background": {
+          "$ref": "#/definitions/colour"
+        },
+        "page-background": {
+          "$ref": "#/definitions/colour"
+        },
+        "brand-secondary": {
+          "$ref": "#/definitions/colour"
+        },
+        "brand-secondary-blush": {
+          "$ref": "#/definitions/colourWithAlpha"
+        },
+        "accent-3-primary-blush": {
+          "$ref": "#/definitions/colourWithAlpha"
+        },
+        "accent-2-primary-blush": {
+          "$ref": "#/definitions/colourWithAlpha"
+        },
+        "accent-1-primary-blush": {
+          "$ref": "#/definitions/colourWithAlpha"
+        },
+        "white": {
+          "$ref": "#/definitions/colour"
+        },
+        "default-shadow": {
+          "$ref": "#/definitions/colour"
+        },
+        "scrollbar-thumb": {
+          "$ref": "#/definitions/colour"
+        }
+      }
+    },
+    "draft": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "preset": {
+          "enum": [
+            "Intercept",
+            "Iris",
+            "Tide",
+            "Film Noir"
+          ]
+        },
+        "seed": {
+          "$ref": "#/definitions/colour"
+        },
+        "accent": {
+          "$ref": "#/definitions/colour"
+        },
+        "surface": {
+          "$ref": "#/definitions/colour"
+        },
+        "light": {
+          "$ref": "#/definitions/overrides"
+        },
+        "dark": {
+          "$ref": "#/definitions/overrides"
+        }
+      },
+      "required": [
+        "preset",
+        "seed",
+        "accent",
+        "surface",
+        "light",
+        "dark"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "method": {
+            "const": "simple"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "draft": {
+            "properties": {
+              "light": {
+                "maxProperties": 0
+              },
+              "dark": {
+                "maxProperties": 0
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

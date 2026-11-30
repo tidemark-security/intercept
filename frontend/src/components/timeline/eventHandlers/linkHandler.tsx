@@ -19,31 +19,30 @@ export function handleLinkItem(
     throw new Error('Item is not a LinkItem');
   }
 
-  const Icon = getTimelineIcon('link');
-
-  const urlDisplay = item.url && item.url.length > 50
-    ? item.url.substring(0, 50) + '...'
-    : item.url;
   const safeHref = toSafeHref(item.url);
+  if (options.variant === 'row') {
+    if (!safeHref) return { rowSummary: item.url || 'Link' };
 
+    const destination = new URL(safeHref);
+    return {
+      rowSummary: destination.host
+        ? `${destination.host}${destination.pathname === '/' ? '' : destination.pathname}`
+        : destination.pathname || safeHref,
+    };
+  }
+
+  const Icon = getTimelineIcon('link');
   return {
-    title: urlDisplay || 'Link',
-    line1: safeHref ? (
-      <a
-        href={safeHref}
-        target="_blank"
-        rel="noreferrer"
-        className="hover:underline"
-      >
-        Open in new tab
+    title: item.url || 'Link',
+    actionButtons: safeHref ? <>
+      {options.actionButtons}
+      <a className="inline-flex items-center gap-1 px-2 text-caption-bold hover:underline" href={safeHref} target="_blank" rel="noreferrer">
+        <ExternalLink size={14} aria-hidden />Open in new tab
       </a>
-    ) : undefined,
-    line1Icon: safeHref ? <ExternalLink /> : undefined,
-    disableCopyTargets: ['line1'],
+    </> : options.actionButtons,
     baseIcon: Icon ? <Icon /> : undefined,
     system: 'default',
-    size: options.size || 'large',
-    actionButtons: options.actionButtons,
+    size: options.variant === 'compact' ? 'small' : options.size || 'large',
     _item: item,
   };
 }

@@ -32,7 +32,7 @@ function formatFileSize(bytes: number | undefined | null): string | undefined {
   const sizes = ['B', 'KB', 'MB', 'GB'];
   if (bytes === 0) return '0 B';
   
-  const i = Math.floor(Math.log(bytes) / Math.log(1024));
+  const i = Math.min(sizes.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
   const size = bytes / Math.pow(1024, i);
   
   return `${size.toFixed(2)} ${sizes[i]}`;
@@ -60,7 +60,21 @@ export function handleAttachmentItem(
   const Icon = getTimelineIcon('attachment');
   const sizeDisplay = formatFileSize(item.file_size);
   const IconComponent = Icon ? <Icon /> : undefined;
-  const isSuperCompact = options.variant === 'super-compact';
+  const filename = item.file_name || 'Attachment';
+  const uploadStatus = item.upload_status === 'UPLOADING' ? 'Uploading'
+    : item.upload_status === 'FAILED' ? 'Upload failed'
+    : undefined;
+
+  if (options.variant === 'row') {
+    return {
+      title: filename,
+      rowSummary: [filename, uploadStatus || sizeDisplay].filter(Boolean).join(' · '),
+      baseIcon: IconComponent,
+      system: 'default',
+      size: 'small',
+      _item: item,
+    };
+  }
 
   // Add download button if upload is complete and we have alertId and entityType
   let actionButtons = options.actionButtons;
@@ -77,32 +91,35 @@ export function handleAttachmentItem(
   let children: React.ReactNode | undefined;
   if (item.upload_status === 'COMPLETE' && options.alertId && options.entityType) {
     if (isImageAttachment(item)) {
-      children = <AttachmentImagePreview item={item} entityId={options.alertId} entityType={options.entityType} variant={isSuperCompact ? 'tiny' : 'default'} />;
+      children = <AttachmentImagePreview item={item} entityId={options.alertId} entityType={options.entityType} variant={options.variant} />;
     } else if (isTextAttachment(item)) {
-      children = <AttachmentTextPreview item={item} entityId={options.alertId} entityType={options.entityType} variant={isSuperCompact ? 'tiny' : 'default'} />;
+      children = <AttachmentTextPreview item={item} entityId={options.alertId} entityType={options.entityType} variant={options.variant} />;
     }
   }
 
-  if (isSuperCompact) {
+  if (options.variant === 'compact') {
     return {
-      title: item.file_name ? `${item.file_name}` : 'Attachment',
-      line1: sizeDisplay || item.mime_type || item.upload_status || undefined,
+      title: filename,
+      line1: sizeDisplay || item.mime_type || uploadStatus,
       line1Icon: sizeDisplay ? <HardDrive /> : item.mime_type ? <FileText /> : undefined,
+      line2: sizeDisplay || item.mime_type ? uploadStatus : undefined,
       baseIcon: IconComponent,
       system: 'default',
       size: 'small',
-      className: '!min-h-0 !w-full !max-w-none gap-2 px-3 py-2',
+      className: '!min-h-0 gap-2',
+      actionButtons,
       children,
       _item: item,
     };
   }
 
   return {
-    title: item.file_name ? `${item.file_name}` : 'Attachment',
+    title: filename,
     line1: item.mime_type || undefined,
     line1Icon: item.mime_type ? <FileText /> : undefined,
     line2: sizeDisplay || undefined,
     line2Icon: sizeDisplay ? <HardDrive /> : undefined,
+    line4: uploadStatus || (item.upload_status === 'COMPLETE' ? 'Upload complete' : undefined),
     line3: item.url || undefined,
     line3Icon: item.url ? <Link /> : undefined,
     baseIcon: IconComponent,

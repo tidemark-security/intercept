@@ -1,6 +1,7 @@
 import type { AlertStatus } from "@/types/generated/models/AlertStatus";
 import type { CaseStatus } from "@/types/generated/models/CaseStatus";
 import type { TaskStatus } from "@/types/generated/models/TaskStatus";
+import type { Priority } from "@/types/generated/models/Priority";
 
 export type EntityType = "alert" | "case" | "task";
 
@@ -17,6 +18,15 @@ export type ClosedAlertStatus = Extract<
   | "CLOSED_UNRESOLVED"
   | "CLOSED_DUPLICATE"
 >;
+
+export const PRIORITY_LABELS: Record<Priority, string> = {
+  EXTREME: "Extreme",
+  CRITICAL: "Critical",
+  HIGH: "High",
+  MEDIUM: "Medium",
+  LOW: "Low",
+  INFO: "Info",
+};
 
 export const ALERT_STATUS_LABELS: Record<AlertStatus, string> = {
   NEW: "New",

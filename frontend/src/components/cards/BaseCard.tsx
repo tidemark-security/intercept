@@ -6,6 +6,7 @@ import { useTheme } from "@/contexts/ThemeContext";
 
 import { cn } from "@/utils/cn";
 import { IconWrapper } from "@/utils/IconWrapper";
+import { QueueSearchText } from "@/components/search/QueueSearchHighlight";
 
 import { Check, Copy, Cpu } from "lucide-react";
 
@@ -47,6 +48,7 @@ function normalizeClipboardText(node: React.ReactNode): string {
 interface BaseCardRootProps
   extends Omit<React.HTMLAttributes<HTMLDivElement>, "title"> {
   title?: React.ReactNode;
+  titleCopyText?: string;
   baseIcon?: React.ReactNode;
   accentIcon?: React.ReactNode;
   accentText?: React.ReactNode;
@@ -54,6 +56,8 @@ interface BaseCardRootProps
   line2?: React.ReactNode;
   line3?: React.ReactNode;
   line4?: React.ReactNode;
+  narrative?: React.ReactNode;
+  headerActions?: React.ReactNode;
   actionButtons?: React.ReactNode;
   system?: "default" | "success" | "warning" | "error";
   characterFlags?: React.ReactNode;
@@ -68,12 +72,14 @@ interface BaseCardRootProps
   disableCopyTargets?: CopyTarget[];
   className?: string;
   children?: React.ReactNode;
+  fillWidth?: boolean;
 }
 
 const BaseCardRoot = React.forwardRef<HTMLDivElement, BaseCardRootProps>(
   function BaseCardRoot(
     {
       title,
+      titleCopyText,
       baseIcon = <Cpu />,
       accentIcon,
       accentText,
@@ -81,6 +87,8 @@ const BaseCardRoot = React.forwardRef<HTMLDivElement, BaseCardRootProps>(
       line2,
       line3,
       line4,
+      narrative,
+      headerActions,
       actionButtons,
       system = "default",
       characterFlags,
@@ -91,6 +99,7 @@ const BaseCardRoot = React.forwardRef<HTMLDivElement, BaseCardRootProps>(
       line3Icon,
       line4Icon,
       size = "large",
+      fillWidth = false,
       enableCopyInteractions = false,
       disableCopyTargets = [],
       className,
@@ -105,7 +114,7 @@ const BaseCardRoot = React.forwardRef<HTMLDivElement, BaseCardRootProps>(
     const [copiedTarget, setCopiedTarget] = useState<CopyTarget | null>(null);
     const resetCopyTimeoutRef = useRef<number | null>(null);
 
-    const titleText = normalizeClipboardText(title);
+    const titleText = titleCopyText ?? normalizeClipboardText(title);
     const line1Text = normalizeClipboardText(line1);
     const line2Text = normalizeClipboardText(line2);
     const line3Text = normalizeClipboardText(line3);
@@ -113,7 +122,7 @@ const BaseCardRoot = React.forwardRef<HTMLDivElement, BaseCardRootProps>(
     const hasLineContent = Boolean(
       line1 || line1Icon || line2 || line2Icon || line3 || line3Icon || line4 || line4Icon
     );
-    const visibleMetadataItems = metadataItems?.filter(item => item.value) ?? [];
+    const visibleMetadataItems = metadataItems?.filter(item => item.value != null && item.value !== "") ?? [];
 
     const isCopyEnabled = useCallback(
       (target: CopyTarget, text: string) =>
@@ -228,8 +237,8 @@ const BaseCardRoot = React.forwardRef<HTMLDivElement, BaseCardRootProps>(
               interactive
             ) : null}
             {lineValue ? (
-              <span className={cn("min-w-0 flex-1", textClassName)}>
-                {lineValue}
+              <span data-card-field className={cn("min-w-0 flex-1", textClassName)}>
+                <QueueSearchText>{lineValue}</QueueSearchText>
               </span>
             ) : null}
           </div>
@@ -244,13 +253,14 @@ const BaseCardRoot = React.forwardRef<HTMLDivElement, BaseCardRootProps>(
           "group/3e384f9c flex h-auto w-full flex-col items-start gap-3 rounded-md border border-solid border-neutral-border px-4 py-3",
           isDarkTheme ? "bg-neutral-0" : "bg-neutral-50",
           {
-            "min-h-[100px] w-36 flex-nowrap gap-1 px-2 py-2": size === "small",
-            "min-h-[110px] w-full max-w-[320px] flex-nowrap gap-2":
-              size === "medium",
-            "min-h-[130px] w-full max-w-[448px] gap-3 px-4 py-3":
-              size === "large",
-            "min-h-[130px] w-full max-w-[1024px] gap-3 px-4 py-3":
-              size === "x-large",
+            "min-h-[100px] flex-nowrap gap-1 px-2 py-2": size === "small",
+            "min-h-[110px] flex-nowrap gap-2": size === "medium",
+            "min-h-[130px] gap-3 px-4 py-3": size === "large" || size === "x-large",
+            "min-w-0": fillWidth,
+            "w-36": !fillWidth && size === "small",
+            "max-w-[320px]": !fillWidth && size === "medium",
+            "max-w-[448px]": !fillWidth && size === "large",
+            "max-w-[1024px]": !fillWidth && size === "x-large",
             "border border-solid border-error-600": system === "error",
             "border border-solid border-warning-600": system === "warning",
             "border border-solid border-success-600": system === "success",
@@ -265,7 +275,7 @@ const BaseCardRoot = React.forwardRef<HTMLDivElement, BaseCardRootProps>(
         })}>
           <div className="flex min-w-0 flex-1 items-center gap-2">
             {title ? (
-              <span
+              <span data-card-title
                 className={cn(
                   "min-w-0 flex-1 truncate text-heading-3 font-heading-3 text-default-font",
                   { "text-default-font": system === "warning" }
@@ -275,7 +285,7 @@ const BaseCardRoot = React.forwardRef<HTMLDivElement, BaseCardRootProps>(
                 onClick={isCopyEnabled("title", titleText) ? handleCopy("title", titleText) : undefined}
                 title={isCopyEnabled("title", titleText) ? `Click to copy: ${titleText}` : undefined}
               >
-                {title}
+                <QueueSearchText>{title}</QueueSearchText>
               </span>
             ) : null}
           </div>
@@ -326,6 +336,7 @@ const BaseCardRoot = React.forwardRef<HTMLDivElement, BaseCardRootProps>(
               isCopyEnabled("title", titleText)
             )
           ) : null}
+          {headerActions}
         </div>
         {hasLineContent ? (
           <div className="flex w-full flex-col items-start gap-1">
@@ -380,6 +391,7 @@ const BaseCardRoot = React.forwardRef<HTMLDivElement, BaseCardRootProps>(
             )}
           </div>
         ) : null}
+        {narrative}
         {visibleMetadataItems.length > 0 ? (
           <div
             className={cn(
@@ -401,8 +413,8 @@ const BaseCardRoot = React.forwardRef<HTMLDivElement, BaseCardRootProps>(
                   <span className="block text-caption-bold font-caption-bold text-subtext-color">
                     {item.label}
                   </span>
-                  <span className="line-clamp-1 break-words text-caption font-caption text-default-font">
-                    {item.value}
+                  <span data-card-field className="line-clamp-1 break-words text-caption font-caption text-default-font">
+                    <QueueSearchText>{item.value}</QueueSearchText>
                   </span>
                 </div>
               </div>
@@ -420,7 +432,7 @@ const BaseCardRoot = React.forwardRef<HTMLDivElement, BaseCardRootProps>(
           </div>
         ) : null}
         {children ? (
-          <div className="flex w-full flex-1 flex-col items-start gap-4">
+          <div data-card-body className="flex w-full flex-1 flex-col items-start gap-4">
             {children}
           </div>
         ) : null}

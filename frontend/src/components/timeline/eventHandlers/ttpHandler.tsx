@@ -101,9 +101,6 @@ export function handleTTPItem(
     throw new Error('Item is not a TTPItem');
   }
 
-  const Icon = getTimelineIcon('ttp');
-  const IconComponent = Icon ? <Icon /> : undefined;
-
   const mitreId = item.mitre_id;
   const ttpTitle = item.title;
   const cardTitle = mitreId && ttpTitle
@@ -114,12 +111,23 @@ export function handleTTPItem(
         ? ttpTitle
         : 'TTP';
 
-  const mitreDescriptionBlock = item.mitre_description ? (
+  if (options.variant === 'row') {
+    return { rowSummary: cardTitle };
+  }
+
+  const compact = options.variant === 'compact';
+  const Icon = getTimelineIcon('ttp');
+  const IconComponent = Icon ? <Icon /> : undefined;
+
+  const mitreDescriptionBlock = !compact && item.mitre_description ? (
     <div className="flex w-full items-start gap-2 overflow-hidden">
       <span className="flex-none pt-0.5 text-body font-body text-subtext-color" aria-hidden="true">
         <FileText />
       </span>
-      <ExpandableMitreDescription content={item.mitre_description} />
+      <div className="min-w-0 flex-1">
+        <span className="text-caption-bold font-caption-bold text-subtext-color">MITRE reference</span>
+        <ExpandableMitreDescription content={item.mitre_description} />
+      </div>
     </div>
   ) : undefined;
 
@@ -136,7 +144,7 @@ export function handleTTPItem(
     children: cardChildren,
     baseIcon: IconComponent,
     system: 'default',
-    size: options.size || 'large',
+    size: options.size || (compact ? 'small' : 'large'),
     _item: item,
   };
 }

@@ -1,9 +1,25 @@
-module.exports = {
-  // ...
+function paletteColours(colours, prefix = "") {
+  return Object.fromEntries(Object.entries(colours).map(([key, value]) => {
+    const id = `${prefix}${key}`;
+    if (typeof value === "object") return [key, paletteColours(value, `${id}-`)];
 
+    const channels = value.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/);
+    if (channels) {
+      const [, red, green, blue, alpha] = channels;
+      const rgb = `var(--color-${id}, ${red} ${green} ${blue})`;
+      const opacity = alpha ? `var(--alpha-${id}, ${alpha})` : "<alpha-value>";
+      return [key, `rgb(${rgb} / ${opacity})`];
+    }
+    if (id.endsWith("-blush")) return [key, value.replace("0.02", `var(--alpha-${id}, 0.02)`)];
+    return [key, value];
+  }));
+}
+
+module.exports = {
   theme: {
     extend: {
-      colors: {
+      // Keep the shipped RGB values as fallbacks when no palette is active.
+      colors: paletteColours({
         brand: {
           50: "rgb(253, 255, 228)",
           100: "rgb(249, 255, 196)",
@@ -149,7 +165,7 @@ module.exports = {
         p3: "rgb(247, 92, 3)",
         p4: "rgb(208, 255, 0)",
         p5: "rgb(196, 203, 202)",
-      },
+      }),
       fontSize: {
         caption: [
           "12px",
@@ -232,12 +248,12 @@ module.exports = {
         md: "3px 3px 0px 0px rgb(var(--color-default-shadow))",
         lg: "5px 5px 0px 0px rgb(var(--color-default-shadow))",
         overlay: "5px 5px 0px 0px rgb(var(--color-default-shadow))",
-        "accent-1-shadow-small": "2px 2px 0px 0px rgb(0, 255, 217)",
-        "accent-1-shadow-medium": "3px 3px 0px 0px rgb(0, 255, 217)",
-        "accent-1-shadow-large": "5px 5px 0px 0px rgb(0, 255, 217)",
-        "accent-2-shadow-small": "2px 2px 0px 0px rgb(255, 0, 85)",
-        "accent-2-shadow-medium": "3px 3px 0px 0px rgb(255, 0, 85)",
-        "accent-2-shadow-large": "5px 5px 0px 0px rgb(255, 0, 85)",
+        "accent-1-shadow-small": "2px 2px 0px 0px rgb(var(--color-accent-1-primary, 0 255 217))",
+        "accent-1-shadow-medium": "3px 3px 0px 0px rgb(var(--color-accent-1-primary, 0 255 217))",
+        "accent-1-shadow-large": "5px 5px 0px 0px rgb(var(--color-accent-1-primary, 0 255 217))",
+        "accent-2-shadow-small": "2px 2px 0px 0px rgb(var(--color-accent-2-primary, 255 0 85))",
+        "accent-2-shadow-medium": "3px 3px 0px 0px rgb(var(--color-accent-2-primary, 255 0 85))",
+        "accent-2-shadow-large": "5px 5px 0px 0px rgb(var(--color-accent-2-primary, 255 0 85))",
         "black-shadow-small": "2px 2px 0px 0px rgb(10, 15, 13)",
         "black-shadow-medium": "3px 3px 0px 0px rgb(10, 15, 13)",
         "black-shadow-large": "5px 5px 0px 0px rgb(10, 15, 13)",

@@ -11,7 +11,7 @@ import { request as __request } from '../core/request';
 export class DashboardService {
     /**
      * Get Sidebar Badge Counts
-     * Get authoritative sidebar badge counts for open and unassigned work.
+     * Get sidebar badge counts according to the organization settings.
      * @returns SidebarBadgeCountsResponse Successful Response
      * @throws ApiError
      */

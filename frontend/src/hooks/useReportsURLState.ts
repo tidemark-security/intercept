@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router-dom';
 import { useMemo, useCallback } from 'react';
-import { parseRelativeTime, formatForBackend } from '@/utils/dateFilters';
+import { rollingDateRange } from '@/utils/dateFilters';
 import type { DateRangeValue } from '@/components/forms/DateRangePicker';
 
 export type ReportTabType = 'soc' | 'analyst' | 'alert' | 'ai-triage' | 'ai-chat';
@@ -34,14 +34,8 @@ export function useReportsURLState() {
     // Check for preset timeframe (e.g., -7d, -30d)
     const preset = searchParams.get('timeframe');
     if (preset) {
-      const range = parseRelativeTime(preset);
-      if (range) {
-        return {
-          start: formatForBackend(range.start),
-          end: formatForBackend(range.end),
-          preset,
-        };
-      }
+      const range = rollingDateRange(preset);
+      if (range) return range;
     }
     
     // Check for custom start/end dates
@@ -57,13 +51,7 @@ export function useReportsURLState() {
     }
     
     // Default to last 7 days if nothing specified
-    const defaultRange = parseRelativeTime(DEFAULT_PRESET);
-    if (!defaultRange) throw new Error('Invalid default preset');
-    return {
-      start: formatForBackend(defaultRange.start),
-      end: formatForBackend(defaultRange.end),
-      preset: DEFAULT_PRESET,
-    };
+    return rollingDateRange(DEFAULT_PRESET);
   }, [searchParams]);
   
   // Update tab in URL

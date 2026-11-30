@@ -2,6 +2,8 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { AIAgentItem } from './AIAgentItem';
+import type { AIAgentSessionItem } from './AIAgentSessionItem';
 import type { AttachmentItem } from './AttachmentItem';
 import type { CaseItem } from './CaseItem';
 import type { DeletedItem } from './DeletedItem';
@@ -15,6 +17,7 @@ import type { ObservableItem } from './ObservableItem';
 import type { PICERLStage } from './PICERLStage';
 import type { Priority } from './Priority';
 import type { ProcessItem } from './ProcessItem';
+import type { ProcessTreeItem } from './ProcessTreeItem';
 import type { RegistryChangeItem } from './RegistryChangeItem';
 import type { SystemItem } from './SystemItem';
 import type { TaskStatus } from './TaskStatus';
@@ -38,7 +41,7 @@ export type TaskRead = {
     linked_at?: (string | null);
     created_at: string;
     updated_at: string;
-    timeline_items?: (Record<string, (DeletedItem | InternalActorItem | ExternalActorItem | ThreatActorItem | AttachmentItem | CaseItem | EmailItem | LinkItem | NetworkTrafficItem | NoteItem | ObservableItem | ProcessItem | RegistryChangeItem | SystemItem | TTPItem)> | null);
+    timeline_items?: (Record<string, (DeletedItem | AIAgentItem | AIAgentSessionItem | InternalActorItem | ExternalActorItem | ThreatActorItem | AttachmentItem | CaseItem | EmailItem | LinkItem | NetworkTrafficItem | NoteItem | ObservableItem | ProcessItem | ProcessTreeItem | RegistryChangeItem | SystemItem | TTPItem)> | null);
     tags?: (Array<string> | null);
     readonly human_id: string;
 };

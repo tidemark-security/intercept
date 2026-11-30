@@ -9,5 +9,6 @@ export type app__api__routes__auth__UserSummary = {
     username: string;
     role: UserRole;
     status: UserStatus;
+    default_timeline_density?: 'row' | 'compact' | 'full';
 };
 

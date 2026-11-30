@@ -1,16 +1,20 @@
+import { TimelineDensityPicker } from './TimelineDensityPicker';
+import type { TimelineDetail } from './timelineDetail';
 import React, { useMemo } from 'react';
 import { ToggleGroup } from '@tidemark-security/ux';
 import type { TimelineItem } from '@/types/timeline';
 import { PICERL_STAGES, type PICERLStage } from '@/types/caseRunbooks';
 import { getPicerlStageIcon, getPicerlStageLabels } from '@/components/misc/PicerlStage';
 import { AdaptiveToggleLabel } from '@/components/timeline/AdaptiveToggleLabel';
-import { getTimelineItemIcon, getTimelineItemLabel } from '@/utils/timelineMapping';
+import { TimelineTypeFilter } from './TimelineTypeFilter';
+import { timelineFilterType } from '@/utils/timelineMapping';
 import { getTimelineItems } from '@/utils/timelineHelpers';
 import { IconWrapper } from '@/utils/IconWrapper';
 import { cn } from '@/utils/cn';
 import { Tooltip } from '@/components/overlays/Tooltip';
+import { SortDropdown, type SortOption as ToolbarSortOption } from '@/components/toolbar';
 
-import { ArrowDown, ArrowUp, Asterisk, Clock, Edit3, Group, Maximize2, Minimize2, RotateCcw, Ungroup } from 'lucide-react';
+import { Asterisk, Group, RotateCcw, Ungroup } from 'lucide-react';
 export type SortOption = 'created_at' | 'timestamp';
 export type SortDirection = 'asc' | 'desc';
 
@@ -18,12 +22,16 @@ const DEFAULT_TIMELINE_SORT_BY: SortOption = 'timestamp';
 const DEFAULT_TIMELINE_SORT_DIRECTION: SortDirection = 'asc';
 const DEFAULT_TIMELINE_GROUP_SIMILAR = false;
 
+const TIMELINE_SORT_OPTIONS: readonly ToolbarSortOption<SortOption>[] = [
+  { value: 'timestamp', label: 'Event time', directionLabel: { desc: 'Newest first', asc: 'Oldest first' } },
+  { value: 'created_at', label: 'Recorded time', directionLabel: { desc: 'Newest recorded first', asc: 'Oldest recorded first' } },
+];
+
 type PicerlStageFilterProgress = {
   done: number;
   total: number;
 };
 
-const TIMELINE_TYPE_FILTER_ITEM_CLASS_NAME = "min-w-14 basis-24 flex-1 justify-center [&>span]:min-w-0 [&>span]:text-left";
 const TIMELINE_PICERL_FILTER_ITEM_CLASS_NAME = "min-w-16 basis-28 flex-1 justify-center [&>span]:min-w-0 [&>span]:text-left";
 
 function getSharedLabelIndex(keys: readonly string[], labelIndexes: Record<string, number>): number {
@@ -32,13 +40,6 @@ function getSharedLabelIndex(keys: readonly string[], labelIndexes: Record<strin
 
 function isPICERLStage(value: unknown): value is PICERLStage {
   return typeof value === 'string' && (PICERL_STAGES as readonly string[]).includes(value);
-}
-
-function getTimelineTypeLabelCandidates(label: string): string[] {
-  const words = label.trim().split(/\s+/).filter(Boolean);
-  const compactLabel = words.length > 1 ? words[0] : label;
-
-  return [label, compactLabel, ''];
 }
 
 function renderPicerlStageFilterTooltip(label: string, progress: PicerlStageFilterProgress) {
@@ -88,23 +89,14 @@ export interface TimelineFilterProps {
   /** Handler for PICERL stage filter changes. */
   onPICERLStageChange?: (stage: PICERLStage | undefined) => void;
 
-  /** Whether there are visible linked entity cards that can be collapsed. */
-  hasLinkedEntityCards?: boolean;
+  detail?: TimelineDetail;
+  onDetailChange?: (detail: TimelineDetail) => void;
 
-  /** Collapse all visible linked entity cards. */
-  onCollapseLinkedEntityCards?: () => void;
-
-  /** Expand all visible linked entity cards. */
-  onExpandLinkedEntityCards?: () => void;
-
-  /** Size variant for buttons (mobile vs desktop) */
-  buttonSize?: 'small' | 'medium';
+  /** Lay out labeled filters in a grid inside the header popover. */
+  inPopover?: boolean;
 
   /** Additional className for the container */
   className?: string;
-
-  /** Optional content pinned to the right side of the filter row */
-  rightContent?: React.ReactNode;
 
   /** Optional content shown before the filter/sort controls */
   leadingContent?: React.ReactNode;
@@ -114,15 +106,14 @@ export interface TimelineFilterProps {
 }
 
 interface TimelineFilterControlGroupProps {
-  label?: string;
+  ariaLabel?: string;
   children: React.ReactNode;
   className?: string;
 }
 
-function TimelineFilterControlGroup({ label, children, className }: TimelineFilterControlGroupProps) {
+function TimelineFilterControlGroup({ ariaLabel, children, className }: TimelineFilterControlGroupProps) {
   return (
-    <div className={`flex min-w-0 flex-col ${label ? 'gap-1' : ''} ${className || ''}`}>
-      {label ? <span className="text-caption-bold font-caption-bold text-default-font">{label}</span> : null}
+    <div role={ariaLabel ? 'group' : undefined} aria-label={ariaLabel} className={cn('flex min-w-0 flex-col', className)}>
       {children}
     </div>
   );
@@ -185,8 +176,7 @@ function TimelineCommandButton({
  * TimelineFilter - Provides sort and filter controls for timeline items
  * 
  * Features:
- * - Segmented sort field control (time, modified)
- * - Segmented sort direction control (newest first, oldest first)
+ * - Sort menu for event time and recorded time
  * - Segmented grouping preference control
  * - Dynamic filter toggle group based on actual timeline item types
  * - Shows "All" option plus each unique item type present in timeline
@@ -203,11 +193,10 @@ export function TimelineFilter({
   picerlStages = [],
   selectedPICERLStage,
   onPICERLStageChange,
-  hasLinkedEntityCards = false,
-  onCollapseLinkedEntityCards,
-  onExpandLinkedEntityCards,
+  detail,
+  onDetailChange,
   className,
-  rightContent,
+  inPopover = false,
   leadingContent,
   disabled = false,
 }: TimelineFilterProps) {
@@ -217,8 +206,9 @@ export function TimelineFilter({
 
     const addTypesFromItems = (itemList: TimelineItem[]) => {
       itemList.forEach((item) => {
-        if (item.type) {
-          types.add(item.type);
+        const type = timelineFilterType(item.type);
+        if (type) {
+          types.add(type);
         }
         // Recursively check replies
         const replies = getTimelineItems({ timeline_items: item.replies ?? null });
@@ -264,36 +254,29 @@ export function TimelineFilter({
   ), [picerlStageFilterProgress]);
   const typeFilterLabelKeys = useMemo(() => ['all', ...availableTypes], [availableTypes]);
   const picerlFilterLabelKeys = useMemo(() => ['all', ...picerlStages], [picerlStages]);
-  const [typeFilterLabelIndexes, setTypeFilterLabelIndexes] = React.useState<Record<string, number>>({});
   const [picerlFilterLabelIndexes, setPicerlFilterLabelIndexes] = React.useState<Record<string, number>>({});
-  const typeFilterLabelIndex = getSharedLabelIndex(typeFilterLabelKeys, typeFilterLabelIndexes);
   const picerlFilterLabelIndex = getSharedLabelIndex(picerlFilterLabelKeys, picerlFilterLabelIndexes);
-  const updateTypeFilterLabelIndex = React.useCallback((key: string, labelIndex: number) => {
-    setTypeFilterLabelIndexes((current) => (
-      current[key] === labelIndex ? current : { ...current, [key]: labelIndex }
-    ));
-  }, []);
   const updatePicerlFilterLabelIndex = React.useCallback((key: string, labelIndex: number) => {
     setPicerlFilterLabelIndexes((current) => (
       current[key] === labelIndex ? current : { ...current, [key]: labelIndex }
     ));
   }, []);
+  const isRowDetail = detail === 'row';
   const filtersAreDefault =
     !selectedType &&
     !selectedPICERLStage &&
     sortBy === DEFAULT_TIMELINE_SORT_BY &&
     sortDirection === DEFAULT_TIMELINE_SORT_DIRECTION &&
-    groupSimilar === DEFAULT_TIMELINE_GROUP_SIMILAR;
+    (isRowDetail || groupSimilar === DEFAULT_TIMELINE_GROUP_SIMILAR);
   const resetTimelineFilters = React.useCallback(() => {
     onTypeChange(undefined);
     onPICERLStageChange?.(undefined);
     onSortChange(DEFAULT_TIMELINE_SORT_BY, DEFAULT_TIMELINE_SORT_DIRECTION);
-    onGroupSimilarChange?.(DEFAULT_TIMELINE_GROUP_SIMILAR);
-  }, [onGroupSimilarChange, onPICERLStageChange, onSortChange, onTypeChange]);
+    if (!isRowDetail) onGroupSimilarChange?.(DEFAULT_TIMELINE_GROUP_SIMILAR);
+  }, [isRowDetail, onGroupSimilarChange, onPICERLStageChange, onSortChange, onTypeChange]);
 
   React.useEffect(() => {
     const resetAdaptiveLabelIndexes = () => {
-      setTypeFilterLabelIndexes({});
       setPicerlFilterLabelIndexes({});
     };
 
@@ -301,9 +284,12 @@ export function TimelineFilter({
     return () => window.removeEventListener('resize', resetAdaptiveLabelIndexes);
   }, []);
 
+  const filterGrid = "grid w-full grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))]";
+  const gridItem = "h-auto min-h-8 min-w-0 justify-start text-left [&>span]:whitespace-normal";
+
   return (
-    <div className={`flex w-full items-start mobile:justify-center gap-2 flex-wrap mobile:border-0 border-t border-solid border-neutral-border pt-2 ${className || ''}`}>
-      <div className="flex w-full min-w-0 flex-wrap items-start justify-start gap-2 mobile:justify-center">
+    <div className={cn("w-full min-w-0", !inPopover && "border-t border-neutral-border pt-2 mobile:border-0", className)}>
+      <div className={cn("flex w-full min-w-0 flex-wrap items-start gap-2", !inPopover && "mobile:justify-center")}>
         <TimelineFilterControlGroup>
           <div className="flex items-center gap-0.5 rounded-md border border-neutral-border bg-default-background p-0.5">
             <TimelineCommandButton
@@ -323,52 +309,21 @@ export function TimelineFilter({
         ) : null}
 
         <TimelineFilterControlGroup>
-          <ToggleGroup
-            value={sortBy}
-            // variant="compact-button"
-            labelDisplay="tooltip"
-            className="border rounded-md border-neutral-border"
-            onValueChange={(value: string) => {
-              if (value === 'timestamp' || value === 'created_at') {
-                onSortChange(value, sortDirection);
-              }
-            }}
-          >
-            <ToggleGroup.Item disabled={disabled} icon={<Clock />} value="timestamp" className="w-auto">
-              Sort by Event Timestamp
-            </ToggleGroup.Item>
-            <ToggleGroup.Item disabled={disabled} icon={<Edit3 />} value="created_at" className="w-auto">
-              Sort by Modification Time
-            </ToggleGroup.Item>
-          </ToggleGroup>
-        </TimelineFilterControlGroup>
-
-        <TimelineFilterControlGroup>
-          <ToggleGroup
-            value={sortDirection}
-            // variant="compact-button"
-            labelDisplay="tooltip"
-            className="border rounded-md border-neutral-border"
-            onValueChange={(value: string) => {
-              if (value === 'asc' || value === 'desc') {
-                onSortChange(sortBy, value);
-              }
-            }}
-          >
-            <ToggleGroup.Item disabled={disabled} icon={<ArrowDown />} value="desc" className="w-auto">
-              Newest first
-            </ToggleGroup.Item>
-            <ToggleGroup.Item disabled={disabled} icon={<ArrowUp />} value="asc" className="w-auto">
-              Oldest first
-            </ToggleGroup.Item>
-          </ToggleGroup>
+          <SortDropdown
+            options={TIMELINE_SORT_OPTIONS}
+            sortBy={sortBy}
+            sortOrder={sortDirection}
+            defaultOrder={DEFAULT_TIMELINE_SORT_DIRECTION}
+            onChange={onSortChange}
+            disabled={disabled}
+            appearance="compact"
+          />
         </TimelineFilterControlGroup>
 
         {onGroupSimilarChange ? (
           <TimelineFilterControlGroup>
             <ToggleGroup
-              value={groupSimilar ? 'grouped' : 'ungrouped'}
-              // variant="compact-button"
+              value={!isRowDetail && groupSimilar ? 'grouped' : 'ungrouped'}
               labelDisplay="tooltip"
               className="border rounded-md border-neutral-border"
               onValueChange={(value: string) => {
@@ -377,101 +332,40 @@ export function TimelineFilter({
                 }
               }}
             >
-              <ToggleGroup.Item disabled={disabled} icon={<Group />} value="grouped" className="w-auto">
+              <ToggleGroup.Item disabled={disabled || isRowDetail} icon={<Group />} value="grouped" className="w-auto">
                 Group Similar Items
               </ToggleGroup.Item>
-              <ToggleGroup.Item disabled={disabled} icon={<Ungroup />} value="ungrouped" className="w-auto">
+              <ToggleGroup.Item disabled={disabled || isRowDetail} icon={<Ungroup />} value="ungrouped" className="w-auto">
                 Ungroup Similar Items
               </ToggleGroup.Item>
             </ToggleGroup>
           </TimelineFilterControlGroup>
         ) : null}
 
-        {(onCollapseLinkedEntityCards || onExpandLinkedEntityCards) ? (
-          <TimelineFilterControlGroup>
-            <div className="flex items-center gap-0.5 rounded-md border border-neutral-border bg-default-background p-0.5">
-              {onExpandLinkedEntityCards ? (
-                <TimelineCommandButton
-                  disabled={disabled || !hasLinkedEntityCards}
-                  icon={<Maximize2 />}
-                  onClick={onExpandLinkedEntityCards}
-                >
-                  Expand Timeline Items
-                </TimelineCommandButton>
-              ) : null}
-              {onCollapseLinkedEntityCards ? (
-                <TimelineCommandButton
-                  disabled={disabled || !hasLinkedEntityCards}
-                  icon={<Minimize2 />}
-                  onClick={onCollapseLinkedEntityCards}
-                >
-                  Collapse Timeline Items
-                </TimelineCommandButton>
-              ) : null}
-            </div>
+        {detail && onDetailChange && (
+          <TimelineFilterControlGroup ariaLabel="Timeline detail">
+            <TimelineDensityPicker value={detail} onChange={onDetailChange} labelDisplay="tooltip" />
           </TimelineFilterControlGroup>
-        ) : null}
+        )}
 
-        {/* Type Filter Toggle Group - Horizontal */}
-        <TimelineFilterControlGroup className="min-w-[min(100%,28rem)] flex-[999_1_28rem]">
-          <ToggleGroup
+        <TimelineFilterControlGroup ariaLabel="Item type" className={inPopover ? "w-full gap-1" : "flex-[1_1_16rem]"}>
+          {inPopover && <span className="text-caption-bold font-caption-bold text-subtext-color">Item type</span>}
+          <TimelineTypeFilter
+            types={typeFilterLabelKeys}
             value={selectedType || 'all'}
-            variant="compact-button"
-            className="w-full flex-nowrap border rounded-md border-neutral-border"
-            onValueChange={(value: string) => {
-              onTypeChange(value === 'all' ? undefined : value);
-            }}
-          >
-            {/* All option - always present */}
-            <ToggleGroup.Item
-              disabled={disabled}
-              icon={<Asterisk />}
-              value="all"
-              aria-label="All Items"
-              tooltip={typeFilterLabelIndex > 0 ? "All Items" : undefined}
-              className={cn(TIMELINE_TYPE_FILTER_ITEM_CLASS_NAME, typeFilterLabelIndex >= 2 && "gap-0")}
-            >
-              <AdaptiveToggleLabel
-                labels={getTimelineTypeLabelCandidates('All Items')}
-                labelIndex={typeFilterLabelIndex}
-                onLabelIndexChange={(labelIndex) => updateTypeFilterLabelIndex('all', labelIndex)}
-                srLabel="All Items"
-              />
-            </ToggleGroup.Item>
-
-            {/* Dynamic options based on actual timeline items */}
-            {availableTypes.map((type) => {
-              const Icon = getTimelineItemIcon(type);
-              const label = getTimelineItemLabel(type);
-
-              return (
-                <ToggleGroup.Item
-                  disabled={disabled}
-                  key={type}
-                  icon={<Icon />}
-                  value={type}
-                  aria-label={label}
-                  tooltip={typeFilterLabelIndex > 0 ? label : undefined}
-                  className={cn(TIMELINE_TYPE_FILTER_ITEM_CLASS_NAME, typeFilterLabelIndex >= 2 && "gap-0")}
-                >
-                  <AdaptiveToggleLabel
-                    labels={getTimelineTypeLabelCandidates(label)}
-                    labelIndex={typeFilterLabelIndex}
-                    onLabelIndexChange={(labelIndex) => updateTypeFilterLabelIndex(type, labelIndex)}
-                    srLabel={label}
-                  />
-                </ToggleGroup.Item>
-              );
-            })}
-          </ToggleGroup>
+            onChange={value => onTypeChange(value === 'all' ? undefined : value)}
+            disabled={disabled}
+            inPopover={inPopover}
+          />
         </TimelineFilterControlGroup>
 
         {onPICERLStageChange && picerlStages.length > 0 ? (
-          <TimelineFilterControlGroup className="w-full">
+          <TimelineFilterControlGroup ariaLabel="Task stage" className="w-full gap-1">
+            {inPopover && <span className="text-caption-bold font-caption-bold text-subtext-color">Task stage</span>}
             <ToggleGroup
               value={selectedPICERLStage || 'all'}
               variant="compact-button"
-              className="w-full border rounded-md border-neutral-border"
+              className={cn("w-full rounded-md border border-neutral-border", inPopover && filterGrid)}
               onValueChange={(value: string) => {
                 if (value === 'all') {
                   onPICERLStageChange(undefined);
@@ -483,31 +377,10 @@ export function TimelineFilter({
                 }
               }}
             >
-              <ToggleGroup.Item
-                disabled={disabled}
-                icon={<Asterisk />}
-                value="all"
-                aria-label={`All Task Stages ${totalPicerlStageFilterProgress.done}/${totalPicerlStageFilterProgress.total}`}
-                tooltip={renderPicerlStageFilterTooltip("All Stages", totalPicerlStageFilterProgress)}
-                className={TIMELINE_PICERL_FILTER_ITEM_CLASS_NAME}
-              >
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <AdaptiveToggleLabel
-                    labels={['All Task Stages', 'All']}
-                    labelIndex={picerlFilterLabelIndex}
-                    onLabelIndexChange={(labelIndex) => updatePicerlFilterLabelIndex('all', labelIndex)}
-                    srLabel="All Task Stages"
-                    className="flex-1"
-                  />
-                  <span className="text-caption font-caption opacity-80">
-                    {totalPicerlStageFilterProgress.done}/{totalPicerlStageFilterProgress.total}
-                  </span>
-                </span>
-              </ToggleGroup.Item>
-              {picerlStages.map((stage) => {
-                const Icon = getPicerlStageIcon(stage);
-                const stageFilterLabels = getPicerlStageLabels(stage);
-                const progress = picerlStageFilterProgress[stage];
+              {(['all', ...picerlStages] as const).map((stage) => {
+                const Icon = stage === 'all' ? Asterisk : getPicerlStageIcon(stage);
+                const stageFilterLabels = stage === 'all' ? ['All Task Stages', 'All'] : getPicerlStageLabels(stage);
+                const progress = stage === 'all' ? totalPicerlStageFilterProgress : picerlStageFilterProgress[stage];
 
                 return (
                   <ToggleGroup.Item
@@ -517,16 +390,16 @@ export function TimelineFilter({
                     value={stage}
                     aria-label={`${stageFilterLabels[0]} ${progress.done}/${progress.total}`}
                     tooltip={renderPicerlStageFilterTooltip(stageFilterLabels[0], progress)}
-                    className={TIMELINE_PICERL_FILTER_ITEM_CLASS_NAME}
+                    className={inPopover ? gridItem : TIMELINE_PICERL_FILTER_ITEM_CLASS_NAME}
                   >
                     <span className="flex min-w-0 items-center gap-1.5">
-                      <AdaptiveToggleLabel
+                      {inPopover ? stageFilterLabels[0] : <AdaptiveToggleLabel
                         labels={stageFilterLabels}
                         labelIndex={picerlFilterLabelIndex}
                         onLabelIndexChange={(labelIndex) => updatePicerlFilterLabelIndex(stage, labelIndex)}
                         srLabel={stageFilterLabels[0]}
                         className="flex-1"
-                      />
+                      />}
                       <span className="text-caption font-caption opacity-80">
                         {progress.done}/{progress.total}
                       </span>
@@ -538,11 +411,6 @@ export function TimelineFilter({
           </TimelineFilterControlGroup>
         ) : null}
       </div>
-      {rightContent ? (
-        <div className="ml-auto flex min-w-0 items-center justify-end pt-5 mobile:ml-0 mobile:w-full mobile:justify-center mobile:pt-0">
-          {rightContent}
-        </div>
-      ) : null}
     </div>
   );
 }
