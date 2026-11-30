@@ -270,7 +270,7 @@ function SidebarNotificationBadge({ counts, inline = false }: SidebarBadgeGroupP
   return (
     <span
       className={cn(
-        "inline-flex h-4 min-w-4 shrink-0 items-center justify-center border border-black bg-accent-2-primary px-1 text-[10px] font-monospace-body leading-none text-white",
+        "inline-flex h-4 min-w-4 shrink-0 items-center justify-center border border-black bg-accent-2-primary px-0.5 text-[11px] font-monospace-body font-semibold leading-none text-[color:var(--on-accent-2-primary,black)]",
         !inline && "absolute right-px top-0.5 z-10",
       )}
       aria-hidden="true"

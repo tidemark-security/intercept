@@ -134,6 +134,7 @@ _NODE_OPERATION_TYPES = {
     "add_group",
     "move_node",
     "resize_node",
+    "fit_node",
     "update_node_metadata",
     "remove_node",
 }
@@ -198,6 +199,11 @@ def _apply_node_operation(
         node["position"] = _validate_position(operation)
     elif operation.type == "resize_node":
         node.update(_validate_size(operation))
+    elif operation.type == "fit_node":
+        if node.get("kind") == "group":
+            raise TimelineGraphValidationError("fit_node requires a timeline item node")
+        node.pop("width", None)
+        node.pop("height", None)
     elif operation.type == "update_node_metadata":
         if "parent_node_id" in operation.model_fields_set:
             node["parent_node_id"] = operation.parent_node_id
@@ -391,7 +397,7 @@ class TimelineGraphService:
         for index, operation in enumerate(operations):
             if operation.type in {"add_node", "add_group", "move_node"}:
                 continue
-            if operation.type in {"resize_node", "update_node_metadata"}:
+            if operation.type in {"resize_node", "fit_node", "update_node_metadata"}:
                 node_id = _require_node_id(operation)
                 if node_id not in graph["nodes"] or _object_changed_after(meta, "nodes", node_id, base_revision):
                     conflicts.append(index)

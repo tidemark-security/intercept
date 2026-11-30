@@ -110,7 +110,7 @@ export function DateRangePicker({
             trigger={<span className={accordionHeader}>Presets<Accordion.Chevron /></span>}
             defaultOpen
           >
-            <div className="flex flex-col border-t border-neutral-border">
+            <div className="flex w-full flex-col border-t border-neutral-border">
               {presets.map((preset) => {
                 const range = rollingDateRange(preset);
                 return range && (
@@ -131,7 +131,7 @@ export function DateRangePicker({
               trigger={<span className={accordionHeader}>Custom Range<Accordion.Chevron /></span>}
               defaultOpen={!!customRange}
             >
-              <div className="flex flex-col gap-3 border-t border-neutral-border px-3 py-3">
+              <div className="flex w-full flex-col gap-3 border-t border-neutral-border px-3 py-3">
                 <p className="text-caption font-caption text-subtext-color">
                   Fixed dates without a timezone use your local timezone ({getUserTimezone()}). For a rolling range, use offsets such as -7d and -3d, or now.
                 </p>

@@ -52,11 +52,12 @@ export function subscribeToPaletteStorage(onChange: () => void): () => void {
 }
 
 const foregrounds = [
-  "brand-primary", "brand-300", "brand-600", "accent-1-primary", "error-600",
+  "brand-primary", "brand-300", "brand-500", "brand-600", "accent-1-primary", "accent-2-primary",
+  "error-500", "error-600", "error-700",
   "p0", "p1", "p2", "p3", "p4", "p5",
 ];
 
-export function paletteStyles(colours: Colours, method: Method): Record<`--${string}`, string> {
+export function paletteStyles(colours: Colours): Record<`--${string}`, string> {
   const style: Record<`--${string}`, string> = {};
   for (const [id, hex] of Object.entries(colours)) {
     style[`--color-${id}`] = [1, 3, 5].map(offset => Number.parseInt(hex.slice(offset, offset + 2), 16)).join(" ");
@@ -65,7 +66,7 @@ export function paletteStyles(colours: Colours, method: Method): Record<`--${str
     }
   }
   for (const id of foregrounds) {
-    style[`--on-${id}`] = id === "brand-primary" && method === "tokens" ? colours.black : readableForeground(colours, id);
+    style[`--on-${id}`] = readableForeground(colours, id);
   }
   return style;
 }
@@ -77,7 +78,7 @@ export function applyPalettePreference(preference: PalettePreference, mode: Mode
   if (!custom && !root.hasAttribute("data-palette")) return;
 
   const colours = resolvePalette(preference.method, mode, preference.draft);
-  for (const [name, value] of Object.entries(paletteStyles(colours, preference.method))) {
+  for (const [name, value] of Object.entries(paletteStyles(colours))) {
     if (custom) root.style.setProperty(name, value);
     else root.style.removeProperty(name);
   }

@@ -44,7 +44,7 @@ describe("palette resolution", () => {
       const palette = resolvePalette("simple", mode, draft);
       expect(palette["default-background"]).not.toBe(stock["default-background"]);
       expect(palette.p1).toBe(stock.p1);
-      expect(contrastChecks(palette, "simple").every(check => check.ratio >= check.minimum)).toBe(true);
+      expect(contrastChecks(palette).every(check => check.ratio >= check.minimum)).toBe(true);
     }
   });
 
@@ -66,12 +66,24 @@ describe("palette resolution", () => {
       dark: { "error-600": "#A23456", "brand-primary-blush": "#D0FF0080" },
       light: { "brand-primary-blush": "#D0FF00" },
     };
-    const dark = paletteStyles(resolvePalette("tokens", "dark", draft), "tokens");
+    const dark = paletteStyles(resolvePalette("tokens", "dark", draft));
     expect(dark["--color-p2"]).toBe("162 52 86");
     expect(Number(dark["--alpha-brand-primary-blush"])).toBeCloseTo(0.502);
     expect(dark["--on-brand-primary"]).toBe("#0A0A0A");
 
-    const light = paletteStyles(resolvePalette("tokens", "light", draft), "tokens");
+    const light = paletteStyles(resolvePalette("tokens", "light", draft));
     expect(light["--alpha-brand-primary-blush"]).toBe("1");
+  });
+
+  it.each([
+    ["#AD006C", "#FFFFFF"],
+    ["#FF65C9", "#000000"],
+  ])("falls back to readable ink on %s when both theme inks match the fill", (fill, ink) => {
+    const draft = { ...initialDraft(), light: { "brand-600": fill, black: fill, white: fill } };
+    const palette = resolvePalette("tokens", "light", draft);
+    expect(paletteStyles(palette)["--on-brand-primary"]).toBe(ink);
+    const action = contrastChecks(palette).find(check => check.label === "Action label");
+    expect(action?.fg).toBe(ink);
+    expect(action?.ratio).toBeGreaterThanOrEqual(4.5);
   });
 });

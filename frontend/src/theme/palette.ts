@@ -391,7 +391,7 @@ export function readableForeground(colours: Colours, background: string) {
   return contrast(black, surface) >= contrast(white, surface) ? "#000000" : "#FFFFFF";
 }
 
-export function contrastChecks(colours: Colours, method: Method) {
+export function contrastChecks(colours: Colours) {
   const pair = (label: string, front: string, back: string, minimum = 4.5) => {
     const fg = colours[front] ?? front;
     const bg = colours[back];
@@ -399,7 +399,7 @@ export function contrastChecks(colours: Colours, method: Method) {
   };
   return [
     pair("Body text", "default-font", "default-background"),
-    pair("Action label", method === "tokens" ? "black" : readableForeground(colours, "brand-primary"), "brand-primary"),
+    pair("Action label", readableForeground(colours, "brand-primary"), "brand-primary"),
     pair("Focus ring", "focus-border", "default-background", 3),
     ...["p2", "p3", "p4"].map(id => pair(id.toUpperCase() + " label", readableForeground(colours, id), id)),
     pair("Queue metadata", "subtext-color", "default-background"),

@@ -70,6 +70,7 @@ TimelineGraphOperationType = Literal[
     "add_group",
     "move_node",
     "resize_node",
+    "fit_node",
     "update_node_metadata",
     "remove_node",
     "add_edge",

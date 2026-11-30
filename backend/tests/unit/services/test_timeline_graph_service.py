@@ -277,3 +277,19 @@ def test_apply_operation_dispatches_node_and_edge_lifecycles() -> None:
     assert "edge-1" not in graph["edges"]
     assert meta["deleted_nodes"]["node-1"] == 8
     assert meta["deleted_edges"]["edge-1"] == 8
+
+
+def test_fit_node_restores_auto_size_without_changing_graph_relationships() -> None:
+    service = TimelineGraphService()
+    item = {"id": "node-1", "item_id": "item-1", "position": {"x": 8, "y": 12}, "parent_node_id": "group"}
+    edge = {"source": "node-1", "target": "node-2"}
+    graph = {"nodes": {"node-1": {**item, "width": 700, "height": 660}}, "edges": {"connection": edge.copy()}}
+    meta = {"nodes": {"node-1": 2}, "edges": {"connection": 1}, "deleted_nodes": {}, "deleted_edges": {}}
+    fit = TimelineGraphOperation(type="fit_node", node_id="node-1")
+
+    assert service._find_conflicts(graph, meta, 1, [fit]) == [0]
+    assert service._find_conflicts(graph, meta, 2, [fit]) == []
+    service._apply_operation(graph, meta, 3, fit)
+    assert graph["nodes"]["node-1"] == item
+    assert graph["edges"] == {"connection": edge}
+    assert meta["nodes"]["node-1"] == 3

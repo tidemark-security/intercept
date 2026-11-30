@@ -7,7 +7,7 @@
 .queueParent {
   @apply border border-solid;
   border-color: var(--queue-guide-color);
-  background-color: var(--queue-parent-color);
+  background-color: var(--hierarchy-parent-color);
 }
 
 .queueParent::before,
@@ -46,14 +46,10 @@
 }
 
 .queueGroup {
-  --queue-group-tint: theme("colors.accent-1.200");
-  --queue-group-base: theme("colors.accent-3.1200");
-  --queue-slate-color: color-mix(in srgb, var(--queue-group-tint) 13%, var(--queue-group-base));
-  --queue-parent-color: color-mix(in srgb, theme("colors.black"), var(--queue-slate-color));
-  --queue-guide-color: color-mix(in srgb, var(--queue-group-tint) 28%, var(--queue-group-base));
+  --queue-guide-color: var(--hierarchy-guide-color);
   @apply flex shrink-0 flex-col rounded-md;
   gap: var(--queue-link-gap);
-  background-color: color-mix(in srgb, theme("colors.black"), var(--queue-parent-color) 75%);
+  background-color: var(--hierarchy-group-color);
 }
 
 /* Keep the guide continuous when spare width is distributed between queues. */

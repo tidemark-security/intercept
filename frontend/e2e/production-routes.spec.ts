@@ -1209,7 +1209,11 @@ test("the Time filter and chip show both years for a fixed date range", async ({
   const rightEdge = async (label: typeof rangeLabel) => label.evaluate((element) => element.getBoundingClientRect().right);
   expect(await rightEdge(rangeLabel)).toBeCloseTo(await rightEdge(assigneeLabel), 1);
   await time.click();
-  await page.getByText("Last 7 days", { exact: true }).click();
+  const timePicker = page.getByRole("dialog", { name: "Time range" });
+  const preset = timePicker.getByRole("button", { name: "Last 7 days" });
+  const contentWidth = await timePicker.evaluate(el => el.clientWidth);
+  await expect.poll(() => preset.evaluate(el => el.offsetWidth)).toEqual(contentWidth);
+  await preset.click({ position: { x: contentWidth - 8, y: 10 } });
   await expect(panel.getByRole("button", { name: "Time Last 7 days" })).toBeVisible();
   await expect(page).toHaveURL((url) => url.searchParams.get("timeframe") === "-7d");
 });
@@ -2109,6 +2113,158 @@ test("floating panes require 1000 ms of continuous hover before changing the sta
   await expect(button).toBeVisible();
   await page.clock.runFor(1);
   await expect(button).toHaveCount(0);
+});
+
+test("dropped graph nodes fit their rendered preview up to the automatic height limit", async ({ page }) => {
+  await installProductionApiMocks(page);
+  const actor = {
+    id: "actor", type: "internal_actor", created_at: now, timestamp: now,
+    name: "Gallery Analyst", title: "Analyst", org: "Synthetic QA", contact_email: "analyst@example.test",
+    tags: ["reviewed"], description: "Analyst assigned to the investigation.", enrichment_status: "failed",
+  };
+  const long = {
+    id: "long", type: "note", created_at: now, timestamp: now,
+    description: Array.from({ length: 80 }, (_, i) => `Paragraph ${i + 1} of the incident report.`).join("\n\n"),
+  };
+  await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse({
+    ...sampleCase, timeline_items: { actor, long },
+  })));
+  const nodes: Record<string, { id: string; item_id: string; position: { x: number; y: number } }> = {};
+  await page.route("**/api/v1/cases/1/timeline-graph", route => {
+    if (route.request().method() === "PATCH") {
+      for (const op of route.request().postDataJSON().operations) {
+        if (op.type === "add_node") nodes[op.node_id] = { id: op.node_id, item_id: op.item_id, position: op.position };
+      }
+    }
+    return route.fulfill(jsonResponse({ entity_type: "case", entity_id: 1, revision: Object.keys(nodes).length, graph: { nodes, edges: {} } }));
+  });
+  await page.addInitScript(() => localStorage.setItem("intercept.timeline-node-detail.case.1.node-actor", "compact"));
+  await page.setViewportSize({ width: 1650, height: 950 });
+  await page.goto("/cases/CAS-0000001");
+  await page.getByRole("radio", { name: "Graph", exact: true }).click();
+  const picker = page.getByRole("group", { name: "Available timeline items" });
+  await picker.evaluate(el => el.addEventListener("dragstart", () => el.setAttribute("data-native-drag", "true")));
+  const canvas = page.locator(".react-flow__pane");
+  for (const [id, name] of [["actor", /Gallery Analyst/], ["long", /Paragraph 1/]] as const) {
+    const row = picker.getByRole("button", { name });
+    const preview = page.locator("[data-graph-drag-preview]");
+    const zone = page.locator("[data-graph-drop-zone]");
+    const source = (await row.boundingBox())!;
+    const surface = (await canvas.boundingBox())!;
+    const start = { x: source.x + 20, y: source.y + 14 };
+    const destination = { x: surface.x + 160, y: surface.y + 250 };
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 12, start.y, { steps: 4 });
+    await expect(preview).toBeVisible();
+    await expect(preview.locator('[role="radio"][aria-label="Full"]')).toBeChecked();
+    await expect(zone).toHaveCount(0);
+    await page.mouse.move(destination.x, destination.y, { steps: 8 });
+    await expect(zone).toBeVisible();
+    await expect(picker).not.toHaveAttribute("data-native-drag", "true");
+    const landing = (await zone.boundingBox())!;
+    const ghost = (await preview.boundingBox())!;
+    expect(ghost.width * 2).toBeCloseTo(landing.width, 0);
+    expect(ghost.height * 2).toBeCloseTo(landing.height, 0);
+    expect(ghost.x + ghost.width / 2).toBeCloseTo(destination.x, 0);
+    expect(ghost.y + ghost.height / 2).toBeCloseTo(destination.y, 0);
+    await page.mouse.up();
+    await expect(preview).toHaveCount(0);
+    await expect(zone).toHaveCount(0);
+    const nodeId = "node-" + id;
+    const node = page.locator(`.react-flow__node[data-id="${nodeId}"]`);
+    await expect.poll(() => nodes[nodeId]?.item_id).toBe(id);
+    await expect(node.getByRole("radio", { name: "Full", exact: true })).toBeChecked();
+    const landed = (await node.boundingBox())!;
+    for (const axis of ["x", "y", "width", "height"] as const) {
+      expect(landed[axis]).toBeCloseTo(landing[axis], 0);
+    }
+    const dimensions = await node.evaluate(el => [(el as HTMLElement).offsetWidth, (el as HTMLElement).offsetHeight]);
+    expect(dimensions.map(value => value % 28)).toEqual([0, 0]);
+    const position = nodes[nodeId].position;
+    expect([position.x, position.y].every(value => value % 14 === 0)).toBe(true);
+    const height = () => node.evaluate(el => (el as HTMLElement).offsetHeight);
+    const overflow = () => node.locator(".nodrag.overflow-auto").evaluate(el => el.scrollHeight - el.clientHeight);
+    if (id === "actor") {
+      const fullHeight = await height();
+      expect(fullHeight).toBeLessThan(560);
+      await expect.poll(overflow).toBeLessThanOrEqual(1);
+      await node.getByRole("radio", { name: "Compact", exact: true }).click();
+      await expect.poll(height).toBeLessThan(fullHeight);
+      expect((await height()) % 28).toBe(0);
+      await expect.poll(overflow).toBeLessThanOrEqual(1);
+    } else {
+      await expect.poll(height).toBe(560);
+      await expect.poll(overflow).toBeGreaterThan(100);
+    }
+  }
+});
+
+test("fit to content restores a saved node's automatic dimensions and current detail", async ({ page }) => {
+  await installProductionApiMocks(page);
+  const item = { id: "memo", type: "note", created_at: now, description: "Evidence reviewed." };
+  await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse({
+    ...sampleCase, timeline_items: { memo: item },
+  })));
+  let position = { x: 120, y: 80 };
+  let manual: { width: number; height: number } | undefined = { width: 700, height: 660 };
+  const operations: unknown[] = [];
+  await page.route("**/api/v1/cases/1/timeline-graph", route => {
+    if (route.request().method() === "PATCH") {
+      for (const op of route.request().postDataJSON().operations) {
+        operations.push(op);
+        if (op.type === "move_node") position = op.position;
+        if (op.type === "resize_node") manual = { width: op.width, height: op.height };
+        if (op.type === "fit_node") manual = undefined;
+      }
+    }
+    const node = { id: "node-memo", item_id: "memo", position, ...manual };
+    return route.fulfill(jsonResponse({ entity_type: "case", entity_id: 1, revision: manual ? 1 : 2, graph: { nodes: { "node-memo": node }, edges: {} } }));
+  });
+  await page.setViewportSize({ width: 1650, height: 950 });
+  await page.goto("/cases/CAS-0000001");
+  const graph = page.getByRole("radio", { name: "Graph", exact: true });
+  await graph.click();
+  const node = page.locator('.react-flow__node[data-id="node-memo"]');
+  const display = node.getByRole("group", { name: "Node display" });
+  const compact = display.getByRole("radio", { name: "Compact" });
+  const fit = display.getByRole("button", { name: "Fit to content" });
+  await expect(display.getByRole("radio", { name: "Full" })).toBeChecked();
+  await compact.click();
+  await expect(node).toHaveCSS("height", "672px");
+  // Resize from the top left by an odd number of movement cells. The
+  // stock resizer should preserve the opposite corner on the doubled size grid.
+  await node.getByTitle("Note", { exact: true }).click();
+  const corner = node.locator(".react-flow__resize-control.handle.top.left");
+  const handle = (await corner.boundingBox())!;
+  const before = (await node.boundingBox())!;
+  const zoom = before.width / 700;
+  const x = handle.x + handle.width / 2;
+  const y = handle.y + handle.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 43 * zoom, y + 43 * zoom, { steps: 10 });
+  await page.mouse.up();
+  await expect.poll(() => operations).toContainEqual(expect.objectContaining({ type: "resize_node" }));
+  expect(manual!.height).toBeLessThan(672);
+  expect(manual!.width % 28).toBe(0);
+  expect(manual!.height % 28).toBe(0);
+  expect(position.x + manual!.width).toBe(126 + 700);
+  expect(position.y + manual!.height).toBe(84 + 672);
+  operations.length = 0;
+  await fit.focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => operations).toEqual([{ type: "fit_node", node_id: "node-memo" }]);
+  await expect(fit).toBeDisabled();
+  const size = () => node.evaluate(el => [(el as HTMLElement).offsetWidth, (el as HTMLElement).offsetHeight]);
+  await expect.poll(async () => (await size())[1]).toBeLessThan(560);
+  const fitted = await size();
+  expect(fitted[0]).toBeLessThan(700);
+  await page.reload();
+  await graph.click();
+  await expect(compact).toBeChecked();
+  await expect(fit).toBeDisabled();
+  await expect.poll(size).toEqual(fitted);
 });
 
 test("the case timeline fits narrow screens with wide emails and attachments", async ({ page }) => {
@@ -3792,4 +3948,76 @@ test("profile colours preview live and named themes can be loaded on a fresh dev
   await appearance.getByRole("button", { name: "Delete saved theme" }).click();
   await appearance.getByRole("button", { name: "Confirm delete" }).click();
   await expect(appearance.getByText("Deleted “Night shift” from your saved themes.")).toBeVisible();
+});
+
+test("filled alert controls choose their label and icon colour from the active fill", async ({ page }) => {
+  await installProductionApiMocks(page);
+  await page.route("**/api/v1/dashboard/sidebar-badge-counts", route => route.fulfill(jsonResponse({
+    alerts: { open: 55, unassigned: 55 }, pinned_shared_filters: [],
+  })));
+  await page.route(/\/api\/v1\/alerts\/1(?:\?|$)/, route => route.fulfill(jsonResponse({
+    ...sampleAlert, timeline_items: { note: { id: "note", type: "note", description: "Example", created_at: now } },
+  })));
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.addInitScript((accountId) => {
+    localStorage.setItem("intercept-ai-pane-collapsed", "true");
+    localStorage.setItem(`intercept.palette-preference.${accountId}`, JSON.stringify({
+      version: 1, method: "tokens",
+      draft: {
+        preset: "Iris", seed: "#FF65C9", accent: "#FF65C9", surface: "#291429",
+        light: { "brand-600": "#AD006C", "accent-2-600": "#A12E61" },
+        dark: { "brand-600": "#FF65C9", "accent-2-600": "#FF95B9" },
+      },
+    }));
+  }, adminUser.id);
+  await page.goto("/alerts/ALT-0000001");
+  const action = page.getByRole("button", { name: "Escalate to Case", exact: true });
+  const selected = page.getByRole("radio", { name: "All Items", exact: true });
+  const badge = page.getByRole("navigation").getByText("55", { exact: true });
+
+  async function checkContrast(control: Locator) {
+    const ratios = await control.evaluate(el => {
+      function luminance(rgb: string) {
+        const [r, g, b] = rgb.match(/\d+/g)!.map(channel => {
+          const n = Number(channel) / 255;
+          return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      }
+      const fill = luminance(getComputedStyle(el).backgroundColor);
+      const labels = el.matches("span") ? [el] : [...el.querySelectorAll("span, svg")];
+      return labels.filter(child => child.getClientRects().length).map(child => {
+        const ink = luminance(getComputedStyle(child).color);
+        return (Math.max(ink, fill) + 0.05) / (Math.min(ink, fill) + 0.05);
+      });
+    });
+    expect(ratios.length).toBeGreaterThan(0);
+    expect(Math.min(...ratios)).toBeGreaterThanOrEqual(4.5);
+  }
+
+  for (const mode of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: mode });
+    await page.mouse.move(0, 0);
+    const fill = mode === "light" ? "rgb(173, 0, 108)" : "rgb(255, 101, 201)";
+    await expect(action).toHaveCSS("background-color", fill);
+    await expect(selected).toBeEnabled();
+    await expect(selected).toHaveCSS("background-color", fill);
+    await expect(badge).toHaveCSS("background-color", mode === "light" ? "rgb(161, 46, 97)" : "rgb(255, 149, 185)");
+    await checkContrast(badge);
+    await action.focus();
+    await checkContrast(action);
+    await checkContrast(selected);
+    await action.hover();
+    await checkContrast(action);
+    await page.mouse.down();
+    await checkContrast(action);
+    await page.mouse.move(0, 0);
+    await page.mouse.up();
+  }
+  await page.evaluate(accountId => {
+    localStorage.removeItem(`intercept.palette-preference.${accountId}`);
+    window.dispatchEvent(new Event("storage"));
+  }, adminUser.id);
+  await expect(page.locator("html")).not.toHaveAttribute("data-palette");
+  await checkContrast(badge);
 });
