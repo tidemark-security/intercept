@@ -85,6 +85,8 @@ export interface QuickTerminalProps {
   entityType: EntityType;
   /** Optional: Parent item ID for replies */
   parentItemId?: string;
+  inputValue?: string;
+  onInputChange?: (value: string) => void;
   /** Callback when slash command is triggered */
   onSlashCommand: (itemType: TimelineItemType) => void;
   /** Callback when plain text note should be submitted */
@@ -117,6 +119,8 @@ export function QuickTerminal({
   entityId,
   entityType,
   parentItemId,
+  inputValue,
+  onInputChange,
   onSlashCommand,
   onSubmitNote,
   onAddNote,
@@ -131,7 +135,7 @@ export function QuickTerminal({
   onPasteFiles,
   variant = "default",
 }: QuickTerminalProps) {
-  const [inputValue, setInputValue] = useState("");
+  const [localInput, setLocalInput] = useState("");
 
   // NOTE: No draft auto-save for quick terminal - it's meant for rapid, ephemeral notes.
   // Only the right dock forms persist drafts for more thoughtful, structured content.
@@ -185,16 +189,16 @@ export function QuickTerminal({
 
   return (
     <CommandInput
-      value={inputValue}
-      onChange={setInputValue}
+      value={inputValue ?? localInput}
+      onChange={onInputChange ?? setLocalInput}
       onSubmit={handleSubmit}
-      placeholder="Type / for commands or plain text for quick note (Ctrl+/)"
+      placeholder={parentItemId ? "Write a reply or type / for commands" : "Type / for commands or plain text for quick note (Ctrl+/)"}
       disabled={disabled}
       isLoading={isSubmitting}
       multiline={true}
       minLines={1}
       maxLines={5}
-      floatOnExpand={true}
+      floatOnExpand={!parentItemId}
       enableSlashCommands={true}
       availableCommands={availableItemTypes}
       onSlashCommand={onSlashCommand}
@@ -303,8 +307,8 @@ export function QuickTerminal({
                       />
                     </>
                   )}
-                  {(isItemTypeAvailable("email") || isItemTypeAvailable("forensic_artifact") || 
-                    isItemTypeAvailable("network_traffic") || isItemTypeAvailable("registry_change") || 
+                  {(isItemTypeAvailable("ai_agent") || isItemTypeAvailable("email") || isItemTypeAvailable("forensic_artifact") ||
+                    isItemTypeAvailable("network_traffic") || isItemTypeAvailable("process_tree") || isItemTypeAvailable("registry_change") ||
                     isItemTypeAvailable("ttp")) && (
                     <DropdownMenu.DropdownDivider />
                   )}
@@ -333,6 +337,24 @@ export function QuickTerminal({
                       showHint={true}
                       label="Network Comms"
                       onClick={() => onMenuItemSelect("network_traffic")}
+                    />
+                  )}
+                  {isItemTypeAvailable("ai_agent") && (
+                    <DropdownMenu.DropdownItem
+                      icon={<TIMELINE_ICONS.ai_agent />}
+                      hint={SLASH_COMMANDS.find(c => c.type === "ai_agent")?.label}
+                      showHint
+                      label="AI agent activity"
+                      onSelect={() => onMenuItemSelect("ai_agent")}
+                    />
+                  )}
+                  {isItemTypeAvailable("process_tree") && (
+                    <DropdownMenu.DropdownItem
+                      icon={<TIMELINE_ICONS.process_tree />}
+                      hint={SLASH_COMMANDS.find(c => c.type === "process_tree")?.label}
+                      showHint={true}
+                      label="Process Tree"
+                      onClick={() => onMenuItemSelect("process_tree")}
                     />
                   )}
                   {isItemTypeAvailable("registry_change") && (

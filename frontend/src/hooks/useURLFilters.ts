@@ -1,14 +1,16 @@
-import { useSearchParams } from 'react-router-dom';
-import { useCallback, useMemo } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useMemo } from 'react';
 import type { FilterState, CaseFilterState, TaskFilterState } from '@/types/filters';
-import { formatForBackend, parseRelativeTime } from '@/utils/dateFilters';
+import type { Priority } from '@/types/generated/models/Priority';
+import { PRIORITY_LABELS } from '@/utils/statusLabels';
+import { rollingDateRange } from '@/utils/dateFilters';
 
 // Union of all filter state types
 type AnyFilterState = FilterState | CaseFilterState | TaskFilterState;
 
 /**
  * Parse URL search params into a filter state object.
- * Supports: search, status (comma-separated), assignee (comma-separated), alert tag filters, dateRange (start/end)
+ * Supports: search, status, priority and assignee (comma-separated), tags, and date range
  */
 export function parseFiltersFromURL(searchParams: URLSearchParams): Partial<AnyFilterState> {
   const filters: Partial<AnyFilterState> = {};
@@ -21,6 +23,10 @@ export function parseFiltersFromURL(searchParams: URLSearchParams): Partial<AnyF
   if (status) {
     filters.status = status.split(',').filter(Boolean) as any[];
   }
+
+  const priorities = parseListParam(searchParams, 'priority')
+    .filter((value): value is Priority => Object.hasOwn(PRIORITY_LABELS, value));
+  if (priorities.length) filters.priority = priorities;
 
   const assignee = searchParams.get('assignee');
   if (assignee) {
@@ -48,13 +54,9 @@ export function parseFiltersFromURL(searchParams: URLSearchParams): Partial<AnyF
   }
 
   const timeframe = searchParams.get('timeframe');
-  const relativeRange = timeframe ? parseRelativeTime(timeframe) : null;
-  if (timeframe && relativeRange) {
-    filters.dateRange = {
-      start: formatForBackend(relativeRange.start),
-      end: formatForBackend(relativeRange.end),
-      preset: timeframe,
-    };
+  const relativeRange = timeframe ? rollingDateRange(timeframe) : null;
+  if (relativeRange) {
+    filters.dateRange = relativeRange;
   } else {
     const startDate = searchParams.get('start_date');
     const endDate = searchParams.get('end_date');
@@ -92,6 +94,10 @@ export function filtersToURLParams(filters: AnyFilterState, page?: number): URLS
 
   if (filters.status && filters.status.length > 0) {
     params.set('status', filters.status.join(','));
+  }
+
+  if (filters.priority?.length) {
+    params.set('priority', filters.priority.join(','));
   }
 
   if (filters.assignee && filters.assignee.length > 0) {
@@ -138,6 +144,8 @@ export function filtersToURLParams(filters: AnyFilterState, page?: number): URLS
 interface UseURLFiltersOptions<T extends AnyFilterState> {
   /** Default filter values when no URL params present */
   defaults: T;
+  queue: 'alerts' | 'cases' | 'tasks';
+  userId: string | undefined;
 }
 
 interface UseURLFiltersResult<T extends AnyFilterState> {
@@ -145,6 +153,7 @@ interface UseURLFiltersResult<T extends AnyFilterState> {
   filters: T;
   /** Update filters (resets page to 1) */
   setFilters: (filters: T) => void;
+  setSearch: (query: string) => void;
   /** Current page number (1-indexed) */
   currentPage: number;
   /** Update current page */
@@ -154,8 +163,8 @@ interface UseURLFiltersResult<T extends AnyFilterState> {
 /**
  * Hook to sync filter state and pagination with URL query parameters.
  * 
- * - On mount: parses URL params and merges with defaults
- * - On filter change: updates URL params and resets page to 1
+ * - On entry: uses explicit URL params or restores the tab's saved queue filters
+ * - On filter change: saves the new filters, updates the URL, and resets page to 1
  * - On page change: updates URL params
  * - Supports back/forward navigation
  * 
@@ -165,9 +174,47 @@ interface UseURLFiltersResult<T extends AnyFilterState> {
 export function useURLFilters<T extends AnyFilterState>(
   options: UseURLFiltersOptions<T>
 ): UseURLFiltersResult<T> {
-  const { defaults } = options;
-  const [searchParams, setSearchParams] = useSearchParams();
-  
+  const { defaults, queue, userId } = options;
+  const location = useLocation();
+  const navigate = useNavigate();
+  const storageKey = userId ? `intercept.queue-filters.${queue}.${userId}` : null;
+
+  const restoredSearch = useMemo(() => {
+    if (location.search || !storageKey) return '';
+    try {
+      return sessionStorage.getItem(storageKey) ?? '';
+    } catch {
+      return '';
+    }
+  }, [location, storageKey]);
+  const searchParams = useMemo(
+    () => new URLSearchParams(location.search || restoredSearch),
+    [location.search, restoredSearch],
+  );
+
+  const updateURL = useCallback((search: string) => {
+    navigate({ pathname: location.pathname, search, hash: location.hash }, {
+      replace: true,
+      state: location.state,
+    });
+  }, [location, navigate]);
+
+  useEffect(() => {
+    if (restoredSearch) updateURL(restoredSearch);
+  }, [restoredSearch, updateURL]);
+
+  const updateFilters = useCallback((params: URLSearchParams) => {
+    const search = params.toString();
+    if (storageKey) {
+      try {
+        sessionStorage.setItem(storageKey, search);
+      } catch {
+        // Keep URL filtering available when browser storage is blocked.
+      }
+    }
+    updateURL(search);
+  }, [storageKey, updateURL]);
+
   // Parse current URL params into filter state
   const urlFilters = useMemo(() => parseFiltersFromURL(searchParams), [searchParams]);
   
@@ -198,22 +245,28 @@ export function useURLFilters<T extends AnyFilterState>(
 
   // Update URL when filters change (resets page to 1)
   const setFilters = useCallback((newFilters: T) => {
-    const params = filtersToURLParams(newFilters, 1); // Reset to page 1
-    setSearchParams(params, { replace: true });
-  }, [setSearchParams]);
+    updateFilters(filtersToURLParams(newFilters));
+  }, [updateFilters]);
 
   // Update URL when page changes - preserves current URL params, only updates page
   const setCurrentPage = useCallback((page: number) => {
-    setSearchParams(prev => {
-      const params = new URLSearchParams(prev);
-      if (page > 1) {
-        params.set('page', String(page));
-      } else {
-        params.delete('page');
-      }
-      return params;
-    }, { replace: true });
-  }, [setSearchParams]);
+    const params = new URLSearchParams(searchParams);
+    if (page > 1) {
+      params.set('page', String(page));
+    } else {
+      params.delete('page');
+    }
+    updateURL(params.toString());
+  }, [searchParams, updateURL]);
 
-  return { filters, setFilters, currentPage, setCurrentPage };
+  const setSearch = useCallback((query: string) => {
+    const params = new URLSearchParams(searchParams);
+    if (query) params.set('search', query);
+    else params.delete('search');
+    params.delete('page');
+    params.delete('saved_filter');
+    updateFilters(params);
+  }, [searchParams, updateFilters]);
+
+  return { filters, setFilters, setSearch, currentPage, setCurrentPage };
 }

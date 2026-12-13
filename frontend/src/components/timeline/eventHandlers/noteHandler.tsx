@@ -1,3 +1,4 @@
+import { timelineNoteExcerpt } from '../timelineDetail';
 /**
  * Note Item Handler
  * 
@@ -8,6 +9,7 @@
 import type { TimelineItem } from '@/types/timeline';
 import type { NoteItem } from '@/types/generated/models/NoteItem';
 import { getTimelineIcon } from '@/utils/timelineIcons';
+import MarkdownContent from '@/components/data-display/MarkdownContent';
 import type { CardConfig, CardFactoryOptions } from '../TimelineCardFactory';
 
 /**
@@ -40,6 +42,34 @@ export function handleNoteItem(
   const Icon = getTimelineIcon('note');
 
   const IconComponent = Icon ? <Icon /> : undefined;
+
+  if (options.variant === 'row') {
+    const excerpt = timelineNoteExcerpt(item.description);
+    return {
+      title: 'Note',
+      rowSummary: excerpt || 'Note',
+      baseIcon: IconComponent,
+      system: 'default',
+      size: 'small',
+      _item: item,
+    };
+  }
+
+  if (options.variant === 'compact') {
+    return {
+      title: 'Note',
+      baseIcon: IconComponent,
+      system: 'default',
+      size: options.size || 'small',
+      actionButtons: options.actionButtons,
+      children: item.description?.trim() ? (
+        <div className="line-clamp-2 min-w-0 break-words">
+          <MarkdownContent content={item.description} />
+        </div>
+      ) : undefined,
+      _item: item,
+    };
+  }
 
   return {
     title: 'Note',

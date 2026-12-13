@@ -1,0 +1,68 @@
+.guide {
+  --timeline-thread-stem: calc(1rem + 6px);
+  --timeline-thread-node: calc(var(--timeline-icon-size) / 2);
+  --timeline-thread-elbow-inset: calc(1rem - var(--timeline-icon-size) / 2);
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: var(--timeline-thread-stem);
+  pointer-events: none;
+}
+
+.row {
+  --timeline-thread-node: 50%;
+  --timeline-thread-elbow-inset: 0px;
+  /* Extend across the table's collapsed 1px row borders. */
+  inset-block: -0.5px;
+}
+
+.stem,
+.elbow,
+.groupStart::before {
+  position: absolute;
+  background-color: var(--timeline-guide-color);
+}
+
+.stem, .elbow { inset-inline-start: 0; }
+
+.stem {
+  inset-block: 0;
+  inline-size: 1px;
+}
+
+.elbow {
+  inset-block-start: var(--timeline-thread-node);
+  block-size: 1px;
+  inline-size: calc(var(--timeline-reply-inset) - var(--timeline-thread-stem) + var(--timeline-thread-elbow-inset));
+}
+
+.start .stem { inset-block-start: var(--timeline-thread-node); }
+.end .stem { inset-block-end: calc(100% - var(--timeline-thread-node) - 1px); }
+
+.cardStart,
+.groupStart {
+  inset-inline-start: calc(var(--timeline-thread-stem) - 2rem - var(--timeline-rail-gap));
+}
+
+.cardStart {
+  --timeline-thread-node: var(--timeline-icon-size);
+  inset-block-end: calc(-1 * var(--timeline-rail-gap));
+}
+
+.groupStart::before {
+  content: '';
+  inset-block-start: var(--timeline-thread-node);
+  inset-inline-end: 0;
+  inline-size: 6px;
+  block-size: 1px;
+}
+
+.cardReplies {
+  --timeline-reply-inset: 2rem;
+  inline-size: calc(100% + 2rem + var(--timeline-rail-gap));
+  margin-inline-start: calc(-2rem - var(--timeline-rail-gap));
+}
+
+.cardReply {
+  position: relative;
+  padding-inline-start: var(--timeline-reply-inset);
+}

@@ -2,6 +2,7 @@ import type { TimelineItem } from '@/types/timeline';
 import type { CaseItem } from '@/types/generated/models/CaseItem';
 import { getTimelineIcon } from '@/utils/timelineIcons';
 import { convertNumericToHumanId } from '@/utils/caseHelpers';
+import { formatCaseStatusLabel, PRIORITY_LABELS } from '@/utils/statusLabels';
 
 import type { CardConfig, CardFactoryOptions } from '../TimelineCardFactory';
 
@@ -25,8 +26,27 @@ export function handleCaseItem(
       ? convertNumericToHumanId(item.case_id)
       : item.case_id;
 
+  const title = titleValue ? String(titleValue) : 'Case';
+  const status = item.status ? formatCaseStatusLabel(item.status) : undefined;
+  const priority = item.priority ? PRIORITY_LABELS[item.priority] : undefined;
+  if (options.variant === 'row') {
+    return { rowSummary: [title, item.title, status, priority].filter(Boolean).join(' · ') };
+  }
+  if (options.variant === 'compact') {
+    return {
+      title,
+      line1: item.title || undefined,
+      line2: [status, priority].filter(Boolean).join(' · ') || undefined,
+      baseIcon: Icon ? <Icon /> : undefined,
+      system: 'default',
+      size: 'small',
+      actionButtons: options.actionButtons,
+      _item: item,
+    };
+  }
+
   return {
-    title: titleValue ? `${titleValue}` : 'Case',
+    title,
     line1: item.title || 'Case',
     line1Icon: <Briefcase />,
     line2: item.case_id ? `Case ID: ${item.case_id}` : undefined,

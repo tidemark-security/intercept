@@ -1,15 +1,18 @@
 import { useQuery } from '@tanstack/react-query';
 import type { Page_TaskRead_ } from '@/types/generated/models/Page_TaskRead_';
 import type { TaskStatus } from '@/types/generated/models/TaskStatus';
+import type { Priority } from '@/types/generated/models/Priority';
 import { TasksService } from '@/types/generated/services/TasksService';
 import { QUERY_STALE_TIMES, QUERY_REFETCH_INTERVALS, QUERY_REFETCH_INTERVALS_WS } from '@/config/queryConfig';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 
 export interface UseTasksParams {
+  enabled?: boolean;
   page?: number;
   size?: number;
   status?: TaskStatus[] | null;
-  assignee?: string | null;
+  priority?: Priority[] | null;
+  assignee?: string[] | null;
   caseId?: number | null;
   includeTags?: string[] | null;
   excludeTags?: string[] | null;
@@ -29,15 +32,17 @@ export interface UseTasksParams {
  *   page: 1,
  *   size: 50,
  *   status: ['TODO', 'IN_PROGRESS'],
- *   assignee: 'john.doe',
+ *   assignee: ['john.doe'],
  *   search: 'urgent'
  * });
  * ```
  */
 export function useTasks({
+  enabled = true,
   page = 1,
   size = 50,
   status = null,
+  priority = null,
   assignee = null,
   caseId = null,
   includeTags = null,
@@ -51,12 +56,14 @@ export function useTasks({
   const { isConnected } = useWebSocket();
 
   return useQuery<Page_TaskRead_, Error>({
-    queryKey: ['tasks', { page, size, status, assignee, caseId, includeTags, excludeTags, search, startDate, endDate, sortBy, sortOrder }],
+    enabled,
+    queryKey: ['tasks', { page, size, status, priority, assignee, caseId, includeTags, excludeTags, search, startDate, endDate, sortBy, sortOrder }],
     queryFn: async () => {
       const response = await TasksService.getTasksApiV1TasksGet({
         page,
         size,
         status: status || undefined,
+        priority: priority || undefined,
         assignee: assignee || undefined,
         caseId: caseId || undefined,
         includeTags: includeTags || undefined,

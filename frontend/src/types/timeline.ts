@@ -19,6 +19,9 @@ import type { NetworkTrafficItem } from '@/types/generated/models/NetworkTraffic
 import type { NoteItem } from '@/types/generated/models/NoteItem';
 import type { ObservableItem } from '@/types/generated/models/ObservableItem';
 import type { ProcessItem } from '@/types/generated/models/ProcessItem';
+import type { ProcessTreeItem } from '@/types/generated/models/ProcessTreeItem';
+import type { AIAgentSessionItem } from '@/types/generated/models/AIAgentSessionItem';
+import type { AIAgentItem } from '@/types/generated/models/AIAgentItem';
 import type { RegistryChangeItem } from '@/types/generated/models/RegistryChangeItem';
 import type { TaskItem } from '@/types/generated/models/TaskItem';
 import type { TTPItem } from '@/types/generated/models/TTPItem';
@@ -74,6 +77,9 @@ type TimelineItemBase =
   | NoteItem
   | ObservableItem
   | ProcessItem
+  | ProcessTreeItem
+  | AIAgentItem
+  | AIAgentSessionItem
   | RegistryChangeItem
   | SystemItem
   | TaskItem
@@ -180,6 +186,18 @@ export function isNetworkTrafficItem(item: TimelineItem): item is RecursiveTimel
  */
 export function isProcessItem(item: TimelineItem): item is RecursiveTimelineItem<ProcessItem> {
   return item.type === 'process';
+}
+
+export function isProcessTreeItem(item: TimelineItem): item is RecursiveTimelineItem<ProcessTreeItem> {
+  return item.type === 'process_tree';
+}
+
+export function isAIAgentSessionItem(item: TimelineItem): item is RecursiveTimelineItem<AIAgentSessionItem> {
+  return item.type === 'ai_agent_session';
+}
+
+export function isAIAgentItem(item: TimelineItem): item is RecursiveTimelineItem<AIAgentItem> {
+  return item.type === 'ai_agent';
 }
 
 /**

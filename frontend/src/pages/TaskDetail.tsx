@@ -1,15 +1,18 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
-import { useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
+import { normalizeQueueSearch } from "@/utils/queueSearch";
 import { useViewTransitionNavigate } from '@/hooks/useViewTransitionNavigate';
 import { convertTaskHumanIdToNumeric } from '@/utils/humanIdHelpers';
 import { DefaultPageLayout } from "@/components/layout/DefaultPageLayout";
 import { ThreeColumnLayout } from "@/components/layout/ThreeColumnLayout";
 import { getPersistedCollapsedState, getPersistedWidth, persistCollapsedState } from "@/components/layout/ColumnRail";
+import type { TimelineReplyDraft } from "@/components/timeline/UnifiedTimeline.types";
 import { UnifiedTimeline } from "@/components/timeline/UnifiedTimeline";
 import { RightDock } from '@/components/layout/RightDock';
 import { useTaskDetail } from "@/hooks/useTaskDetail";
+import { formatEntityTitle, useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useUsers } from "@/hooks/useUsers";
 import { useUpdateTask } from "@/hooks/useUpdateTask";
 import { useUpdateTimelineItem } from "@/hooks/useUpdateTimelineItem";
@@ -42,6 +45,8 @@ import { AiChat } from "@/components/ai";
  * @returns The Task Detail page component
  */
 function TaskDetailPage() {
+  const { search } = useLocation();
+  const searchQuery = normalizeQueueSearch(new URLSearchParams(search).get("search") ?? "");
   const { humanId } = useParams<{ humanId: string }>();
   const navigate = useViewTransitionNavigate();
   const { user, isAuditor } = useSession();
@@ -98,8 +103,8 @@ function TaskDetailPage() {
   // Track newly created item for auto-scrolling
   const [scrollToItemId, setScrollToItemId] = useState<string | null>(null);
   
-  // Track active reply parent ID from UnifiedTimeline for RightDock
-  const [replyParentId, setReplyParentId] = useState<string | null>(null);
+  const replyState = useState<TimelineReplyDraft | null>(null);
+  const [reply, setReply] = replyState;
 
   // Automatically adjust visible columns based on screen size, dock state, and AI pane state
   useEffect(() => {
@@ -135,6 +140,8 @@ function TaskDetailPage() {
     isLoading: isLoadingDetail,
     error: detailError,
   } = useTaskDetail(selectedTaskId, { includeLinkedTimelines: true });
+
+  useDocumentTitle(formatEntityTitle(taskDetail?.human_id ?? humanId, taskDetail?.title));
 
   // Check if the error is a 404
   const is404Error = detailError && (
@@ -309,13 +316,17 @@ function TaskDetailPage() {
   const handleDockItemCreated = (itemId?: string) => {
     // Only auto-assign if we are creating a new item (not editing)
     if (!dockEditMode) {
+      if (reply) setReply(current => current?.parentId === reply.parentId ? null : current);
       checkAndAssignToMe();
     }
     handleItemCreated(itemId);
   };
 
   const handleBackToList = () => {
-    navigate('/tasks');
+    const params = new URLSearchParams(search);
+    params.delete("scrollTo");
+    const query = params.toString();
+    navigate(query ? `/tasks?${query}` : '/tasks');
   };
 
   // Custom column config for Task Detail page - narrower left column for AI chat
@@ -358,6 +369,7 @@ function TaskDetailPage() {
   return (
     <DefaultPageLayout priority={taskDetail?.priority || undefined}>
       <ThreeColumnLayout
+        floatingPanes={{ mode: "narrow", labels: { left: "AI Assistant pane", center: "Task detail" } }}
         leftColumn={
           <AiChat
             contextType="task"
@@ -370,6 +382,7 @@ function TaskDetailPage() {
         centerColumn={
           <div className="relative flex h-full w-full">
             <UnifiedTimeline
+              searchQuery={searchQuery}
               entityDetail={taskDetail ?? null}
               entityType="task"
               selectedEntityId={selectedTaskId}
@@ -403,7 +416,7 @@ function TaskDetailPage() {
               onAiChatClick={handleToggleAiPane}
               onBackToList={handleBackToList}
               scrollToItemId={scrollToItemId}
-              onReplyParentIdChange={setReplyParentId}
+              replyState={replyState}
             />
           </div>
         }
@@ -417,7 +430,7 @@ function TaskDetailPage() {
               onItemCreated={handleDockItemCreated}
               editMode={dockEditMode}
               itemData={dockItemData}
-              parentItemId={replyParentId}
+              parentItemId={reply?.parentId}
               pendingFiles={pendingFiles}
               onPendingFilesConsumed={clearPendingFiles}
             />
@@ -429,6 +442,7 @@ function TaskDetailPage() {
         onVisibleColumnsChange={setVisibleColumns}
         columnConfig={taskDetailColumnConfig}
         showLeftRail={breakpoint !== 'mobile'}
+        leftRailLabel="Resize assistant pane"
         leftRailCollapsed={aiPaneCollapsed}
         onLeftRailToggle={handleToggleAiPane}
         leftColumnWidth={aiPaneWidth}

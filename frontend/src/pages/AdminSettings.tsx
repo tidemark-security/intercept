@@ -15,6 +15,8 @@ import { cn } from "@/utils/cn";
 import { Switch } from "@/components/forms/Switch";
 import { LangflowConnectionStatus } from "@/components/admin/LangflowConnectionStatus";
 import { LangflowSetupStatus } from "@/components/admin/LangflowSetupStatus";
+import { SIDEBAR_BADGE_SETTINGS_KEY, SidebarBadgeSettingsSection } from "@/components/admin/SidebarBadgeSettingsSection";
+import { sidebarBadgeCountsKey } from "@/hooks/useDashboard";
 import { SectionNavigation, type SectionNavigationItem } from "@/components/navigation";
 import {
   ServiceNowAdminApi,
@@ -62,6 +64,7 @@ import {
   Upload,
   Workflow,
 } from "lucide-react";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 
 const DEFAULT_CASE_CLOSURE_RECOMMENDED_TAGS = [
   "Resolved",
@@ -75,6 +78,9 @@ const DEFAULT_CASE_CLOSURE_RECOMMENDED_TAGS = [
 const EMPTY_TAGS: string[] = [];
 
 const LANGFLOW_SETUP_DEFAULT_USERNAME = "tidemark_ai";
+
+const MCP_AUTH_RESTART_DESCRIPTION =
+  "FastMCP selects its OIDC proxy or local OAuth provider when the backend starts. Restart every backend process after changing OIDC or MCP authentication settings.";
 
 const MAXMIND_DATABASES_QUERY_KEY = ["admin", "maxmind", "databases"] as const;
 const ENRICHMENT_PROVIDER_STATUSES_QUERY_KEY = [
@@ -108,10 +114,12 @@ const SERVICE_NOW_DEFAULT_CONFIG: ServiceNowConfigureRequest = {
 type ServiceNowPreviewItemType = "internal_actor" | "system";
 
 const CUSTOM_KEYS = new Set([
+  SIDEBAR_BADGE_SETTINGS_KEY,
   "storage.max_upload_size_mb",
   "storage.max_image_preview_size_mb",
   "storage.max_text_preview_size_mb",
   "langflow.base_url",
+  "langflow.intercept_mcp_url",
   "langflow.api_key",
   "langflow.default_flow_id",
   "langflow.alert_triage_flow_id",
@@ -320,8 +328,6 @@ const deriveBackendApiBaseUrlFromMcpUrl = (
 
     if (normalizedPath.endsWith("/mcp/streamable")) {
       parsed.pathname = normalizedPath.slice(0, -15) || "/";
-    } else if (normalizedPath.endsWith("/mcp/sse")) {
-      parsed.pathname = normalizedPath.slice(0, -8) || "/";
     }
 
     return parsed.toString().replace(/\/$/, "");
@@ -331,6 +337,7 @@ const deriveBackendApiBaseUrlFromMcpUrl = (
 };
 
 function AdminSettings() {
+  useDocumentTitle("Settings");
   const { resolvedTheme } = useTheme();
   const isDarkTheme = resolvedTheme === "dark";
   const breakpoint = useBreakpoint();
@@ -354,7 +361,8 @@ function AdminSettings() {
   const [langflowSetupUsername, setLangflowSetupUsername] = useState(
     LANGFLOW_SETUP_DEFAULT_USERNAME,
   );
-  const [langflowSetupMcpUrl, setLangflowSetupMcpUrl] = useState("");
+  const [langflowSetupMcpUrlOverride, setLangflowSetupMcpUrlOverride] =
+    useState<string | null>(null);
   const [langflowSetupPage, setLangflowSetupPage] = useState<
     "overview" | "configure" | "results"
   >("overview");
@@ -418,16 +426,10 @@ function AdminSettings() {
     (typeof window !== "undefined"
       ? window.location.origin
       : "http://localhost:8000");
-  const defaultLangflowMcpUrl = useMemo(
-    () => deriveLangflowMcpStreamableUrl(backendApiBaseUrl),
-    [backendApiBaseUrl],
-  );
-
-  useEffect(() => {
-    setLangflowSetupMcpUrl((currentValue) =>
-      currentValue.trim() ? currentValue : defaultLangflowMcpUrl,
-    );
-  }, [defaultLangflowMcpUrl]);
+  const defaultLangflowMcpUrl =
+    getSetting("langflow.intercept_mcp_url") ||
+    deriveLangflowMcpStreamableUrl(backendApiBaseUrl);
+  const langflowSetupMcpUrl = langflowSetupMcpUrlOverride ?? defaultLangflowMcpUrl;
 
   const { data: maxMindDatabases = [], isLoading: maxMindDatabasesLoading } =
     useQuery({
@@ -776,7 +778,7 @@ function AdminSettings() {
   const openLangflowSetupModal = () => {
     setLangflowSetupStatus(null);
     setLangflowSetupPage("overview");
-    setLangflowSetupMcpUrl(defaultLangflowMcpUrl);
+    setLangflowSetupMcpUrlOverride(null);
     setShowLangflowSetupModal(true);
   };
 
@@ -1383,6 +1385,11 @@ function AdminSettings() {
         group: "General",
       },
       {
+        id: "sidebar-badge-settings",
+        label: "Sidebar Badges",
+        group: "User Interface",
+      },
+      {
         id: "attachment-limits-settings",
         label: "Attachment Limits",
         group: "System",
@@ -1545,6 +1552,8 @@ function AdminSettings() {
     };
   }
 
+  const badgeSettings = settingMeta(SIDEBAR_BADGE_SETTINGS_KEY);
+
   return (
     <AdminPageLayout
       title="Configuration Settings"
@@ -1630,6 +1639,33 @@ function AdminSettings() {
                       }
                     />
                   </section>
+                </div>
+
+                <div
+                  id="sidebar-badge-settings"
+                  className="scroll-mt-24 flex flex-col gap-6"
+                >
+                  <h2 className="text-heading-2 font-heading-2 text-default-font">
+                    User Interface
+                  </h2>
+                  <SidebarBadgeSettingsSection
+                    key={badgeSettings.value}
+                    value={badgeSettings.value}
+                    readOnly={badgeSettings.readOnly}
+                    onSave={async (configuration) => {
+                      const saved = await persistSetting(
+                        SIDEBAR_BADGE_SETTINGS_KEY,
+                        JSON.stringify(configuration),
+                        false,
+                        "JSON",
+                      );
+                      if (saved) {
+                        void queryClient.invalidateQueries({ queryKey: sidebarBadgeCountsKey });
+                        showToast("Sidebar badges updated", undefined, "success");
+                      }
+                      return saved;
+                    }}
+                  />
                 </div>
 
                 <div
@@ -1737,6 +1773,13 @@ function AdminSettings() {
                           ? "OIDC sign-in swaps the external token for the app's normal session cookie."
                           : "Enable OIDC to route sign-in through your external identity provider."
                       }
+                      isDarkTheme={isDarkTheme}
+                    />
+
+                    <StatusCallout
+                      variant="warning"
+                      title="Backend restart required"
+                      description={MCP_AUTH_RESTART_DESCRIPTION}
                       isDarkTheme={isDarkTheme}
                     />
 
@@ -3861,13 +3904,13 @@ function AdminSettings() {
                 <TextField
                   className="h-auto w-full flex-none"
                   label="Intercept MCP Streamable HTTP URL"
-                  helpText="This is automatically detected from the backend URL and defaults to /mcp/streamable/. Override it in advanced use cases, but leave it as is if you're not sure."
+                  helpText="Use the /mcp/streamable/ URL that Langflow can reach. Your deployment can provide a default."
                 >
                   <TextField.Input
                     placeholder={defaultLangflowMcpUrl}
                     value={langflowSetupMcpUrl}
                     onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
-                      setLangflowSetupMcpUrl(event.target.value)
+                      setLangflowSetupMcpUrlOverride(event.target.value)
                     }
                   />
                 </TextField>
@@ -4860,6 +4903,14 @@ function AdvancedCategorySection({
 
       {open && (
         <div className="flex flex-col gap-3 pb-4 pl-6">
+          {category === "mcp" && (
+            <StatusCallout
+              variant="warning"
+              title="Backend restart required"
+              description={MCP_AUTH_RESTART_DESCRIPTION}
+              isDarkTheme={isDarkTheme}
+            />
+          )}
           {catSettings.map((s) => (
             <AdvancedSettingRow key={s.key} setting={s} onSave={onSave} />
           ))}

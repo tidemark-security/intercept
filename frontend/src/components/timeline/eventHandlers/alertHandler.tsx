@@ -2,6 +2,7 @@ import type { TimelineItem } from '@/types/timeline';
 import type { AlertItem } from '@/types/generated/models/AlertItem';
 import { getTimelineIcon } from '@/utils/timelineIcons';
 import { convertNumericToAlertId } from '@/utils/caseHelpers';
+import { formatAlertStatusLabel, PRIORITY_LABELS } from '@/utils/statusLabels';
 
 import type { CardConfig, CardFactoryOptions } from '../TimelineCardFactory';
 
@@ -25,8 +26,27 @@ export function handleAlertItem(
       ? convertNumericToAlertId(item.alert_id)
       : item.alert_id;
 
+  const title = titleValue ? String(titleValue) : 'Alert';
+  const status = item.status ? formatAlertStatusLabel(item.status) : undefined;
+  const priority = item.priority ? PRIORITY_LABELS[item.priority] : undefined;
+  if (options.variant === 'row') {
+    return { rowSummary: [title, item.title, status, priority].filter(Boolean).join(' · ') };
+  }
+  if (options.variant === 'compact') {
+    return {
+      title,
+      line1: item.title || undefined,
+      line2: [status, priority].filter(Boolean).join(' · ') || undefined,
+      baseIcon: Icon ? <Icon /> : undefined,
+      system: 'default',
+      size: 'small',
+      actionButtons: options.actionButtons,
+      _item: item,
+    };
+  }
+
   return {
-    title: titleValue ? `${titleValue}` : 'Alert',
+    title,
     line1: item.title || 'Alert',
     line1Icon: <AlertCircle />,
     line2: item.alert_id?.toString() || undefined,

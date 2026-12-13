@@ -4,7 +4,6 @@ import { getTimelineIcon } from '@/utils/timelineIcons';
 
 import type { CardConfig, CardFactoryOptions } from '../TimelineCardFactory';
 
-import { Hash, Mail, User } from 'lucide-react';
 
 export function isEmailItem(item: TimelineItem): item is TimelineItem & EmailItem {
   return item.type === 'email';
@@ -18,19 +17,26 @@ export function handleEmailItem(
     throw new Error('Item is not an EmailItem');
   }
 
+  const subject = item.subject || 'Email';
+  const correspondents = [item.sender, item.recipient].filter(Boolean).join(' → ');
+  if (options.variant === 'row') {
+    return { rowSummary: [subject, correspondents].filter(Boolean).join(' · ') };
+  }
+
+  const compact = options.variant === 'compact';
   const Icon = getTimelineIcon('email');
 
   return {
-    title: item.subject ? `${item.subject}` : 'Email',
-    line1: item.sender || undefined,
-    line1Icon: item.sender ? <User /> : undefined,
-    line2: item.recipient || undefined,
-    line2Icon: item.recipient ? <Mail /> : undefined,
-    line3: item.message_id || undefined,
-    line3Icon: item.message_id ? <Hash /> : undefined,
+    title: subject,
+    line1: compact ? (item.sender && item.recipient ? correspondents : item.sender ? `From: ${item.sender}` : item.recipient ? `To: ${item.recipient}` : undefined) : undefined,
+    metadataItems: compact ? undefined : [
+      { key: 'from', label: 'From', value: item.sender },
+      { key: 'to', label: 'To', value: item.recipient },
+      { key: 'message', label: 'Message ID', value: item.message_id },
+    ],
     baseIcon: Icon ? <Icon /> : undefined,
     system: 'default',
-    size: options.size || 'large',
+    size: options.size || (compact ? 'small' : 'large'),
     actionButtons: options.actionButtons,
     _item: item,
   };

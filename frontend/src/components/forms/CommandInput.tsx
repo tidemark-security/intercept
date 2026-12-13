@@ -334,15 +334,15 @@ export const CommandInput = forwardRef<CommandInputRef, CommandInputProps>(
         )}
 
         {/* Multi-line Input Field with Icon */}
-        <div className="flex-1 relative" style={{ height: "40px" }}>
+        <div className="relative min-w-0 flex-1">
           {/* Placeholder to maintain space when floating */}
-          <div style={{ height: "40px" }} />
+          {floatOnExpand && <div style={{ height: "40px" }} />}
 
           {/* Container that floats above content when expanded */}
           <div
             className={`flex items-start gap-2 px-3 py-2 border border-solid border-neutral-border bg-default-background rounded-md transition-all focus-within:border-focus-border focus-within:ring-1 focus-within:ring-focus-border ${
-              shouldFloat ? "absolute bottom-0 left-0 right-0 shadow-lg z-10" : "absolute bottom-0 left-0 right-0"
-            }`}
+              floatOnExpand ? "absolute inset-x-0 bottom-0" : "relative"
+            } ${shouldFloat ? "z-10 shadow-lg" : ""}`}
             style={{
               minHeight: "40px",
             }}

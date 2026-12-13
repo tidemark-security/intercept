@@ -1,0 +1,47 @@
+.highlighted { --activity-hatch-color: theme("colors.accent-1-primary-blush"); }
+.flagged { --activity-hatch-color: theme("colors.accent-2-primary-blush"); }
+
+.highlighted, .flagged {
+  background-image: repeating-linear-gradient(45deg, var(--activity-hatch-color) 0 10px, transparent 10px 20px);
+}
+
+.rail {
+  inline-size: var(--timeline-rail-width);
+  background-color: var(--timeline-rail-color);
+  pointer-events: none;
+}
+
+.typeIcon { @apply relative z-[1] shrink-0; }
+.typeIcon svg { font-size: var(--timeline-glyph-size); }
+.tile {
+  border: 1px solid var(--timeline-icon-border, var(--timeline-rail-color));
+  background-color: var(--timeline-icon-fill, theme("colors.brand.1100"));
+}
+
+.tile svg { color: var(--timeline-icon-glyph, theme("colors.brand-primary")); }
+.tile.parentIcon { border-color: var(--timeline-guide-color); }
+
+.threadIcon {
+  --timeline-icon-border: var(--timeline-guide-color);
+  --timeline-icon-fill: theme("colors.accent-3.1100");
+  --timeline-icon-glyph: theme("colors.accent-3.400");
+}
+
+.flaggedIcon {
+  --timeline-icon-border: theme("colors.error.900");
+  --timeline-icon-fill: theme("colors.error.1100");
+  --timeline-icon-glyph: theme("colors.accent-2-primary");
+}
+
+.highlightedIcon {
+  --timeline-icon-border: theme("colors.accent-1.800");
+  --timeline-icon-fill: theme("colors.accent-1.1100");
+  --timeline-icon-glyph: theme("colors.accent-1-primary");
+}
+
+.flagMarker { @apply text-error-400; }
+.highlightMarker { @apply text-accent-1-primary; }
+.flagMarker, .highlightMarker { @apply shrink-0 self-center; }
+
+:global([data-theme="light"]) .flagMarker { @apply text-error-700; }
+:global([data-theme="light"]) .highlightMarker { @apply text-accent-1-800; }

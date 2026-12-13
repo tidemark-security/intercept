@@ -1,9 +1,12 @@
 "use client";
 
 import React from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { getApiErrorMessage } from "@/services/apiRequestError";
 import { ApiError } from "@/types/generated/core/ApiError";
 import { ApiKeysService } from "@/types/generated/services/ApiKeysService";
 import { AuthenticationService } from "@/types/generated/services/AuthenticationService";
+import { McpOauthService } from "@/types/generated/services/McpOauthService";
 import { Alert } from "@/components/feedback/Alert";
 import {
   ApiKeyCreatedContent,
@@ -12,23 +15,23 @@ import {
   PasskeySecurityCard,
 } from "@/components/auth";
 import { UserLinkTemplatesPanel } from "@/components/profile/UserLinkTemplatesPanel";
+import { PersonalThemeEditor } from "@/components/profile/PersonalThemeEditor";
 import { Button } from "@/components/buttons/Button";
 import { DropdownMenu } from "@/components/overlays/DropdownMenu";
 import { IconButton } from "@/components/buttons/IconButton";
 import { FormDrawer, ModalShell } from "@/components/overlays";
 import { SectionNavigation, type SectionNavigationItem } from "@/components/navigation";
 import { Select } from "@/components/forms/Select";
-import { Slider } from "@/components/forms/Slider";
 import { TextField } from "@/components/forms/TextField";
 import { DefaultPageLayout } from "@/components/layout/DefaultPageLayout";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useTimezonePreference } from "@/contexts/TimezoneContext";
 import { useToast } from "@/contexts/ToastContext";
+import { TimelineDensityPicker } from "@/components/timeline/TimelineDensityPicker";
 import { useSession } from "@/contexts/sessionContext";
-import { useVisualFilterPreference } from "@/contexts/VisualFilterContext";
+import { alertDetailPositions, useAlertDetailLayout, type AlertDetailPosition } from "@/hooks/useAlertDetailLayout";
 import { useBreakpoint } from "@/hooks/useBreakpoint";
 import type { ApiKeyCreateResponse } from "@/types/generated/models/ApiKeyCreateResponse";
-import type { ApiKeyRead } from "@/types/generated/models/ApiKeyRead";
 import type { PasskeyRead } from "@/types/generated/models/PasskeyRead";
 import {
   formatForDatetimeLocal,
@@ -39,9 +42,9 @@ import { formatAbsoluteTime } from "@/utils/dateFormatters";
 import type { ThemePreference } from "@/utils/themePreference";
 import type { TimezonePreference } from "@/utils/timezonePreference";
 import {
-  getVisualFilterLimits,
-  type VisualFilterPreference,
-} from "@/utils/visualFilterPreference";
+  allowedApiKeyScopesForRole,
+  type ApiKeyScope,
+} from "@/utils/apiKeyScopes";
 import { browserSupportsPasskeys, createPasskeyCredential } from "@/utils/webauthn";
 
 import {
@@ -59,18 +62,13 @@ import {
   Shield,
   Trash2,
 } from "lucide-react";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 
-const visualFilterLimits = getVisualFilterLimits();
-
-const visualFilterPreviewSwatches = [
-  { label: "Brand", variable: "--color-brand-primary-blush", textClass: "text-black" },
-  { label: "Text", variable: "--color-default-font" },
-  { label: "Subtext", variable: "--color-subtext-color" },
-  { label: "Border", variable: "--color-neutral-border" },
-  { label: "Accent 1", variable: "--color-accent-1-primary-blush", textClass: "text-black" },
-  { label: "Accent 2", variable: "--color-accent-2-primary-blush", textClass: "text-white" },
-  { label: "Accent 3", variable: "--color-accent-3-primary-blush", textClass: "text-white" },
-];
+const alertDetailPositionLabels: Record<AlertDetailPosition, string> = {
+  before: "Before",
+  embed: "Embed",
+  after: "After",
+};
 
 const formatDate = (dateValue?: string | null): string => {
   if (!dateValue) return "Never";
@@ -118,32 +116,62 @@ function ProfileSectionHeader({
   );
 }
 
+const securityListOptions = {
+  staleTime: 0,
+  gcTime: 0,
+  retry: (attempt: number, error: Error) =>
+    attempt < 2 && error instanceof ApiError && error.status === 503,
+  retryDelay: 1000,
+};
+
+function SecurityListError({ title, error, retry }: { title: string; error: Error; retry: () => void }) {
+  return (
+    <Alert role="alert" variant="error" title={title} description={getApiErrorMessage(error, title)}
+      actions={<Button variant="neutral-secondary" size="small" onClick={retry}>Retry</Button>} />
+  );
+}
+
 function ProfileManagement() {
+  useDocumentTitle("Profile");
   const { themePreference, setThemePreference, resolvedTheme } = useTheme();
   const isDarkTheme = resolvedTheme === "dark";
   const breakpoint = useBreakpoint();
-  const { localCredentialManagementAllowed = true } = useSession();
-  const { timezonePreference, setTimezonePreference } = useTimezonePreference();
   const {
-    visualFilterPreference,
-    setVisualFilterPreference,
-    resetVisualFilterPreference,
-  } = useVisualFilterPreference();
+    user,
+    saveTimelineDensity,
+    localCredentialManagementAllowed = true,
+    passwordLoginAllowed,
+    passkeyAllowed,
+    apiKeyAllowed,
+  } = useSession();
+  const { layout: alertDetailLayout, setTriage, setContext } = useAlertDetailLayout(user?.id);
+  const canManagePassword = passwordLoginAllowed ?? localCredentialManagementAllowed;
+  const canUsePasskeys = passkeyAllowed ?? localCredentialManagementAllowed;
+  const canCreateApiKeys = apiKeyAllowed ?? localCredentialManagementAllowed;
+  const availableApiKeyScopes = React.useMemo(
+    () => allowedApiKeyScopesForRole(user?.role),
+    [user?.role],
+  );
+  const { timezonePreference, setTimezonePreference } = useTimezonePreference();
   const { showToast } = useToast();
+  const densityMutation = useMutation({
+    mutationFn: saveTimelineDensity,
+    onError: () => showToast("Error", "Could not save your default timeline density.", "error"),
+  });
   const [currentPassword, setCurrentPassword] = React.useState("");
   const [newPassword, setNewPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
-  const [apiKeys, setApiKeys] = React.useState<ApiKeyRead[]>([]);
-  const [isLoadingApiKeys, setIsLoadingApiKeys] = React.useState(false);
   const [isCreatingApiKey, setIsCreatingApiKey] = React.useState(false);
+  const [createApiKeyError, setCreateApiKeyError] = React.useState<string | null>(null);
   const [showCreateApiKeyModal, setShowCreateApiKeyModal] = React.useState(false);
   const [apiKeyNameInput, setApiKeyNameInput] = React.useState("");
   const [apiKeyExpiresAtInput, setApiKeyExpiresAtInput] = React.useState("");
+  const [apiKeyScopes, setApiKeyScopes] = React.useState<ApiKeyScope[]>([
+    "api:read",
+  ]);
   const [createdApiKey, setCreatedApiKey] = React.useState<ApiKeyCreateResponse | null>(null);
   const [showCreatedApiKeyValue, setShowCreatedApiKeyValue] = React.useState(true);
   const [createdApiKeyCopied, setCreatedApiKeyCopied] = React.useState(false);
-  const [passkeys, setPasskeys] = React.useState<PasskeyRead[]>([]);
-  const [isLoadingPasskeys, setIsLoadingPasskeys] = React.useState(false);
   const [isRegisteringPasskey, setIsRegisteringPasskey] = React.useState(false);
   const [isRenamingPasskey, setIsRenamingPasskey] = React.useState(false);
   const [isChangingPassword, setIsChangingPassword] = React.useState(false);
@@ -157,8 +185,10 @@ function ProfileManagement() {
   const profileSectionNavigationItems = React.useMemo<SectionNavigationItem[]>(
     () => [
       { id: "profile-appearance", label: "Appearance", group: "Preferences" },
+      { id: "profile-alert-detail-layout", label: "Alert Detail Layout", group: "Preferences" },
       { id: "profile-password", label: "Password", group: "Security" },
       { id: "profile-api-keys", label: "API Keys", group: "Security" },
+      { id: "profile-mcp-clients", label: "MCP Clients", group: "Security" },
       { id: "profile-passkeys", label: "Passkeys", group: "Security" },
       {
         id: "profile-personal-link-templates",
@@ -175,43 +205,31 @@ function ProfileManagement() {
     "Profile Sections";
   const showDesktopToc = breakpoint === "desktop" || breakpoint === "ultrawide";
 
-  const loadPasskeys = React.useCallback(async () => {
-    setIsLoadingPasskeys(true);
-    try {
-      const items = await AuthenticationService.listOwnPasskeysApiV1AuthPasskeysGet();
-      setPasskeys(items);
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 403) {
-        setPasskeys([]);
-        return;
+  const { data: passkeys = [], isLoading: isLoadingPasskeys, error: passkeyError, refetch: loadPasskeys } = useQuery({
+    ...securityListOptions,
+    queryKey: ["profile", user?.id, "passkeys"],
+    enabled: Boolean(user),
+    queryFn: async () => {
+      try {
+        return await AuthenticationService.listOwnPasskeysApiV1AuthPasskeysGet();
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 403) return [];
+        throw error;
       }
-      showToast("Error", "Failed to load passkeys", "error");
-    } finally {
-      setIsLoadingPasskeys(false);
-    }
-  }, [showToast]);
-
-  const loadApiKeys = React.useCallback(async () => {
-    setIsLoadingApiKeys(true);
-    try {
-      const items = await ApiKeysService.listApiKeysApiV1ApiKeysGet({
-        includeRevoked: true,
-      });
-      setApiKeys(items);
-    } catch (error) {
-      showToast("Error", "Failed to load API keys", "error");
-    } finally {
-      setIsLoadingApiKeys(false);
-    }
-  }, [showToast]);
-
-  React.useEffect(() => {
-    loadPasskeys();
-  }, [loadPasskeys]);
-
-  React.useEffect(() => {
-    loadApiKeys();
-  }, [loadApiKeys]);
+    },
+  });
+  const { data: apiKeys = [], isLoading: isLoadingApiKeys, error: apiKeyError, refetch: loadApiKeys } = useQuery({
+    ...securityListOptions,
+    queryKey: ["profile", user?.id, "api-keys"],
+    enabled: Boolean(user),
+    queryFn: () => ApiKeysService.listApiKeysApiV1ApiKeysGet({ includeRevoked: true }),
+  });
+  const { data: mcpClients = [], isLoading: isLoadingMcpClients, error: mcpClientError, refetch: loadMcpClients } = useQuery({
+    ...securityListOptions,
+    queryKey: ["profile", user?.id, "mcp-clients"],
+    enabled: Boolean(user),
+    queryFn: () => McpOauthService.listConnectedMcpClientsApiV1McpOauthClientsGet(),
+  });
 
   const handleChangePassword = async () => {
     if (!currentPassword.trim() || !newPassword.trim() || !confirmPassword.trim()) {
@@ -252,12 +270,15 @@ function ProfileManagement() {
   }, []);
 
   const openCreateApiKeyModal = () => {
+    if (!canCreateApiKeys) return;
     const defaultExpiry = new Date();
     defaultExpiry.setDate(defaultExpiry.getDate() + 30);
     setApiKeyNameInput("");
     setApiKeyExpiresAtInput(
       normalizeDatetimeLocalValue(formatForDatetimeLocal(defaultExpiry), "display"),
     );
+    setApiKeyScopes(["api:read"]);
+    setCreateApiKeyError(null);
     setShowCreateApiKeyModal(true);
   };
 
@@ -265,6 +286,7 @@ function ProfileManagement() {
     setShowCreateApiKeyModal(false);
     setApiKeyNameInput("");
     setApiKeyExpiresAtInput("");
+    setApiKeyScopes(["api:read"]);
   };
 
   const closeCreatedApiKeyModal = () => {
@@ -274,23 +296,33 @@ function ProfileManagement() {
   };
 
   const handleCreateApiKey = async () => {
+    if (!canCreateApiKeys) {
+      setCreateApiKeyError("Local API key creation is disabled for this account");
+      return;
+    }
     if (!apiKeyNameInput.trim() || !apiKeyExpiresAtInput) {
-      showToast("Validation Error", "Name and expiration date are required", "error");
+      setCreateApiKeyError("Name and expiration date are required");
+      return;
+    }
+    if (apiKeyScopes.length === 0) {
+      setCreateApiKeyError("Select at least one API key permission");
       return;
     }
 
     const expiresAtDate = parseISO8601(apiKeyExpiresAtInput);
     if (!expiresAtDate) {
-      showToast("Validation Error", "Expiration date is invalid", "error");
+      setCreateApiKeyError("Expiration date is invalid");
       return;
     }
 
+    setCreateApiKeyError(null);
     setIsCreatingApiKey(true);
     try {
       const response = await ApiKeysService.createApiKeyApiV1ApiKeysPost({
         requestBody: {
           name: apiKeyNameInput.trim(),
           expires_at: expiresAtDate.toISOString(),
+          scopes: apiKeyScopes,
         },
       });
 
@@ -299,11 +331,7 @@ function ProfileManagement() {
       closeCreateApiKeyModal();
       await loadApiKeys();
     } catch (error) {
-      if (error instanceof ApiError) {
-        showToast("Error", error.body?.message || "Failed to create API key", "error");
-      } else {
-        showToast("Error", "Failed to create API key", "error");
-      }
+      setCreateApiKeyError(getApiErrorMessage(error, "Failed to create API key"));
     } finally {
       setIsCreatingApiKey(false);
     }
@@ -322,6 +350,17 @@ function ProfileManagement() {
     }
   };
 
+  const handleRevokeMcpClient = async (clientId: string) => {
+    try {
+      await McpOauthService.revokeConnectedMcpClientApiV1McpOauthClientsConsentIdDelete({
+        consentId: clientId,
+      });
+      await loadMcpClients();
+    } catch {
+      showToast("Error", "Failed to revoke MCP client", "error");
+    }
+  };
+
   const handleCopyApiKey = async (key: string) => {
     try {
       await navigator.clipboard.writeText(key);
@@ -333,6 +372,7 @@ function ProfileManagement() {
   };
 
   const openRegisterPasskeyModal = () => {
+    if (!canUsePasskeys) return;
     if (!browserSupportsPasskeys()) {
       showToast("Unsupported", "This browser does not support passkeys", "error");
       return;
@@ -487,13 +527,6 @@ function ProfileManagement() {
     }
   };
 
-  const updateVisualFilter = React.useCallback(
-    (patch: Partial<VisualFilterPreference>) => {
-      setVisualFilterPreference((previous) => ({ ...previous, ...patch }));
-    },
-    [setVisualFilterPreference],
-  );
-
   React.useEffect(() => {
     if (
       typeof window === "undefined" ||
@@ -606,13 +639,13 @@ function ProfileManagement() {
                 />
 
               <span className="text-body font-body text-subtext-color">
-                Choose how the app theme is applied on this device.
+                Appearance mode and colour changes apply on this device. Saved themes are available wherever you sign in.
               </span>
 
               <Select
                 className="h-auto w-full max-w-[320px]"
                 variant="filled"
-                label="Theme"
+                label="Appearance mode"
                 value={themePreference}
                 onValueChange={(value) => setThemePreference(value as ThemePreference)}
               >
@@ -620,6 +653,20 @@ function ProfileManagement() {
                 <Select.Item value="dark">Dark</Select.Item>
                 <Select.Item value="light">Light</Select.Item>
               </Select>
+
+              <fieldset className="flex w-full min-w-0 flex-col items-start gap-1">
+                <legend className="mb-1 text-caption-bold font-caption-bold text-default-font">Default timeline density</legend>
+                <TimelineDensityPicker
+                  value={densityMutation.isPending ? densityMutation.variables : user?.default_timeline_density ?? "full"}
+                  disabled={!user || densityMutation.isPending}
+                  onChange={density => densityMutation.mutate(density)}
+                />
+                <p className="text-caption font-caption text-subtext-color">
+                  Applies to alerts, cases, and tasks unless you’ve chosen a density for that entity in this browser.
+                </p>
+              </fieldset>
+
+              {user && <PersonalThemeEditor key={user.id} accountId={user.id} />}
 
               <Select
                 className="h-auto w-full max-w-[320px]"
@@ -632,158 +679,38 @@ function ProfileManagement() {
                 <Select.Item value="utc">UTC</Select.Item>
               </Select>
 
-              <div className="flex w-full max-w-3xl flex-col items-start gap-4 rounded-md border border-solid border-neutral-border bg-default-background px-4 py-4">
-                <div className="flex w-full items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <SlidersHorizontal className="text-heading-3 text-subtext-color" />
-                    <span className="text-caption-bold font-caption-bold text-default-font">
-                      Visual Filter
-                    </span>
-                  </div>
-                  <Button
-                    size="small"
-                    variant="neutral-secondary"
-                    onClick={resetVisualFilterPreference}
-                  >
-                    Reset
-                  </Button>
-                </div>
+              </section>
 
-                <span className="text-caption font-caption text-subtext-color">
-                  Tune hue shift, brightness, contrast, grayscale, and saturation for the full app on this device.
-                </span>
-
-                <div className="flex w-full flex-col items-start gap-2">
-                  <span className="text-caption-bold font-caption-bold text-default-font">Theme Colors Preview</span>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {visualFilterPreviewSwatches.map((swatch) => (
-                      <div
-                        key={swatch.label}
-                        className="flex h-8 min-w-[64px] items-center justify-center rounded border border-solid border-neutral-border px-2"
-                        style={{ backgroundColor: `rgb(var(${swatch.variable}))` }}
-                        title={swatch.label}
+              <section id="profile-alert-detail-layout" className={profileSectionClassName}>
+                <ProfileSectionHeader
+                  icon={<SlidersHorizontal className="text-[20px] text-subtext-color" />}
+                  title="Alert Detail Layout"
+                />
+                <p className="text-body font-body text-subtext-color">
+                  Choose where each panel appears relative to the alert information card.
+                  These preferences are saved in this browser for your account.
+                </p>
+                <div className="grid w-full max-w-2xl gap-4 sm:grid-cols-2">
+                  {[
+                    { label: "AI Triage Recommendation", value: alertDetailLayout.triage, onChange: setTriage },
+                    { label: "Analyst Context", value: alertDetailLayout.context, onChange: setContext },
+                  ].map(({ label, value, onChange }) => (
+                    <label key={label} className="flex min-w-0 flex-col gap-1">
+                      <span className="text-caption-bold font-caption-bold text-default-font">{label}</span>
+                      <select
+                        className="h-8 w-full rounded-md border border-neutral-border bg-neutral-100 px-3 text-body text-default-font focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-border"
+                        value={value}
+                        onChange={(event) => onChange(event.target.value)}
                       >
-                        <span
-                          className={`text-[11px] font-medium leading-none ${swatch.textClass ?? "text-neutral-0"}`}
-                        >
-                          {swatch.label}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                        {alertDetailPositions.map((position) => (
+                          <option key={position} value={position}>
+                            {alertDetailPositionLabels[position]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
                 </div>
-
-                <div className="flex w-full flex-col items-start gap-2">
-                  <span className="text-caption-bold font-caption-bold text-default-font">Hue Shift</span>
-                  <Slider
-                    value={[visualFilterPreference.hue]}
-                    min={visualFilterLimits.hue.min}
-                    max={visualFilterLimits.hue.max}
-                    step={1}
-                    onValueChange={(value) => updateVisualFilter({ hue: value[0] })}
-                  />
-                  <div className="flex w-full items-center justify-between">
-                    <span className="text-caption font-caption text-subtext-color">
-                      {visualFilterLimits.hue.min}deg
-                    </span>
-                    <span className="text-caption font-caption text-default-font">
-                      {visualFilterPreference.hue}deg
-                    </span>
-                    <span className="text-caption font-caption text-subtext-color">
-                      {visualFilterLimits.hue.max}deg
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex w-full flex-col items-start gap-2">
-                  <span className="text-caption-bold font-caption-bold text-default-font">Brightness</span>
-                  <Slider
-                    value={[visualFilterPreference.brightness]}
-                    min={visualFilterLimits.brightness.min}
-                    max={visualFilterLimits.brightness.max}
-                    step={1}
-                    onValueChange={(value) => updateVisualFilter({ brightness: value[0] })}
-                  />
-                  <div className="flex w-full items-center justify-between">
-                    <span className="text-caption font-caption text-subtext-color">
-                      {visualFilterLimits.brightness.min}%
-                    </span>
-                    <span className="text-caption font-caption text-default-font">
-                      {visualFilterPreference.brightness}%
-                    </span>
-                    <span className="text-caption font-caption text-subtext-color">
-                      {visualFilterLimits.brightness.max}%
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex w-full flex-col items-start gap-2">
-                  <span className="text-caption-bold font-caption-bold text-default-font">Contrast</span>
-                  <Slider
-                    value={[visualFilterPreference.contrast]}
-                    min={visualFilterLimits.contrast.min}
-                    max={visualFilterLimits.contrast.max}
-                    step={1}
-                    onValueChange={(value) => updateVisualFilter({ contrast: value[0] })}
-                  />
-                  <div className="flex w-full items-center justify-between">
-                    <span className="text-caption font-caption text-subtext-color">
-                      {visualFilterLimits.contrast.min}%
-                    </span>
-                    <span className="text-caption font-caption text-default-font">
-                      {visualFilterPreference.contrast}%
-                    </span>
-                    <span className="text-caption font-caption text-subtext-color">
-                      {visualFilterLimits.contrast.max}%
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex w-full flex-col items-start gap-2">
-                  <span className="text-caption-bold font-caption-bold text-default-font">Grayscale</span>
-                  <Slider
-                    value={[visualFilterPreference.grayscale]}
-                    min={visualFilterLimits.grayscale.min}
-                    max={visualFilterLimits.grayscale.max}
-                    step={1}
-                    onValueChange={(value) => updateVisualFilter({ grayscale: value[0] })}
-                  />
-                  <div className="flex w-full items-center justify-between">
-                    <span className="text-caption font-caption text-subtext-color">
-                      {visualFilterLimits.grayscale.min}%
-                    </span>
-                    <span className="text-caption font-caption text-default-font">
-                      {visualFilterPreference.grayscale}%
-                    </span>
-                    <span className="text-caption font-caption text-subtext-color">
-                      {visualFilterLimits.grayscale.max}%
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex w-full flex-col items-start gap-2">
-                  <span className="text-caption-bold font-caption-bold text-default-font">Saturation</span>
-                  <Slider
-                    value={[visualFilterPreference.saturation]}
-                    min={visualFilterLimits.saturation.min}
-                    max={visualFilterLimits.saturation.max}
-                    step={1}
-                    onValueChange={(value) => updateVisualFilter({ saturation: value[0] })}
-                  />
-                  <div className="flex w-full items-center justify-between">
-                    <span className="text-caption font-caption text-subtext-color">
-                      {visualFilterLimits.saturation.min}%
-                    </span>
-                    <span className="text-caption font-caption text-default-font">
-                      {visualFilterPreference.saturation}%
-                    </span>
-                    <span className="text-caption font-caption text-subtext-color">
-                      {visualFilterLimits.saturation.max}%
-                    </span>
-                  </div>
-                </div>
-
-              </div>
               </section>
             </div>
 
@@ -797,6 +724,15 @@ function ProfileManagement() {
                   title="Password"
                 />
 
+              {!canManagePassword ? (
+                <Alert
+                  variant="neutral"
+                  icon={<Shield />}
+                  title="Managed by SSO"
+                  description="Local password changes are disabled for this OIDC-linked account."
+                />
+              ) : null}
+
               <div className="flex w-full flex-col items-start gap-4">
                 <TextField
                   className="h-auto w-full flex-none"
@@ -805,6 +741,7 @@ function ProfileManagement() {
                 >
                   <TextField.Input
                     type="password"
+                    disabled={!canManagePassword}
                     placeholder="Enter current password"
                     value={currentPassword}
                     onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
@@ -820,6 +757,7 @@ function ProfileManagement() {
                 >
                   <TextField.Input
                     type="password"
+                    disabled={!canManagePassword}
                     placeholder="Enter new password"
                     value={newPassword}
                     onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
@@ -835,6 +773,7 @@ function ProfileManagement() {
                 >
                   <TextField.Input
                     type="password"
+                    disabled={!canManagePassword}
                     placeholder="Confirm new password"
                     value={confirmPassword}
                     onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
@@ -845,7 +784,11 @@ function ProfileManagement() {
               </div>
 
               <div className="flex w-full flex-col items-end gap-6">
-                <Button icon={<Key />} onClick={handleChangePassword} disabled={isChangingPassword}>
+                <Button
+                  icon={<Key />}
+                  onClick={handleChangePassword}
+                  disabled={isChangingPassword || !canManagePassword}
+                >
                   {isChangingPassword ? "Changing..." : "Change Password"}
                 </Button>
               </div>
@@ -856,9 +799,11 @@ function ProfileManagement() {
                   icon={<Key className="text-[20px] text-subtext-color" />}
                   title="API Keys"
                   action={
-                    <Button icon={<Plus />} onClick={openCreateApiKeyModal} disabled={isCreatingApiKey}>
-                      Create New API Key
-                    </Button>
+                    canCreateApiKeys ? (
+                      <Button icon={<Plus />} onClick={openCreateApiKeyModal} disabled={isCreatingApiKey}>
+                        Create New API Key
+                      </Button>
+                    ) : undefined
                   }
                 />
 
@@ -866,9 +811,20 @@ function ProfileManagement() {
                 API keys are for programmatic access to your account.
               </span>
 
+              {!canCreateApiKeys ? (
+                <Alert
+                  variant="neutral"
+                  icon={<Shield />}
+                  title="Managed by SSO"
+                  description="Local API key creation is disabled for this OIDC-linked account."
+                />
+              ) : null}
+
               <div className="flex w-full flex-col items-start gap-4">
                 {isLoadingApiKeys ? (
                   <span className="text-body font-body text-subtext-color">Loading API keys...</span>
+                ) : apiKeyError ? (
+                  <SecurityListError title="Could not load API keys" error={apiKeyError} retry={() => void loadApiKeys()} />
                 ) : apiKeys.length === 0 ? (
                   <span className="text-body font-body text-subtext-color">
                     No API keys registered yet.
@@ -882,6 +838,7 @@ function ProfileManagement() {
                     expiresAt={apiKey.expires_at}
                     lastUsedAt={apiKey.last_used_at}
                     revokedAt={apiKey.revoked_at}
+                    scopes={apiKey.scopes}
                     isExpired={isApiKeyExpired(apiKey.expires_at)}
                     formatDate={formatApiKeyDate}
                     onRevoke={() => handleRevokeApiKey(apiKey.id)}
@@ -890,12 +847,61 @@ function ProfileManagement() {
               </div>
             </section>
 
+              <section id="profile-mcp-clients" className={profileSectionClassName}>
+                <ProfileSectionHeader
+                  icon={<Link2 className="text-[20px] text-subtext-color" />}
+                  title="Connected MCP Clients"
+                />
+
+              <span className="text-body font-body text-subtext-color">
+                Browser-authorized MCP clients use your account permissions.
+              </span>
+
+              <div className="flex w-full flex-col items-start gap-4">
+                {isLoadingMcpClients ? (
+                  <span className="text-body font-body text-subtext-color">Loading MCP clients...</span>
+                ) : mcpClientError ? (
+                  <SecurityListError title="Could not load connected MCP clients" error={mcpClientError} retry={() => void loadMcpClients()} />
+                ) : mcpClients.length === 0 ? (
+                  <span className="text-body font-body text-subtext-color">
+                    No MCP clients connected yet.
+                  </span>
+                ) : mcpClients.map((client) => (
+                  <div
+                    key={client.id}
+                    className="flex w-full flex-wrap items-center gap-4 rounded-md border border-solid border-neutral-border bg-default-background px-4 py-4"
+                  >
+                    <div className="flex grow shrink basis-0 flex-col items-start gap-1">
+                      <span className="text-body-bold font-body-bold text-default-font">
+                        {client.client_name}
+                      </span>
+                      <span className="text-caption font-caption text-subtext-color break-all">
+                        {client.client_uri || client.client_id}
+                      </span>
+                      <span className="text-caption font-caption text-subtext-color">
+                        Last authorized {formatApiKeyDate(client.last_authorized_at)}
+                        {" · "}
+                        Last used {formatApiKeyDate(client.last_used_at)}
+                      </span>
+                    </div>
+                    <Button
+                      variant="destructive-secondary"
+                      icon={<Trash2 />}
+                      onClick={() => handleRevokeMcpClient(client.id)}
+                    >
+                      Revoke
+                    </Button>
+                  </div>
+                ))}
+              </div>
+              </section>
+
               <section id="profile-passkeys" className={profileSectionClassName}>
                 <ProfileSectionHeader
                   icon={<Fingerprint className="text-[20px] text-subtext-color" />}
                   title="Passkeys"
                   action={
-                    localCredentialManagementAllowed ? (
+                    canUsePasskeys ? (
                       <Button icon={<Plus />} onClick={openRegisterPasskeyModal} disabled={isRegisteringPasskey}>
                         {isRegisteringPasskey ? "Registering..." : "Register New Passkey"}
                       </Button>
@@ -908,9 +914,20 @@ function ProfileManagement() {
                 device biometrics or security key to sign in.
               </span>
 
+              {!canUsePasskeys ? (
+                <Alert
+                  variant="neutral"
+                  icon={<Shield />}
+                  title="Managed by SSO"
+                  description="Local passkey registration is disabled for this OIDC-linked account."
+                />
+              ) : null}
+
               <div className="flex w-full flex-col items-start gap-4">
                 {isLoadingPasskeys ? (
                   <span className="text-body font-body text-subtext-color">Loading passkeys...</span>
+                ) : passkeyError ? (
+                  <SecurityListError title="Could not load passkeys" error={passkeyError} retry={() => void loadPasskeys()} />
                 ) : passkeys.length === 0 ? (
                   <span className="text-body font-body text-subtext-color">
                     No passkeys registered yet.
@@ -949,7 +966,7 @@ function ProfileManagement() {
                 ))}
               </div>
 
-              {localCredentialManagementAllowed ? (
+              {canUsePasskeys ? (
                 <Alert
                   variant="neutral"
                   icon={<Shield />}
@@ -1064,17 +1081,26 @@ function ProfileManagement() {
             >
               Cancel
             </Button>
-            <Button className="flex-1" onClick={handleCreateApiKey} loading={isCreatingApiKey}>
+            <Button
+              className="flex-1"
+              onClick={handleCreateApiKey}
+              loading={isCreatingApiKey}
+              disabled={apiKeyScopes.length === 0}
+            >
               Create Key
             </Button>
           </div>
         }
       >
         <CreateApiKeyModalContent
+          error={createApiKeyError}
           keyName={apiKeyNameInput}
           expiresAt={apiKeyExpiresAtInput}
+          scopes={apiKeyScopes}
+          availableScopes={availableApiKeyScopes}
           onKeyNameChange={setApiKeyNameInput}
           onExpiresAtChange={setApiKeyExpiresAtInput}
+          onScopesChange={setApiKeyScopes}
           onCancel={closeCreateApiKeyModal}
           onSubmit={handleCreateApiKey}
           loading={isCreatingApiKey}

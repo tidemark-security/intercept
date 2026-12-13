@@ -1,3 +1,5 @@
+import { TimelineTable } from './TimelineTable';
+import { readTimelineDetail, storeTimelineDetail, timelineDetails, type TimelineDetail } from './timelineDetail';
 import React, { useState, useMemo, useRef } from 'react';
 import { EntityHeader, type SortOption, type SortDirection, type TimelineViewMode } from '@/components/entities/EntityHeader';
 import { QuickTerminal } from '@/components/forms/QuickTerminal';
@@ -11,23 +13,23 @@ import {
   saveLinkedEntityCollapseState,
   type LinkedEntityCollapseState,
 } from '@/components/timeline/linkedEntityCollapse';
-import { ReplyProvider } from '@/contexts/ReplyProvider';
-import { useReplyMode } from '@/contexts/ReplyContext';
+import { timelineFilterType, getTimelineItemLabel } from '@/utils/timelineMapping';
 import { usePresence } from '@/contexts/WebSocketContext';
 import { useBreakpointContext } from '@/contexts/BreakpointContext';
 import { useAutoScrollToTimelineItem, groupTimelineItems } from '@/components/timeline/timelineUtils';
 import { useResolvedLinkTemplates } from '@/hooks/useUserLinkTemplates';
 import { TriageRecommendationCard } from '@/components/triage/TriageRecommendationCard';
-import { TriageRequestCard } from '@/components/triage/TriageRequestCard';
 import { PicerlStage } from '@/components/misc/PicerlStage';
 // Import handlers to ensure they're registered
 import '@/components/timeline/eventHandlers';
-import type { UnifiedTimelineProps, UnifiedEntity } from './UnifiedTimeline.types';
+import type { UnifiedTimelineProps, UnifiedEntity, TimelineReplyDraft } from './UnifiedTimeline.types';
 import type { TimelineItem } from '@/types/timeline';
 import type { TimelineItemType } from '@/types/drafts';
 import type { AlertRead } from '@/types/generated/models/AlertRead';
+import type { AlertReadWithCase } from '@/types/generated/models/AlertReadWithCase';
 import type { AlertStatus } from '@/types/generated/models/AlertStatus';
 import InterceptLogo from '@/assets/Intercept-Green.svg';
+import { QueueSearchHighlightScope } from '@/components/search/QueueSearchHighlight';
 import InterceptLogoBlack from '@/assets/Intercept-Black.svg';
 import { ContextCard } from '@/components/cards/ContextCard';
 import { EntityMetadataCard } from '@/components/cards/EntityMetadataCard';
@@ -36,9 +38,9 @@ import { Dialog } from "@/components/overlays/Dialog";
 import { CarouselControl } from "@/components/navigation/CarouselControl";
 import { findTimelineItem } from "@/utils/timelineUtils";
 import { compareTimelineItems, getTimelineItems } from "@/utils/timelineHelpers";
+import { SessionContext } from '@/contexts/sessionContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { cn } from '@/utils/cn';
-import { formatPresenceText } from '@/utils/presenceText';
 import { PICERL_STAGES, type PICERLStage } from '@/types/caseRunbooks';
 import { Badge } from '@/components/data-display/Badge';
 import type { TaskRead } from '@/types/generated/models/TaskRead';
@@ -147,7 +149,8 @@ function SwimlaneTaskButton({
         entityId={entityId}
         entityType={entityType}
         sortBy={sortBy}
-        variant="super-compact"
+        variant="compact"
+        compactPreview
         hideReplies
       />
     </button>
@@ -356,6 +359,21 @@ function PICERLSwimlaneView({
     </div>
   );
 }
+
+function TimelinePlaceholder() {
+  const { resolvedTheme } = useTheme();
+  const logoSrc = resolvedTheme === 'dark' ? InterceptLogo : InterceptLogoBlack;
+
+  return (
+    <div
+      data-timeline-placeholder
+      className="flex grow shrink-0 basis-0 flex-col items-center justify-center gap-2 self-stretch rounded-md px-12 py-12"
+    >
+      <img className="flex-none" src={logoSrc} alt="Intercept Logo" />
+    </div>
+  );
+}
+
 /**
  * UnifiedTimeline - Displays entity details, timeline items, and quick terminal
  * 
@@ -387,34 +405,20 @@ function PICERLSwimlaneView({
  * ```
  */
 export function UnifiedTimeline(props: UnifiedTimelineProps) {
-  const { resolvedTheme } = useTheme();
-  const logoSrc = resolvedTheme === 'dark' ? InterceptLogo : InterceptLogoBlack;
-
-  // Don't render if no entity is selected
   if (props.selectedEntityId === null) {
-    return (
-      <div className="flex grow shrink-0 basis-0 flex-col items-center justify-center gap-2 self-stretch rounded-md px-12 py-12">
-        <img
-          className="flex-none"
-          src={logoSrc}
-          alt="Intercept Logo"
-        />
-      </div>
-    );
+    return <TimelinePlaceholder />;
   }
 
   return (
-    <ReplyProvider
-      entityId={props.selectedEntityId}
-      entityType={props.entityType}
-    >
+    <QueueSearchHighlightScope query={props.searchQuery ?? ""}>
       <UnifiedTimelineInner {...props} selectedEntityId={props.selectedEntityId} />
-    </ReplyProvider>
+    </QueueSearchHighlightScope>
   );
 }
 
 function UnifiedTimelineInner({
   entityDetail,
+  alertDetailLayout = { triage: "embed", context: "embed" },
   entityType,
   selectedEntityId,
   currentUser,
@@ -423,7 +427,6 @@ function UnifiedTimelineInner({
   users,
   usersLoading,
   isUpdating,
-  presenceText,
   isOverlayOpen = false,
   mode = 'editable',
   onFlagItem,
@@ -453,7 +456,7 @@ function UnifiedTimelineInner({
   onAiChatClick,
   onBackToList,
   scrollToItemId,
-  onReplyParentIdChange,
+  replyState,
   onAcceptTriageRecommendation,
   onRejectTriageRecommendation,
   onScrollToTimelineItem,
@@ -462,6 +465,7 @@ function UnifiedTimelineInner({
   isRejectingRecommendation,
   acceptRecommendationError,
   onRetryTriage,
+  onRerunTriage,
   onRequestTriage,
   isEnqueuingTriage,
   isTriageEnabled,
@@ -471,14 +475,15 @@ function UnifiedTimelineInner({
   const isDarkTheme = resolvedTheme === 'dark';
   const isCompactHeader = isMobile || isTablet;
   const presenceViewers = usePresence(entityType, selectedEntityId);
-  const resolvedPresenceText = useMemo(
-    () => presenceText ?? formatPresenceText(presenceViewers, entityType, currentUser),
-    [currentUser, entityType, presenceText, presenceViewers],
-  );
-  const logoSrc = isDarkTheme ? InterceptLogo : InterceptLogoBlack;
 
-  // Access reply context
-  const { activeReplyParentId, activeReplyDepth, enterReplyMode, exitReplyMode, isInReplyMode } = useReplyMode();
+  const localReplyState = useState<TimelineReplyDraft | null>(null);
+  const [reply, setReply] = replyState ?? localReplyState;
+  React.useEffect(() => setReply(null), [entityType, selectedEntityId, setReply]);
+  const replyTrigger = useRef<HTMLElement | null>(null);
+  const closeReply = React.useCallback(() => {
+    setReply(null);
+    replyTrigger.current?.focus({ preventScroll: true });
+  }, [setReply]);
 
   // Ref for the scrollable timeline items container (for scroll-based hide/show on mobile)
   const timelineScrollRef = useRef<HTMLDivElement>(null);
@@ -488,22 +493,19 @@ function UnifiedTimelineInner({
   const canReviewTriage = isEditable && !!onAcceptTriageRecommendation && !!onRejectTriageRecommendation;
   const canRequestTriage = isEditable && !!onRequestTriage;
 
-  // Notify parent component when reply parent ID changes
-  React.useEffect(() => {
-    onReplyParentIdChange?.(activeReplyParentId);
-  }, [activeReplyParentId, onReplyParentIdChange]);
-
+  const activeReplyParentId = reply?.parentId ?? null;
   // Handle Escape key to exit reply mode
   React.useEffect(() => {
+    if (!activeReplyParentId || isOverlayOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isInReplyMode()) {
-        exitReplyMode();
+      if (e.key === 'Escape') {
+        closeReply();
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isInReplyMode, exitReplyMode]);
+  }, [activeReplyParentId, isOverlayOpen, closeReply]);
 
   const headerLinkContext = useMemo<Record<string, unknown>>(() => ({
     surface: 'entity',
@@ -577,6 +579,36 @@ function UnifiedTimelineInner({
   const supportsGraphView = entityType === 'case' || entityType === 'task';
 
   // Timeline filter and sort state - defaults: Timestamp / Oldest first / All / Ungrouped
+  const detailKey = selectedEntityId == null ? null : `intercept.timeline-detail.${entityType}.${selectedEntityId}`;
+  const [detailChoice, setDetailChoice] = useState<{ key: string | null; value: TimelineDetail }>();
+  const defaultDetail = React.useContext(SessionContext)?.user?.default_timeline_density ?? 'full';
+  const rememberedDetail = useMemo(() => readTimelineDetail(detailKey, timelineDetails, defaultDetail), [detailKey, defaultDetail]);
+  const detail = detailChoice?.key === detailKey ? detailChoice.value : rememberedDetail;
+  const detailAnchor = useRef<{ id: string; top: number } | null>(null);
+
+  function changeTimelineDetail(value: TimelineDetail) {
+    const container = timelineScrollRef.current;
+    if (container && value !== detail) {
+      const top = container.getBoundingClientRect().top;
+      const item = Array.from(container.querySelectorAll('[id^="timeline-item-"]')).find(element =>
+        element.getBoundingClientRect().bottom > top);
+      if (item) detailAnchor.current = { id: item.id, top: item.getBoundingClientRect().top };
+    }
+    setDetailChoice({ key: detailKey, value });
+    storeTimelineDetail(detailKey, value);
+  }
+
+  React.useLayoutEffect(() => {
+    const anchor = detailAnchor.current;
+    const container = timelineScrollRef.current;
+    detailAnchor.current = null;
+    if (!anchor || !container) return;
+    const item = document.getElementById(anchor.id);
+    if (item && container.contains(item)) {
+      container.scrollTop += item.getBoundingClientRect().top - anchor.top;
+    }
+  }, [detail]);
+
   const [selectedType, setSelectedType] = useState<string | undefined>(undefined);
   const [selectedPICERLStage, setSelectedPICERLStage] = useState<PICERLStage | undefined>(undefined);
   const [sortBy, setSortBy] = useState<SortOption>('timestamp');
@@ -690,7 +722,7 @@ function UnifiedTimelineInner({
   // Filter and sort timeline items
   const filteredAndSortedItems = useMemo(() => {
     return sortedTimelineItems.filter((item) => {
-      if (selectedType && item.type !== selectedType) {
+      if (selectedType && timelineFilterType(item.type) !== selectedType) {
         return false;
       }
       if (selectedPICERLStage) {
@@ -730,8 +762,6 @@ function UnifiedTimelineInner({
     return Array.from(keys);
   }, [filteredAndSortedItems]);
 
-  const hasVisibleLinkedEntityCards = visibleLinkedEntityCollapseKeys.length > 0;
-
   React.useEffect(() => {
     if (entityType !== 'case' || selectedEntityId === null) {
       defaultCollapsedCaseIdRef.current = null;
@@ -749,130 +779,35 @@ function UnifiedTimelineInner({
     updateLinkedEntityCollapseState((current) => {
       const next = { ...current };
       visibleLinkedEntityCollapseKeys.forEach((key) => {
-        next[key] = true;
+        next[key] ??= true;
       });
       return next;
     });
   }, [entityType, selectedEntityId, updateLinkedEntityCollapseState, visibleLinkedEntityCollapseKeys]);
 
-  const collapseVisibleLinkedEntityCards = React.useCallback(() => {
-    updateLinkedEntityCollapseState((current) => {
-      const next = { ...current };
-      visibleLinkedEntityCollapseKeys.forEach((key) => {
-        next[key] = true;
-      });
-      return next;
-    });
-  }, [updateLinkedEntityCollapseState, visibleLinkedEntityCollapseKeys]);
+  const replyParent = activeReplyParentId
+    ? filteredAndSortedItems.find(item => item.id === activeReplyParentId)
+    : undefined;
 
-  const expandVisibleLinkedEntityCards = React.useCallback(() => {
-    updateLinkedEntityCollapseState((current) => {
-      const next = { ...current };
-      visibleLinkedEntityCollapseKeys.forEach((key) => {
-        next[key] = false;
-      });
-      return next;
-    });
-  }, [updateLinkedEntityCollapseState, visibleLinkedEntityCollapseKeys]);
+  React.useEffect(() => {
+    if (activeReplyParentId && (!replyParent || timelineViewMode !== 'timeline' || !isEditable)) setReply(null);
+  }, [activeReplyParentId, replyParent, timelineViewMode, isEditable, setReply]);
 
-  // Helper function to calculate reply depth for a timeline item
-  const calculateReplyDepth = (item: TimelineItem, items: TimelineItem[]): number => {
-    let depth = 0;
-    let currentParentId = item.parent_id;
-
-    // Walk up the parent chain (max 6 iterations for safety)
-    while (currentParentId && depth < 6) {
-      const parent = items.find((i) => i.id === currentParentId);
-      if (!parent) break;
-      depth++;
-      currentParentId = parent.parent_id;
+  function handleReply(itemId: string) {
+    const root = filteredAndSortedItems.find(item => item.id === itemId || findTimelineItem(item.replies, itemId));
+    if (!root?.id) return;
+    const parentId = root.id;
+    const trigger = document.activeElement;
+    if (trigger instanceof HTMLElement) {
+      const menuTriggerId = trigger.closest('[role="menu"]')?.getAttribute('aria-labelledby');
+      replyTrigger.current = menuTriggerId ? document.getElementById(menuTriggerId) : trigger;
     }
-
-    return depth;
-  };
-
-
-  // Reply handler
-  const handleReply = React.useCallback((itemId: string) => {
-    if (isReadOnly) return;
-
-    const allItems = getTimelineItems(entityDetail);
-    if (allItems.length === 0) return;
-
-    const findItemById = (targetId: string, items: TimelineItem[]): TimelineItem | null => {
-      for (const item of items) {
-        if (item.id === targetId) return item;
-
-        const itemReplies = getTimelineItems({ timeline_items: item.replies ?? null });
-        if (itemReplies.length > 0) {
-          const found = findItemById(targetId, itemReplies);
-          if (found) return found;
-        }
-      }
-      return null;
-    };
-
-    const findRootParent = (item: TimelineItem, items: TimelineItem[]): TimelineItem => {
-      if (!item.parent_id) return item;
-
-      let current = item;
-      let iterations = 0;
-      while (current.parent_id && iterations < 6) {
-        const parent = findItemById(current.parent_id, items);
-        if (!parent) break;
-        current = parent;
-        iterations++;
-      }
-
-      return current;
-    };
-
-    // Recursively search for the item (could be nested reply)
-    const item = findItemById(itemId, allItems);
-    if (!item) return;
-
-    // For Slack-style threading: always reply to the root parent, not the nested item
-    const rootParent = findRootParent(item, allItems);
-    const depth = calculateReplyDepth(item, allItems);
-
-    // Enter reply mode with the ROOT parent ID (so all replies are siblings under the same parent)
-    enterReplyMode(rootParent.id || itemId, depth);
-  }, [entityDetail, enterReplyMode, isReadOnly]);
-
-  // Reply submission handler (wraps existing onQuickTerminalSubmit)
-  const handleReplySubmit = React.useCallback(async (text: string) => {
-    if (!onQuickTerminalSubmit) return;
-
-    if (!activeReplyParentId) {
-      // Not in reply mode, use normal handler
-      await onQuickTerminalSubmit(text);
-      return;
-    }
-
-    // In reply mode - submit as reply with parent_id
-    await onQuickTerminalSubmit(text, activeReplyParentId);
-
-    // Keep reply mode active for additional replies
-    // User can press Escape or click Cancel to exit
-  }, [activeReplyParentId, onQuickTerminalSubmit]);
-
-  // Wrap slash command handler to include parent_id context
-  const handleSlashCommand = React.useCallback((itemType: TimelineItemType) => {
-    // Store the current parent_id in the callback so RightDock can access it
-    // This is necessary because onSlashCommand opens RightDock in the parent page
-    // which doesn't have direct access to reply context
-    onSlashCommand?.(itemType);
-  }, [onSlashCommand]);
-
-  // Wrap add note handler to include parent_id context
-  const handleAddNote = React.useCallback(() => {
-    onAddNote?.();
-  }, [onAddNote]);
-
-  // Wrap menu item select handler to include parent_id context
-  const handleMenuItemSelect = React.useCallback((itemType: TimelineItemType) => {
-    onMenuItemSelect?.(itemType);
-  }, [onMenuItemSelect]);
+    setReply(current => ({
+      parentId,
+      text: current?.parentId === parentId && !current.submitting ? current.text : '',
+      focusRequest: (current?.focusRequest ?? 0) + 1,
+    }));
+  }
 
   // Delete confirmation state
   const [deleteConfirmItemIds, setDeleteConfirmItemIds] = useState<string[]>([]);
@@ -946,15 +881,7 @@ function UnifiedTimelineInner({
 
   // If no entity selected, show placeholder
   if (!selectedEntityId) {
-    return (
-      <div className="flex grow shrink-0 basis-0 flex-col items-center justify-center gap-2 self-stretch rounded-md px-12 py-12">
-        <img
-          className="flex-none"
-          src={logoSrc}
-          alt="Intercept Logo"
-        />
-      </div>
-    );
+    return <TimelinePlaceholder />;
   }
 
   // Determine available item types based on entity type
@@ -972,6 +899,8 @@ function UnifiedTimelineInner({
       'email',
       'network_traffic',
       'process',
+      'process_tree',
+      'ai_agent',
       'registry_change',
       'ttp',
     ]
@@ -986,6 +915,8 @@ function UnifiedTimelineInner({
         'email',
         'network_traffic',
         'process',
+        'process_tree',
+        'ai_agent',
         'registry_change',
         'ttp',
         'forensic_artifact',
@@ -1002,10 +933,48 @@ function UnifiedTimelineInner({
         'email',
         'network_traffic',
         'process',
+        'process_tree',
+        'ai_agent',
         'registry_change',
         'ttp',
         'forensic_artifact',
       ];
+
+  const canCompose = isEditable && onQuickTerminalSubmit && onSlashCommand && onAddNote && onMenuItemSelect;
+  const replyEditor = reply && !reply.submitting && replyParent && canCompose ? {
+    parentId: reply.parentId,
+    content: <InlineReplyTerminal
+      key={reply.parentId}
+      parentLabel={getTimelineItemLabel(replyParent.type || 'note')}
+      focusRequest={reply.focusRequest}
+      onCancel={closeReply}
+      entityId={selectedEntityId}
+      entityType={entityType}
+      parentItemId={reply.parentId}
+      inputValue={reply.text}
+      onInputChange={text => setReply(current => current === reply ? { ...current, text } : current)}
+      onSubmitNote={async (text, parentId) => {
+        // Remove the editor before the optimistic reply becomes the last item in the thread.
+        const pending = { ...reply, submitting: true };
+        setReply(pending);
+        try {
+          await onQuickTerminalSubmit(text, parentId);
+          setReply(current => current === pending ? null : current);
+        } catch (error) {
+          setReply(current => current === pending ? reply : current);
+          throw error;
+        }
+      }}
+      onSlashCommand={onSlashCommand}
+      onAddNote={onAddNote}
+      onMenuItemSelect={onMenuItemSelect}
+      disabled={isEntityClosed}
+      isSubmitting={isSubmittingNote}
+      suppressGlobalSlashFocus={suppressGlobalSlashFocus}
+    />,
+  } : undefined;
+
+  const isGraphView = supportsGraphView && timelineViewMode === 'graph';
 
   return (
     <div className="flex h-full w-full flex-col items-start">
@@ -1033,7 +1002,7 @@ function UnifiedTimelineInner({
           users={users}
           isLoadingUsers={usersLoading}
           isUpdating={isUpdating}
-          presenceText={resolvedPresenceText}
+          presenceViewers={presenceViewers}
           onAssignToMe={onAssignToMe}
           onAssignToUser={onAssignToUser}
           onUnassign={onUnassign}
@@ -1070,9 +1039,8 @@ function UnifiedTimelineInner({
           picerlStages={hasPICERLStages ? PICERL_STAGES : []}
           selectedPICERLStage={selectedPICERLStage}
           onPICERLStageChange={hasPICERLStages ? setSelectedPICERLStage : undefined}
-          hasLinkedEntityCards={hasVisibleLinkedEntityCards}
-          onCollapseLinkedEntityCards={collapseVisibleLinkedEntityCards}
-          onExpandLinkedEntityCards={expandVisibleLinkedEntityCards}
+          timelineDetail={timelineViewMode === 'timeline' ? detail : undefined}
+          onTimelineDetailChange={changeTimelineDetail}
           showBackButton={!!onBackToList}
           onBackClick={onBackToList}
           scrollContainerRef={timelineScrollRef}
@@ -1086,6 +1054,7 @@ function UnifiedTimelineInner({
         aria-label={`${entityType} timeline content`}
         className={cn(
           'flex w-full grow shrink-0 basis-0 flex-col items-start',
+          timelineViewMode === 'timeline' && '[container:timeline-list/inline-size]',
           timelineViewMode === 'graph'
             ? 'min-h-0 overflow-hidden p-0'
             : timelineViewMode === 'swimlane'
@@ -1094,7 +1063,7 @@ function UnifiedTimelineInner({
         )}
       >
         {isLoading ? (
-          <div className="flex w-full h-full items-center justify-center">
+          <div role="status" className="flex w-full h-full items-center justify-center">
             <span className="text-body font-body text-subtext-color">Loading {entityType} details...</span>
           </div>
         ) : error ? (
@@ -1102,7 +1071,7 @@ function UnifiedTimelineInner({
             <span className="text-body font-body text-error-color">Error loading {entityType} details</span>
           </div>
         ) : entityDetail ? (
-          supportsGraphView && timelineViewMode === 'graph' ? (
+          isGraphView ? (
             <TimelineGraphView
               items={sortedTimelineItems}
               selectedType={selectedType}
@@ -1121,50 +1090,48 @@ function UnifiedTimelineInner({
               {(() => {
                 const timelineItems = getTimelineItems(entityDetail);
                 const hasTimelineItems = timelineItems.length > 0;
+                const alert = entityType === 'alert' ? entityDetail as AlertReadWithCase : null;
+                const requestTriage = isTriageEnabled && !isEntityClosed && canRequestTriage ? onRequestTriage : undefined;
+                const standalonePanelClassName = cn(
+                  "mt-0 rounded-md border px-4 py-3",
+                  isDarkTheme ? "bg-neutral-0" : "bg-neutral-50",
+                );
+                const triage = alert && (alert.triage_recommendation || requestTriage) ? (
+                  <TriageRecommendationCard
+                    recommendation={alert.triage_recommendation}
+                    className={alertDetailLayout.triage === "embed" ? undefined : standalonePanelClassName}
+                    onRequest={requestTriage}
+                    onAccept={onAcceptTriageRecommendation || (() => { })}
+                    onReject={onRejectTriageRecommendation || (() => { })}
+                    onRetry={canReviewTriage ? onRetryTriage : undefined}
+                    onRerun={canReviewTriage && isTriageEnabled ? onRerunTriage : undefined}
+                    hasCurrentContext={Boolean(alert.context?.total_count)}
+                    onNavigateToCase={onNavigateToCase}
+                    isAccepting={isAcceptingRecommendation}
+                    isRejecting={isRejectingRecommendation}
+                    acceptError={acceptRecommendationError}
+                    isRetrying={isEnqueuingTriage}
+                    canReview={canReviewTriage}
+                  />
+                ) : null;
+                const context = alert?.context?.items?.length ? (
+                  <ContextCard
+                    context={alert.context}
+                    className={alertDetailLayout.context === "embed" ? undefined : standalonePanelClassName}
+                  />
+                ) : null;
 
                 return (
                   <div className={cn(
                     "flex w-full flex-col items-start",
                     timelineViewMode === 'swimlane' && "h-full min-h-0",
                   )}>
-                    {/* Triage Recommendation Card (Alerts only) */}
-                    {entityType === 'alert' && (entityDetail as AlertRead).triage_recommendation && (
-                      <div className="flex w-full px-6 pt-6 mobile:px-2 mobile:pt-2">
-                        <TriageRecommendationCard
-                          recommendation={(entityDetail as AlertRead).triage_recommendation!}
-                          onAccept={onAcceptTriageRecommendation || (() => { })}
-                          onReject={onRejectTriageRecommendation || (() => { })}
-                          onRetry={canReviewTriage ? onRetryTriage : undefined}
-                          onNavigateToCase={onNavigateToCase}
-                          isAccepting={isAcceptingRecommendation}
-                          isRejecting={isRejectingRecommendation}
-                          acceptError={acceptRecommendationError}
-                          isRetrying={isEnqueuingTriage}
-                          canReview={canReviewTriage}
-                        />
+                    {((triage && alertDetailLayout.triage === "before") || (context && alertDetailLayout.context === "before")) && (
+                      <div className="flex w-full flex-col gap-6 px-6 pt-6 mobile:gap-2 mobile:px-2 mobile:pt-2">
+                        {alertDetailLayout.triage === "before" && triage}
+                        {alertDetailLayout.context === "before" && context}
                       </div>
                     )}
-
-                    {/* Triage Request Card (Alerts only - when no recommendation exists and triage is enabled) */}
-                    {entityType === 'alert' &&
-                      !(entityDetail as AlertRead).triage_recommendation &&
-                      isTriageEnabled &&
-                      !isEntityClosed &&
-                      canRequestTriage && (
-                        <div className="flex w-full px-6 pt-6 mobile:px-2 mobile:pt-2">
-                          <TriageRequestCard
-                            onRequestTriage={onRequestTriage}
-                            isEnqueuing={isEnqueuingTriage}
-                          />
-                        </div>
-                      )}
-
-                    {entityType === 'alert' && Array.isArray((entityDetail as AlertRead).context?.items) && (entityDetail as AlertRead).context!.items!.length > 0 ? (
-                      <div className="flex w-full px-6 pt-6 mobile:px-2 mobile:pt-2">
-                        <ContextCard context={(entityDetail as AlertRead).context} />
-                      </div>
-                    ) : null}
-
                     {/* Entity Metadata Card */}
                     <div className="flex w-full px-6 pt-6 mobile:px-2 mobile:pt-2">
                       <EntityMetadataCard
@@ -1172,8 +1139,20 @@ function UnifiedTimelineInner({
                         entityType={entityType}
                         isLoading={isLoading}
                         onUpdateTags={onUpdateTags}
+                        beforeDescription={(
+                          <>
+                            {alertDetailLayout.triage === "embed" && triage}
+                            {alertDetailLayout.context === "embed" && context}
+                          </>
+                        )}
                       />
                     </div>
+                    {((triage && alertDetailLayout.triage === "after") || (context && alertDetailLayout.context === "after")) && (
+                      <div className="flex w-full flex-col gap-6 px-6 pt-6 mobile:gap-2 mobile:px-2 mobile:pt-2">
+                        {alertDetailLayout.triage === "after" && triage}
+                        {alertDetailLayout.context === "after" && context}
+                      </div>
+                    )}
 
                     {/* Timeline Items */}
                     <div className={cn(
@@ -1192,53 +1171,47 @@ function UnifiedTimelineInner({
                         />
                       ) : hasTimelineItems && filteredAndSortedItems.length > 0 ? (
                         (() => {
-                          // Conditionally group timeline items based on groupSimilar toggle
-                          if (groupSimilar) {
-                            const groupedItems = groupTimelineItems(filteredAndSortedItems);
-
-                            return groupedItems.map((group) => (
-                              <TimelineItemRenderer
-                                key={group.item.id}
-                                item={group.item}
-                                items={group.items}
-                                index={group.index}
-                                total={filteredAndSortedItems.length}
-                                entityId={selectedEntityId}
-                                entityType={entityType}
+                          const itemActions = {
+                            onFlag: isEditable ? onFlagItem : undefined,
+                            onHighlight: isEditable ? onHighlightItem : undefined,
+                            onEdit: isEditable ? onEditItem : undefined,
+                            onEditLinkedTask: isEditable ? onEditLinkedTask : undefined,
+                            onDelete: isEditable ? handleInternalDelete : undefined,
+                            onReply: canCompose && !isEntityClosed ? handleReply : undefined,
+                            onLinkedEntityCollapseChange: handleLinkedEntityCollapseChange,
+                          };
+                          if (detail === 'row') {
+                            return (
+                              <TimelineTable
+                                key={detailKey}
+                                items={filteredAndSortedItems}
+                                context={{ entityId: selectedEntityId, entityType, linkedEntityCollapseState }}
                                 sortBy={sortBy}
-                                onFlag={isEditable ? onFlagItem : undefined}
-                                onHighlight={isEditable ? onHighlightItem : undefined}
-                                onEdit={isEditable ? onEditItem : undefined}
-                                onEditLinkedTask={isEditable ? onEditLinkedTask : undefined}
-                                onDelete={isEditable ? handleInternalDelete : undefined}
-                                onDeleteBatch={isEditable ? handleInternalBatchDelete : undefined}
-                                onReply={isEditable ? handleReply : undefined}
-                                linkedEntityCollapseState={linkedEntityCollapseState}
-                                onLinkedEntityCollapseChange={handleLinkedEntityCollapseChange}
+                                actions={itemActions}
+                                replyEditor={replyEditor}
                               />
-                            ));
-                          } else {
-                            // Render items without grouping
-                            return filteredAndSortedItems.map((item, index) => (
-                              <TimelineItemRenderer
-                                key={item.id}
-                                item={item}
-                                index={index}
-                                total={filteredAndSortedItems.length}
-                                entityId={selectedEntityId}
-                                entityType={entityType}
-                                sortBy={sortBy}
-                                onFlag={isEditable ? onFlagItem : undefined}
-                                onHighlight={isEditable ? onHighlightItem : undefined}
-                                onEdit={isEditable ? onEditItem : undefined}
-                                onEditLinkedTask={isEditable ? onEditLinkedTask : undefined}
-                                onDelete={isEditable ? handleInternalDelete : undefined}
-                                onReply={isEditable ? handleReply : undefined}
-                                linkedEntityCollapseState={linkedEntityCollapseState}
-                                onLinkedEntityCollapseChange={handleLinkedEntityCollapseChange}
-                              />
-                            ));
+                            );
                           }
+                          const groups = groupSimilar
+                            ? groupTimelineItems(filteredAndSortedItems).map(group => group.items)
+                            : filteredAndSortedItems.map(item => [item]);
+                          return groups.map(([item, ...members], index) => (
+                            <TimelineItemRenderer
+                              key={item.id}
+                              item={item}
+                              items={members.length ? [item, ...members] : undefined}
+                              index={index}
+                              total={groups.length}
+                              entityId={selectedEntityId}
+                              entityType={entityType}
+                              sortBy={sortBy}
+                              variant={detail}
+                              linkedEntityCollapseState={linkedEntityCollapseState}
+                              onDeleteBatch={isEditable ? handleInternalBatchDelete : undefined}
+                              replyEditor={replyEditor}
+                              {...itemActions}
+                            />
+                          ));
                         })()
                       ) : hasTimelineItems && filteredAndSortedItems.length === 0 ? (
                         <div className="flex w-full h-full items-center justify-center pt-4">
@@ -1282,9 +1255,10 @@ function UnifiedTimelineInner({
       )}
 
       {/* Quick Terminal for rapid note-taking (hide when in reply mode) */}
-      {isEditable && !isInReplyMode() && onQuickTerminalSubmit && onSlashCommand && onAddNote && onMenuItemSelect && (
-        <div className="flex w-full items-start gap-4 p-6 mobile:p-2 border-t border-solid border-neutral-border">
+      {canCompose && (
+        <div hidden={!!reply} className={cn(!reply && "flex", "w-full items-start gap-4 p-6 mobile:p-2 border-t border-solid border-neutral-border")}>
           <QuickTerminal
+            key={detailKey}
             entityId={selectedEntityId}
             entityType={entityType}
             availableItemTypes={availableItemTypes}
@@ -1296,32 +1270,10 @@ function UnifiedTimelineInner({
             isSubmitting={isSubmittingNote}
             showAiChatButton={showAiChatButton}
             onAiChatClick={onAiChatClick}
-            enableGlobalSlashFocus={true}
+            enableGlobalSlashFocus={!reply}
             suppressGlobalSlashFocus={suppressGlobalSlashFocus}
             onPasteFiles={onPasteFiles}
             variant={timelineViewMode === 'swimlane' && entityType === 'case' ? 'task-create' : 'default'}
-          />
-        </div>
-      )}
-
-      {/* Inline Reply Terminal (show when in reply mode) */}
-      {isEditable && isInReplyMode() && activeReplyParentId && onQuickTerminalSubmit && onSlashCommand && onAddNote && onMenuItemSelect && (
-        <div className="flex w-full items-start gap-4 p-6 mobile:p-2 border-t border-solid border-neutral-border">
-          <InlineReplyTerminal
-            entityId={selectedEntityId}
-            entityType={entityType}
-            parentItemId={activeReplyParentId}
-            parentItemType="item"
-            replyDepth={activeReplyDepth}
-            onSlashCommand={onSlashCommand}
-            onSubmitNote={handleReplySubmit}
-            onAddNote={onAddNote}
-            onMenuItemSelect={onMenuItemSelect}
-            onCancel={exitReplyMode}
-            disabled={isEntityClosed}
-            isSubmitting={isSubmittingNote}
-            enableGlobalSlashFocus={true}
-            suppressGlobalSlashFocus={suppressGlobalSlashFocus}
           />
         </div>
       )}

@@ -1,14 +1,17 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
-import { useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
+import { normalizeQueueSearch } from "@/utils/queueSearch";
 import { useViewTransitionNavigate } from '@/hooks/useViewTransitionNavigate';
 import { DefaultPageLayout } from "@/components/layout/DefaultPageLayout";
 import { ThreeColumnLayout } from "@/components/layout/ThreeColumnLayout";
 import { getPersistedCollapsedState, getPersistedWidth, persistCollapsedState } from "@/components/layout/ColumnRail";
+import type { TimelineReplyDraft } from "@/components/timeline/UnifiedTimeline.types";
 import { UnifiedTimeline } from "@/components/timeline/UnifiedTimeline";
 import { RightDock } from '@/components/layout/RightDock';
 import { useCaseDetail } from "@/hooks/useCaseDetail";
+import { formatEntityTitle, useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { convertHumanIdToNumeric } from "@/utils/caseHelpers";
 import { useUsers } from "@/hooks/useUsers";
 import { useUpdateCase } from "@/hooks/useUpdateCase";
@@ -46,6 +49,8 @@ import { AiChat } from "@/components/ai";
  * @returns The Case Detail page component
  */
 function CaseDetailPage() {
+  const { search, hash } = useLocation();
+  const searchQuery = normalizeQueueSearch(new URLSearchParams(search).get("search") ?? "");
   const { humanId } = useParams<{ humanId: string }>();
   const navigate = useViewTransitionNavigate();
   const { user, isAuditor } = useSession();
@@ -102,8 +107,8 @@ function CaseDetailPage() {
   // Track newly created item for auto-scrolling
   const [scrollToItemId, setScrollToItemId] = useState<string | null>(null);
   
-  // Track active reply parent ID from UnifiedTimeline for RightDock
-  const [replyParentId, setReplyParentId] = useState<string | null>(null);
+  const replyState = useState<TimelineReplyDraft | null>(null);
+  const [reply, setReply] = replyState;
 
   // Automatically adjust visible columns based on screen size, dock state, and AI pane state
   useEffect(() => {
@@ -139,6 +144,8 @@ function CaseDetailPage() {
     isLoading: isLoadingDetail,
     error: detailError,
   } = useCaseDetail(selectedCaseId, { includeLinkedTimelines: true });
+
+  useDocumentTitle(formatEntityTitle(caseDetail?.human_id ?? humanId, caseDetail?.title));
 
   // Check if the error is a 404
   const is404Error = detailError && (
@@ -181,6 +188,12 @@ function CaseDetailPage() {
   });
 
 
+
+  // The browser can resolve the fragment before the case timeline has rendered.
+  useAutoScroll({
+    elementId: hash.startsWith('#timeline-item-') ? hash.slice(1) : null,
+    enabled: !!caseDetail,
+  });
 
   // Auto-scroll to newly created timeline item
   useAutoScroll({
@@ -247,6 +260,7 @@ function CaseDetailPage() {
       updateCaseMutation.mutate({
         status: 'CLOSED',
         tags: payload.tags,
+        closure_summary: payload.note,
       });
     };
 
@@ -418,7 +432,10 @@ function CaseDetailPage() {
   }, [selectedCaseId, caseDetail?.status, updateCaseMutation, handleUnassign]);
 
   const handleBackToList = () => {
-    navigate('/cases');
+    const params = new URLSearchParams(search);
+    params.delete("scrollTo");
+    const query = params.toString();
+    navigate(query ? `/cases?${query}` : '/cases');
   };
 
   // Custom column config for Case Detail page - standardized left column width
@@ -461,6 +478,7 @@ function CaseDetailPage() {
   return (
     <DefaultPageLayout priority={caseDetail?.priority || undefined}>
       <ThreeColumnLayout
+        floatingPanes={{ mode: "narrow", labels: { left: "AI Assistant pane", center: "Case detail" } }}
         leftColumn={
           <AiChat
             contextType="case"
@@ -473,6 +491,7 @@ function CaseDetailPage() {
         centerColumn={
           <div className="relative flex h-full w-full">
             <UnifiedTimeline
+              searchQuery={searchQuery}
               entityDetail={caseDetail ?? null}
               entityType="case"
               selectedEntityId={selectedCaseId}
@@ -508,7 +527,7 @@ function CaseDetailPage() {
               onAiChatClick={handleToggleAiPane}
               onBackToList={handleBackToList}
               scrollToItemId={scrollToItemId}
-              onReplyParentIdChange={setReplyParentId}
+              replyState={replyState}
             />
           </div>
         }
@@ -519,10 +538,13 @@ function CaseDetailPage() {
               isOpen={dockOpen}
               itemType={dockItemType}
               onClose={handleDockClose}
-              onItemCreated={handleItemCreated}
+              onItemCreated={(itemId) => {
+                if (!dockEditMode && reply) setReply(current => current?.parentId === reply.parentId ? null : current);
+                handleItemCreated(itemId);
+              }}
               editMode={dockEditMode}
               itemData={dockItemData}
-              parentItemId={replyParentId}
+              parentItemId={reply?.parentId}
               pendingFiles={pendingFiles}
               onPendingFilesConsumed={clearPendingFiles}
             />
@@ -534,6 +556,7 @@ function CaseDetailPage() {
         onVisibleColumnsChange={setVisibleColumns}
         columnConfig={caseDetailColumnConfig}
         showLeftRail={breakpoint !== 'mobile'}
+        leftRailLabel="Resize assistant pane"
         leftRailCollapsed={aiPaneCollapsed}
         onLeftRailToggle={handleToggleAiPane}
         leftColumnWidth={aiPaneWidth}

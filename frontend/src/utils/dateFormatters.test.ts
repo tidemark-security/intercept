@@ -10,6 +10,7 @@ import {
   formatHourOfDayForPreference,
   getHourOfDayForPreference,
 } from './dateFormatters';
+import { getDateRangeLabel } from './dateFilters';
 
 describe('dateFormatters', () => {
   beforeEach(() => {
@@ -139,5 +140,30 @@ describe('dateFormatters', () => {
       expect(formatHourOfDayForPreference(null, 'local')).toBe('');
       expect(getHourOfDayForPreference(undefined, 'utc')).toBeNull();
     });
+  });
+});
+
+describe('getDateRangeLabel', () => {
+  const start = '2026-06-08T09:00:00Z';
+  const end = '2026-06-08T13:30:00Z';
+
+  it('keeps the existing label for rolling presets', () => {
+    expect(getDateRangeLabel({ start, end, preset: '-7d' }, 'utc')).toBe('Last 7 days');
+  });
+
+  it('labels both rolling bounds independently', () => {
+    expect(getDateRangeLabel({ start: '-365d', end: '-3d', preset: 'custom' }, 'utc'))
+      .toBe('365 days ago – 3 days ago');
+    expect(getDateRangeLabel({ start: '-1hr', end: 'now' }, 'local')).toBe('1 hour ago – Now');
+  });
+
+  it('includes times for a fixed range within one day', () => {
+    expect(getDateRangeLabel({ start, end, preset: 'custom' }, 'utc'))
+      .toBe('Jun 8, 2026, 9:00 AM – 1:30 PM');
+  });
+
+  it('labels ranges with only one bound', () => {
+    expect(getDateRangeLabel({ start, end: '' }, 'utc')).toBe('From Jun 8, 2026');
+    expect(getDateRangeLabel({ start: '', end }, 'utc')).toBe('Until Jun 8, 2026');
   });
 });

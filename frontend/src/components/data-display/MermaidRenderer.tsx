@@ -5,6 +5,7 @@ import { Button } from '@/components/buttons/Button';
 import { IconButton } from '@/components/buttons/IconButton';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useFullscreenViewer } from '@/hooks/useFullscreenViewer';
+import { TimelineViewerAction } from '@/components/timeline/TimelineFullscreenAction';
 import { FullscreenViewer } from '@/components/overlays/FullscreenViewer';
 
 interface MermaidRendererProps {
@@ -461,14 +462,16 @@ const MermaidRenderer: React.FC<MermaidRendererProps> = ({ code, isStreaming = f
             title="Download SVG"
             onClick={handleDownload}
           />
-          <IconButton
-            size="small"
-            variant="neutral-tertiary"
-            icon={<Expand />}
-            aria-label="Maximize Mermaid diagram"
-            title="Maximize diagram"
-            onClick={viewer.open}
-          />
+          <TimelineViewerAction label="Mermaid diagram" onOpen={viewer.openFrom}>
+            <IconButton
+              size="small"
+              variant="neutral-tertiary"
+              icon={<Expand />}
+              aria-label="Maximize Mermaid diagram"
+              title="Maximize diagram"
+              onClick={viewer.open}
+            />
+          </TimelineViewerAction>
         </div>
 
         <div className="overflow-x-auto" data-testid="mermaid-diagram">
@@ -480,6 +483,7 @@ const MermaidRenderer: React.FC<MermaidRendererProps> = ({ code, isStreaming = f
       </div>
 
       <FullscreenViewer
+        returnFocus={viewer.returnFocus}
         open={viewer.isOpen}
         onOpenChange={viewer.setIsOpen}
         title="Mermaid diagram viewer"

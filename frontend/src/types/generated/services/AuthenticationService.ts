@@ -15,6 +15,7 @@ import type { PasskeyRead } from '../models/PasskeyRead';
 import type { PasskeyRenameRequest } from '../models/PasskeyRenameRequest';
 import type { PasswordChangeRequest } from '../models/PasswordChangeRequest';
 import type { PasswordResetTokenRequest } from '../models/PasswordResetTokenRequest';
+import type { TimelineDensityPreference } from '../models/TimelineDensityPreference';
 import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
 import { request as __request } from '../core/request';
@@ -235,6 +236,26 @@ export class AuthenticationService {
         });
     }
     /**
+     * Set Default Timeline Density
+     * @returns void
+     * @throws ApiError
+     */
+    public static setDefaultTimelineDensity({
+        requestBody,
+    }: {
+        requestBody: TimelineDensityPreference,
+    }): CancelablePromise<void> {
+        return __request(OpenAPI, {
+            method: 'PUT',
+            url: '/api/v1/auth/preferences/timeline-density',
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
      * Change Password
      * Change password for the authenticated user.
      *
@@ -332,9 +353,13 @@ export class AuthenticationService {
     public static finishOidcLoginApiV1AuthOidcCallbackGet({
         code,
         state,
+        error,
+        errorDescription,
     }: {
-        code: string,
-        state: string,
+        code?: (string | null),
+        state?: (string | null),
+        error?: (string | null),
+        errorDescription?: (string | null),
     }): CancelablePromise<any> {
         return __request(OpenAPI, {
             method: 'GET',
@@ -342,6 +367,8 @@ export class AuthenticationService {
             query: {
                 'code': code,
                 'state': state,
+                'error': error,
+                'error_description': errorDescription,
             },
             errors: {
                 422: `Validation Error`,

@@ -37,6 +37,7 @@ const sessionValue: SessionContextValue = {
   refreshSession: vi.fn(),
   resolveError: vi.fn(),
   acknowledgeLockout: vi.fn(),
+  saveTimelineDensity: vi.fn(),
   setMustChangePassword: vi.fn(),
   isAdmin: true,
   isAnalyst: true,

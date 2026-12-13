@@ -45,17 +45,22 @@ export function handleObservableItem(
     throw new Error('Item is not an ObservableItem');
   }
 
-  const Icon = getTimelineIcon('observable');
   const typeDisplay = formatObservableType(item.observable_type);
-  const IconComponent = Icon ? <Icon /> : undefined;
+  const title = item.observable_value || 'Observable';
+  if (options.variant === 'row') {
+    return {
+      rowSummary: item.observable_type ? `${title} · ${typeDisplay}` : title,
+    };
+  }
+  const Icon = getTimelineIcon('observable');
 
   return {
-    title: item.observable_value ? `${item.observable_value}` : 'Observable',
+    title,
     line1: typeDisplay,
     line1Icon: <Tag />,
-    baseIcon: IconComponent,
+    baseIcon: Icon ? <Icon /> : undefined,
     system: 'default',
-    size: options.size || 'large',
+    size: options.variant === 'compact' ? 'small' : options.size || 'large',
     actionButtons: options.actionButtons,
     _item: item,
   };

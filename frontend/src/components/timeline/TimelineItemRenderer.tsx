@@ -1,15 +1,23 @@
+import { Priority } from '@/components/misc/Priority';
+import { State } from '@/components/misc/State';
+import { taskStatusToUIState, alertStatusToUIState, caseStatusToUIState, priorityToUIPriority } from '@/utils/statusHelpers';
+import { DeletedTimelineItem, getDeletedItemAction } from './DeletedTimelineItem';
+import { getTimelineThread, readTimelineDetail, storeTimelineDetail, timelineItemAuthor, type TimelineThreadEntry } from './timelineDetail';
+import { TimelineThreadGuide } from './TimelineThreadGuide';
+import threadStyles from './TimelineThreadGuide.module.css';
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useTheme } from '@/contexts/ThemeContext';
 import { ActivityItem } from '@/components/data-display/ActivityItem';
-import { BaseCard } from '@/components/cards/BaseCard';
+import { TimelineCard } from './TimelineCard';
+import { TimelineItemActions } from './TimelineItemActions';
+import { convertTaskNumericToHumanId } from '@/utils/humanIdHelpers';
 import { Badge } from '@/components/data-display/Badge';
-import { AlertCard } from '@/components/timeline/AlertCard';
 import { AlertCardContent } from '@/components/timeline/AlertCardContent';
 import { TaskCardContent } from '@/components/timeline/TaskCardContent';
 import { CaseCardContent } from '@/components/timeline/CaseCardContent';
-import { Priority } from '@/components/misc/Priority';
-import { State } from '@/components/misc/State';
+import { AIAgentSessionCard } from './AIAgentSessionCard';
+import { AIAgentActivityCard } from '@/components/timeline/AIAgentActivityCard';
 import { TimelineDescriptionBlock } from '@/components/timeline/TimelineDescriptionBlock';
 import { GoogleWorkspaceEnrichmentBlock } from '@/components/timeline/GoogleWorkspaceEnrichmentBlock';
 import { MaxMindEnrichmentBlock } from '@/components/timeline/MaxMindEnrichmentBlock';
@@ -19,37 +27,33 @@ import {
   getLinkedEntityCollapseKey,
   type LinkedEntityCollapseState,
 } from '@/components/timeline/linkedEntityCollapse';
-import MarkdownContent from '@/components/data-display/MarkdownContent';
-import { createTimelineCard } from '@/components/timeline/TimelineCardFactory';
+import { createTimelineCard, hasHandler } from '@/components/timeline/TimelineCardFactory';
 import type { TimelineItem } from '@/types/timeline';
 import type { AlertRead } from '@/types/generated/models/AlertRead';
 import type { AlertStatus } from '@/types/generated/models/AlertStatus';
 import type { TaskRead } from '@/types/generated/models/TaskRead';
 import type { TaskStatus } from '@/types/generated/models/TaskStatus';
+import type { TimelineActivityKind } from '@/types/generated/models/TimelineActivityKind';
 import type { CaseRead } from '@/types/generated/models/CaseRead';
 import type { CaseStatus } from '@/types/generated/models/CaseStatus';
-import type { Priority as PriorityType } from '@/types/generated/models/Priority';
 import {
   getTimelineItemIcon,
   getTimelineItemAction,
   getTimelineItemLabel,
 } from '@/utils/timelineMapping';
-import { compareTimelineItems, getTimelineItems } from '@/utils/timelineHelpers';
-import { isAlertItem, isDeletedItem, isNoteItem, isTaskItem } from '@/types/timeline';
+import { isAIAgentSessionItem, isAIAgentItem, isAlertItem, isDeletedItem, isNoteItem, isTaskItem } from '@/types/timeline';
 import type { CaseItem } from '@/types/generated/models/CaseItem';
 import { convertNumericToAlertId, convertNumericToHumanId } from '@/utils/caseHelpers';
-import {
-  alertStatusToUIState,
-  caseStatusToUIState,
-  priorityToUIPriority,
-  taskStatusToUIState,
-} from '@/utils/statusHelpers';
 import { useEnqueueItemEnrichment } from '@/hooks/useEnqueueItemEnrichment';
 import { cn } from '@/utils/cn';
 
 import { IconButton } from '@/components/buttons/IconButton';
 
-import { ArrowRight, Bot, Maximize2, MessageSquareReply as ReplyIcon, Minimize2, Pencil, RefreshCw } from 'lucide-react';
+import {
+  ArrowRight, ArrowRightLeft, Bot, CircleCheck, ClipboardCheck, CopyX, Link2, ListChecks,
+  LoaderCircle, LockKeyhole, RefreshCw,
+  UserRound, ZoomIn, ZoomOut, type LucideIcon,
+} from 'lucide-react';
 import { Tooltip } from '@/components/overlays/Tooltip';
 import {
   isTimelineItemEnrichmentActive,
@@ -57,29 +61,29 @@ import {
   isTimelineItemEnrichmentFailed,
 } from './timelineUtils';
 
-const TIMELINE_ITEM_MAX_WIDTH_CLASS = 'max-w-[1024px]';
-
-type TaskTimelineItemWithRunbookMetadata = TimelineItem & {
-  picerl_stage?: TaskRead['picerl_stage'];
-  source_runbook?: number | null;
-  case_id?: number | null;
-  updated_at?: string;
-  source_timeline_items?: TaskRead['timeline_items'];
-};
-
-function getTaskRunbookMetadata(item: TimelineItem): Pick<TaskRead, 'picerl_stage' | 'source_runbook'> {
-  const taskItem = item as TaskTimelineItemWithRunbookMetadata;
-
-  return {
-    picerl_stage: taskItem.picerl_stage ?? null,
-    source_runbook: taskItem.source_runbook ?? null,
-  };
-}
 /**
  * Type guard for CaseItem
  */
 function isCaseItem(item: TimelineItem): item is TimelineItem & CaseItem {
   return item.type === 'case';
+}
+
+function ExpandableCompactItem({ storageKey, children }: {
+  storageKey: string;
+  children: (variant: 'compact' | 'full', toggle: React.ReactNode) => React.ReactNode;
+}) {
+  const [variant, setVariant] = React.useState(() => readTimelineDetail(storageKey, ['compact', 'full'], 'compact'));
+  const expanded = variant === 'full';
+  const label = expanded ? 'Collapse item details' : 'Expand item details';
+  return children(variant, <IconButton
+    size="small" variant="neutral-tertiary" aria-label={label} title={label} aria-expanded={expanded}
+    icon={expanded ? <ZoomOut /> : <ZoomIn />}
+    onClick={() => {
+      const next = expanded ? 'compact' : 'full';
+      setVariant(next);
+      storeTimelineDetail(storageKey, next);
+    }}
+  />);
 }
 
 /**
@@ -95,9 +99,9 @@ function getItemDetailHref(item: TimelineItem): string | null {
   }
   if (isTaskItem(item)) {
     // TaskItem has task_human_id directly
-    const taskItem = item as TimelineItem & { task_human_id?: string | null };
-    if (taskItem.task_human_id) {
-      return `/tasks/${taskItem.task_human_id}`;
+    const taskItem = item;
+    if (taskItem.task_human_id || taskItem.task_id) {
+      return `/tasks/${taskItem.task_human_id || convertTaskNumericToHumanId(taskItem.task_id!)}`;
     }
   }
   return null;
@@ -138,23 +142,25 @@ function mergeTags(...tagGroups: string[][]): string[] {
   return merged;
 }
 
-function isAutomationNote(item: TimelineItem): boolean {
-  if (!isNoteItem(item)) {
-    return false;
+const NOTE_ACTIVITIES: Record<TimelineActivityKind, { label: string; icon: LucideIcon }> = {
+  status_changed: { label: 'Status changed', icon: ArrowRightLeft },
+  closed_as_duplicate: { label: 'Closed as duplicate', icon: CopyX },
+  assignee_changed: { label: 'Assignee changed', icon: UserRound },
+  linked_to_case: { label: 'Linked to case', icon: Link2 },
+  alert_resolved: { label: 'Alert resolved', icon: CircleCheck },
+  closed_with_case: { label: 'Closed with case', icon: LockKeyhole },
+  runbook_applied: { label: 'Runbook applied', icon: ListChecks },
+  recommendation_applied: { label: 'Recommendation applied', icon: ClipboardCheck },
+  automation_started: { label: 'Automation started', icon: Bot },
+  automation_completed: { label: 'Automation completed', icon: Bot },
+  automation_failed: { label: 'Automation failed', icon: Bot },
+};
+
+function getNoteActivity(item: TimelineItem) {
+  const kind = isNoteItem(item) ? item.activity_kind : null;
+  if (kind && Object.prototype.hasOwnProperty.call(NOTE_ACTIVITIES, kind)) {
+    return NOTE_ACTIVITIES[kind];
   }
-
-  const creator = item.created_by?.trim().toLowerCase();
-  const tags = getTimelineTags(item).map(tag => tag.toLowerCase());
-
-  return (
-    !creator ||
-    ['api_user', 'automation', 'langflow', 'system', 'tidemark_ai'].includes(creator) ||
-    tags.some(tag => tag.startsWith('automation-') || ['automation', 'bulk-action', 'enrichment', 'status-change', 'system'].includes(tag))
-  );
-}
-
-function getTimelineActorLabel(item: TimelineItem): string {
-  return isAutomationNote(item) ? 'system' : item.created_by || 'System';
 }
 
 function getLinkedEntityDescription(item: TimelineItem): string | undefined {
@@ -169,56 +175,19 @@ function withEnrichmentBlocks(
   footerChildren?: React.ReactNode
 ): React.ReactNode {
   return (
-    <div className="flex w-full flex-1 flex-col gap-3">
+    <>
       {bodyChildren}
       <CrossCaseObservableEnrichmentBlock item={item} />
       <GoogleWorkspaceEnrichmentBlock item={item} />
       <MaxMindEnrichmentBlock item={item} />
       <ServiceNowEnrichmentBlock item={item} />
       {footerChildren}
-    </div>
+    </>
   );
 }
 
 function isLinkedTimelineType(type: TimelineItem['type'] | undefined): boolean {
   return type === 'alert' || type === 'case' || type === 'task';
-}
-
-function getTimelineTypeDisplayLabel(type: string | undefined): string {
-  if (!type) {
-    return 'item';
-  }
-
-  const mappedLabel = getTimelineItemLabel(type);
-  if (mappedLabel !== 'Event') {
-    return mappedLabel.toLowerCase();
-  }
-
-  return type
-    .replace(/^_+/, '')
-    .split('_')
-    .filter(Boolean)
-    .join(' ') || 'item';
-}
-
-function getIndefiniteArticle(value: string): 'a' | 'an' {
-  return /^[aeiou]/i.test(value.trim()) ? 'an' : 'a';
-}
-
-function getDeletedItemAction(item: TimelineItem): string {
-  if (!isDeletedItem(item)) {
-    return 'deleted an item';
-  }
-
-  const itemLabel = getTimelineTypeDisplayLabel(item.original_type);
-  return `deleted ${getIndefiniteArticle(itemLabel)} ${itemLabel}`;
-}
-
-function sortRepliesForDisplay(items: TimelineItem[]): TimelineItem[] {
-  return items
-    .map((item, index) => ({ item, index }))
-    .sort((left, right) => compareTimelineItems(left.item, right.item) || left.index - right.index)
-    .map(({ item }) => item);
 }
 
 function getDeletedItemTimestamp(item: TimelineItem): string | null {
@@ -229,117 +198,8 @@ function getDeletedItemTimestamp(item: TimelineItem): string | null {
   return item.original_timestamp || item.original_created_at || item.deleted_at || null;
 }
 
-function formatTimestampForCompact(value: string | null | undefined): string {
-  if (!value) {
-    return 'No timestamp';
-  }
-
-  return new Date(value).toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
 function normalizeTaskStatus(status: unknown): TaskStatus {
   return status === 'IN_PROGRESS' || status === 'DONE' ? status : 'TODO';
-}
-
-function flattenReplies(items: TimelineItem[]): TimelineItem[] {
-  const flattened: TimelineItem[] = [];
-
-  const traverse = (currentItems: TimelineItem[]) => {
-    for (const currentItem of sortRepliesForDisplay(currentItems)) {
-      flattened.push(currentItem);
-      const nestedReplies = getTimelineItems({ timeline_items: currentItem.replies ?? null });
-      if (nestedReplies.length > 0) {
-        traverse(nestedReplies);
-      }
-    }
-  };
-
-  traverse(items);
-  return flattened;
-}
-
-function collectItemIds(items: TimelineItem[], targetSet: Set<string>): void {
-  for (const currentItem of items) {
-    if (currentItem.id) {
-      targetSet.add(currentItem.id);
-    }
-
-    const nestedReplies = getTimelineItems({ timeline_items: currentItem.replies ?? null });
-    if (nestedReplies.length > 0) {
-      collectItemIds(nestedReplies, targetSet);
-    }
-  }
-}
-
-function isCurrentEntityTimelineItem(
-  currentItem: TimelineItem,
-  options: { entityId: number | null; entityType?: 'alert' | 'case' | 'task' },
-): boolean {
-  if (options.entityId === null) {
-    return false;
-  }
-
-  if (options.entityType === 'alert' && isAlertItem(currentItem)) {
-    return currentItem.alert_id === options.entityId;
-  }
-
-  if (options.entityType === 'case' && isCaseItem(currentItem)) {
-    return currentItem.case_id === options.entityId;
-  }
-
-  if (options.entityType === 'task' && isTaskItem(currentItem)) {
-    return currentItem.task_id === options.entityId;
-  }
-
-  return false;
-}
-
-function omitCurrentEntityTimelineItems(
-  items: TimelineItem[],
-  options: { entityId: number | null; entityType?: 'alert' | 'case' | 'task' },
-): TimelineItem[] {
-  const filterItems = (currentItems: TimelineItem[]): { items: TimelineItem[]; changed: boolean } => {
-    let changed = false;
-    const filteredItems: TimelineItem[] = [];
-
-    for (const currentItem of currentItems) {
-      if (isCurrentEntityTimelineItem(currentItem, options)) {
-        changed = true;
-        continue;
-      }
-
-      const nestedReplies = getTimelineItems({ timeline_items: currentItem.replies ?? null });
-      if (nestedReplies.length === 0) {
-        filteredItems.push(currentItem);
-        continue;
-      }
-
-      const filteredReplies = filterItems(nestedReplies);
-      if (!filteredReplies.changed) {
-        filteredItems.push(currentItem);
-        continue;
-      }
-
-      changed = true;
-      filteredItems.push({
-        ...currentItem,
-        replies: Object.fromEntries(
-          filteredReplies.items
-            .filter((reply): reply is TimelineItem & { id: string } => !!reply.id)
-            .map((reply) => [reply.id, reply])
-        ),
-      } as TimelineItem);
-    }
-
-    return { items: filteredItems, changed };
-  };
-
-  return filterItems(items).items;
 }
 
 function clearCardLines(
@@ -358,58 +218,6 @@ function clearCardLines(
   if (options.clearCharacterFlags) {
     cardConfig.characterFlags = undefined;
   }
-}
-
-function renderNoteCard(
-  currentItem: TimelineItem,
-  options: {
-    entityId: number | null;
-    entityType?: 'alert' | 'case' | 'task';
-    compactPreview?: boolean;
-    isGrouped?: boolean;
-    itemKey?: React.Key;
-  }
-): React.ReactNode {
-  const isAutomation = isAutomationNote(currentItem);
-  const currentTags = getTimelineTags(currentItem);
-  const noteDescription = hasText(currentItem.description) ? currentItem.description : null;
-  const noteCardConfig = createTimelineCard(currentItem, {
-    size: 'x-large',
-    alertId: options.entityId,
-    entityType: options.entityType,
-    resolveLinkTemplates: true,
-  });
-  const { children: cardChildren, actionButtons: cardActionButtons, ...baseCardProps } = noteCardConfig;
-  const shouldRenderFooter = !!noteDescription || currentTags.length > 0 || !!cardActionButtons;
-  const footer = shouldRenderFooter ? (
-    <TimelineDescriptionBlock actionButtons={cardActionButtons} tags={currentTags} className="mt-auto">
-      {noteDescription ? <MarkdownContent content={noteDescription} /> : null}
-    </TimelineDescriptionBlock>
-  ) : null;
-
-  clearCardLines(baseCardProps);
-  baseCardProps.title = isAutomation ? 'Automation note' : 'Analyst note';
-  baseCardProps.baseIcon = isAutomation ? <Bot /> : baseCardProps.baseIcon;
-  baseCardProps.size = 'x-large';
-  baseCardProps.system = 'default';
-  baseCardProps.className = cn(
-    baseCardProps.className,
-    'min-h-0 w-full',
-    TIMELINE_ITEM_MAX_WIDTH_CLASS,
-    !isAutomation && 'border-neutral-1000',
-    options.compactPreview && 'max-w-none !border-0 !bg-transparent',
-    options.isGrouped && 'flex-1 self-stretch min-w-40',
-  );
-  baseCardProps.enableCopyInteractions = false;
-
-  return (
-    <BaseCard key={options.itemKey} {...baseCardProps}>
-      <div className="flex w-full flex-1 flex-col gap-3">
-        {cardChildren}
-        {footer}
-      </div>
-    </BaseCard>
-  );
 }
 
 function buildEntityTitle(
@@ -439,30 +247,33 @@ function getSourceEntityDisplayLabel(item: TimelineItem): 'Alert' | 'Task' | 'Ca
   return 'Case';
 }
 
-function getLinkedEntityState(item: TimelineItem): React.ComponentProps<typeof State>['state'] | null {
-  const status = (item as TimelineItem & { status?: string | null }).status;
-
-  if (!status) {
-    return null;
-  }
-
-  if (isAlertItem(item)) {
-    return alertStatusToUIState(status as AlertStatus) as React.ComponentProps<typeof State>['state'];
-  }
-
-  if (isTaskItem(item)) {
-    return taskStatusToUIState(status as TaskStatus) as React.ComponentProps<typeof State>['state'];
-  }
-
-  if (isCaseItem(item)) {
-    return caseStatusToUIState(status as CaseStatus) as React.ComponentProps<typeof State>['state'];
-  }
-
-  return null;
-}
-
 function getLinkedEntityUpdatedAt(item: TimelineItem): string | null {
   return (item as TimelineItem & { updated_at?: string | null }).updated_at || item.created_at || null;
+}
+
+function getLinkedTaskData(item: TimelineItem): TaskRead | null {
+  if (!isTaskItem(item)) return null;
+
+  const task = item as typeof item & { case_id?: number | null; source_timeline_items?: TaskRead['timeline_items'] };
+  return {
+    id: item.task_id || 0,
+    human_id: item.task_human_id || '',
+    title: item.title || item.task_human_id || 'Task',
+    description: getLinkedEntityDescription(item) ?? item.description ?? null,
+    priority: item.priority ?? undefined,
+    status: normalizeTaskStatus(item.status),
+    created_at: item.created_at || '',
+    updated_at: getLinkedEntityUpdatedAt(item) || '',
+    assignee: item.assignee ?? null,
+    due_date: item.due_date ?? null,
+    created_by: item.created_by || 'System',
+    case_id: task.case_id ?? null,
+    linked_at: null,
+    timeline_items: task.source_timeline_items ?? null,
+    tags: getTimelineTags(item),
+    picerl_stage: item.picerl_stage ?? null,
+    source_runbook: item.source_runbook ?? null,
+  };
 }
 
 function renderRefreshEnrichmentAction(
@@ -557,6 +368,9 @@ export interface TimelineItemRendererProps {
   
   /** Handler for replying to a timeline item */
   onReply?: (itemId: string) => void;
+  replyEditor?: { parentId: string; content: React.ReactNode };
+  /** An expanded table row gets its thread position from the table. */
+  replyOnThread?: boolean;
   
   /** Sort field to determine which timestamp to display */
   sortBy?: 'created_at' | 'timestamp';
@@ -568,7 +382,10 @@ export interface TimelineItemRendererProps {
   hideReplies?: boolean;
 
   /** Render a dense tray/list item instead of the full timeline activity layout. */
-  variant?: 'default' | 'super-compact';
+  variant: 'full' | 'compact';
+
+  /** Render just the card body for a table detail panel. */
+  bodyOnly?: boolean;
 
   /** Persisted collapse state for linked alert/case/task cards. */
   linkedEntityCollapseState?: LinkedEntityCollapseState;
@@ -626,7 +443,6 @@ export function TimelineItemRenderer({
   items,
   index,
   total,
-  depth = 0,
   entityId,
   entityType,
   onFlag,
@@ -636,36 +452,25 @@ export function TimelineItemRenderer({
   onDelete,
   onDeleteBatch,
   onReply,
+  replyEditor,
+  replyOnThread = false,
   sortBy = 'created_at',
   compactPreview = false,
   hideReplies = false,
-  variant: rendererVariant = 'default',
+  variant: rendererVariant,
+  bodyOnly = false,
   linkedEntityCollapseState = {},
   onLinkedEntityCollapseChange,
 }: TimelineItemRendererProps) {
   const { resolvedTheme } = useTheme();
   const isDarkTheme = resolvedTheme === 'dark';
 
-  const Icon = getTimelineItemIcon(item.type || 'note');
-  const ActivityIcon = isAutomationNote(item) ? Bot : Icon;
-  
-  const action = `${getTimelineItemAction(item.type || 'note')} ${getTimelineItemLabel(item.type || 'note')}`;
+  const isCompact = rendererVariant === 'compact';
+  const activity = getNoteActivity(item);
+  const ActivityIcon = activity?.icon ?? getTimelineItemIcon(isDeletedItem(item) ? item.original_type : item.type || 'note');
+  const action = isDeletedItem(item) ? getDeletedItemAction(item) : activity ? undefined : `${getTimelineItemAction(item.type || 'note')} ${getTimelineItemLabel(item.type || 'note')}`;
 
-  // Determine username based on item type
-  const username = getTimelineActorLabel(item);
-
-  // Determine variant based on item type
-  const variant = undefined;
-
-  // Check if this is a linked item type (alerts, cases, tasks are always injected from linked entities)
-  const isLinkedItemType = isLinkedTimelineType(item.type);
-
-  // Determine if read-only:
-  // 1. Linked item types (alert, case, task) are always read-only (belong to linked entities)
-  // 2. System items are read-only (no created_by)
-  // 3. If no action handlers are passed, treat as read-only (preview/readonly mode)
-  const hasActionHandlers = !!(onFlag || onHighlight || onEdit || onDelete);
-  const readOnly = isLinkedItemType || !item.created_by || !hasActionHandlers;
+  const username = timelineItemAuthor(item);
 
   // Use items prop if provided (grouped items), otherwise single item
   const itemsToRender = items && items.length > 1 ? items : [item];
@@ -674,77 +479,6 @@ export function TimelineItemRenderer({
     entityType ?? 'alert',
     entityId,
   );
-
-  if (rendererVariant === 'super-compact') {
-    if (isDeletedItem(item)) {
-      const DeletedIcon = getTimelineItemIcon(item.original_type || 'note');
-
-      return (
-        <div className="flex min-w-0 items-center gap-2 rounded-md border border-neutral-border bg-neutral-0 px-3 py-2 text-left">
-          <DeletedIcon className="h-4 w-4 flex-none text-subtext-color" />
-          <div className="min-w-0 flex-1">
-            <span className="block truncate text-caption-bold font-caption-bold text-default-font">
-              {getDeletedItemAction(item)}
-            </span>
-            <span className="block truncate text-caption font-caption text-subtext-color">
-              {formatTimestampForCompact(getDeletedItemTimestamp(item))}
-            </span>
-          </div>
-        </div>
-      );
-    }
-
-    const compactCardConfig = createTimelineCard(item, {
-      size: 'small',
-      alertId: entityId,
-      entityType,
-      resolveLinkTemplates: true,
-      variant: 'super-compact',
-    });
-    const {
-      children: compactCardChildren,
-      ...compactBaseCardProps
-    } = compactCardConfig;
-    const compactTitle = compactBaseCardProps.title || getTimelineTypeDisplayLabel(item.type);
-    const compactDescription = isNoteItem(item) && hasText(item.description) ? item.description : null;
-
-    compactBaseCardProps.title = (
-      <span className="truncate">{compactTitle}</span>
-    );
-    compactBaseCardProps.size = 'small';
-    compactBaseCardProps.className = cn(
-      '!min-h-0 !w-full !max-w-none gap-2 px-3 py-2',
-      compactBaseCardProps.className,
-    );
-    compactBaseCardProps.enableCopyInteractions = false;
-
-    return (
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <Icon className="h-3.5 w-3.5 flex-none text-subtext-color" />
-          <span className="min-w-0 flex-1 truncate text-caption-bold font-caption-bold uppercase text-subtext-color">
-            {getTimelineItemLabel(item.type || 'note')}
-          </span>
-          <span className="flex-none text-caption font-caption text-subtext-color">
-            {formatTimestampForCompact(item.timestamp || item.created_at || null)}
-          </span>
-        </div>
-        {compactDescription ? (
-          <div className="line-clamp-2 rounded-md border border-neutral-border bg-neutral-0 px-3 py-2 text-body font-body text-default-font">
-            <MarkdownContent content={compactDescription} />
-          </div>
-        ) : (
-          <BaseCard {...compactBaseCardProps} actionButtons={undefined}>
-            {compactCardChildren ? (
-              <div className="flex w-full flex-col gap-2">
-                {compactCardChildren}
-              </div>
-            ) : null}
-          </BaseCard>
-        )}
-      </div>
-    );
-  }
 
   const renderOpenEntityAction = (href: string, label: string): React.ReactNode => (
     <div className="ml-auto flex items-center gap-2">
@@ -765,234 +499,135 @@ export function TimelineItemRenderer({
     </div>
   );
 
-  const renderEditLinkedTaskAction = (task: TaskRead): React.ReactNode => {
-    if (!onEditLinkedTask) {
-      return null;
-    }
-
-    return (
-      <Tooltip.Provider>
-        <Tooltip.Root>
-          <Tooltip.Trigger asChild>
-            <IconButton
-              size="medium"
-              variant="neutral-tertiary"
-              icon={<Pencil className="h-4 w-4" />}
-              aria-label="Edit Task"
-              onClick={(event) => {
-                event.stopPropagation();
-                onEditLinkedTask(task);
-              }}
-            />
-          </Tooltip.Trigger>
-          <Tooltip.Content side="bottom" align="center" sideOffset={8}>
-            Edit task
-          </Tooltip.Content>
-        </Tooltip.Root>
-      </Tooltip.Provider>
-    );
-  };
-
-  const renderCollapseLinkedEntityAction = (currentItem: TimelineItem, isCollapsed: boolean): React.ReactNode => {
+  const renderLinkedSourceControl = (currentItem: TimelineItem): React.ReactNode => {
     const collapseKey = getLinkedEntityCollapseKey(currentItem);
+    if (!isCompact || !collapseKey || !onLinkedEntityCollapseChange ||
+      !Object.keys(currentItem.source_timeline_items ?? {}).length) return null;
 
-    if (!collapseKey || !onLinkedEntityCollapseChange) {
-      return null;
-    }
-
+    const collapsed = Boolean(linkedEntityCollapseState[collapseKey]);
     return (
-      <IconButton
-        size="medium"
-        variant="brand-primary"
-        icon={isCollapsed ? <Maximize2 className="h-4 w-4" /> : <Minimize2 className="h-4 w-4" />}
-        aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} ${getSourceEntityDisplayLabel(currentItem)} Card`}
-        onClick={(event) => {
-          event.stopPropagation();
-          onLinkedEntityCollapseChange(collapseKey, !isCollapsed);
-        }}
-      />
-    );
-  };
-
-  const renderLinkedEntityCardShell = (
-    currentItem: TimelineItem,
-    card: React.ReactNode,
-    isCollapsed: boolean,
-    key?: React.Key,
-  ): React.ReactNode => {
-    const collapseAction = renderCollapseLinkedEntityAction(currentItem, isCollapsed);
-
-    if (!collapseAction) {
-      return card;
-    }
-
-    return (
-      <div
-        key={key}
-        className={cn(
-          'group/linked-entity-card relative w-full',
-          TIMELINE_ITEM_MAX_WIDTH_CLASS,
-          isGrouped && 'flex-1 self-stretch min-w-40',
-        )}
+      <button
+        type="button"
+        className="rounded px-2 py-1 text-caption-bold text-subtext-color hover:text-default-font focus-visible:outline focus-visible:outline-focus-border"
+        aria-expanded={!collapsed}
+        onClick={() => onLinkedEntityCollapseChange(collapseKey, !collapsed)}
       >
-        <div className="pointer-events-none absolute left-1/2 top-0 z-10 -translate-x-1/2 -translate-y-1/2 opacity-0 transition-opacity group-hover/linked-entity-card:pointer-events-auto group-hover/linked-entity-card:opacity-100 group-focus-within/linked-entity-card:pointer-events-auto group-focus-within/linked-entity-card:opacity-100">
-          {collapseAction}
-        </div>
-        {card}
-      </div>
+        {collapsed ? 'Show linked timeline' : 'Hide linked timeline'}
+      </button>
     );
-  };
-
-  const getLinkedEntityIdentifier = (currentItem: TimelineItem): string => {
-    if (isAlertItem(currentItem)) {
-      return currentItem.alert_id ? convertNumericToAlertId(currentItem.alert_id) : currentItem.id || 'Alert';
-    }
-
-    if (isTaskItem(currentItem)) {
-      return (currentItem as TimelineItem & { task_human_id?: string | null }).task_human_id || currentItem.id || 'Task';
-    }
-
-    const caseId = (currentItem as TimelineItem & { case_id?: number | null }).case_id;
-    return caseId ? convertNumericToHumanId(caseId) : currentItem.id || 'Case';
-  };
-
-  const renderCollapsedLinkedEntityCard = (
-    currentItem: TimelineItem,
-    existingActionButtons?: React.ReactNode,
-  ): React.ReactNode => {
-    const collapseKey = getLinkedEntityCollapseKey(currentItem);
-
-    if (!collapseKey || !linkedEntityCollapseState[collapseKey]) {
-      return null;
-    }
-
-    const EntityIcon = getTimelineItemIcon(currentItem.type || 'note');
-    const entityLabel = getSourceEntityDisplayLabel(currentItem);
-    const href = getItemDetailHref(currentItem);
-    const openAction = href ? renderOpenEntityAction(href, `Open ${entityLabel}`) : null;
-    const identifier = getLinkedEntityIdentifier(currentItem);
-    const title = (currentItem as TimelineItem & { title?: string | null }).title;
-    const state = getLinkedEntityState(currentItem);
-    const priority = (currentItem as TimelineItem & { priority?: PriorityType | null }).priority;
-    const assignee = (currentItem as TimelineItem & { assignee?: string | null }).assignee;
-    const updatedAt = getLinkedEntityUpdatedAt(currentItem);
-
-    const collapsedCard = (
-      <div
-        className={cn(
-          'w-full rounded-md border border-neutral-border bg-default-background px-2.5 py-2',
-          TIMELINE_ITEM_MAX_WIDTH_CLASS,
-          isGrouped && 'flex-1 self-stretch min-w-40',
-        )}
-      >
-        <div className="flex min-w-0 items-start gap-3">
-          <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <EntityIcon className="h-3.5 w-3.5 flex-none text-subtext-color" />
-              <span className="min-w-0 truncate text-caption-bold font-caption-bold text-default-font">
-                {identifier}
-              </span>
-              {state ? <State state={state} variant="small" /> : null}
-              {priority ? <Priority priority={priorityToUIPriority(priority)} size="mini" /> : null}
-              {assignee ? (
-                <span className="min-w-0 truncate text-caption-bold font-caption-bold text-subtext-color">
-                  {assignee}
-                </span>
-              ) : null}
-            </div>
-            {title ? (
-              <div className="mt-1 line-clamp-1 text-body font-body text-default-font">
-                {title}
-              </div>
-            ) : null}
-            {updatedAt ? (
-              <div className="mt-1 text-caption font-caption text-subtext-color">
-                Updated {new Date(updatedAt).toLocaleString()}
-              </div>
-            ) : null}
-          </div>
-          <div className="ml-auto flex flex-none items-center gap-2">
-            {existingActionButtons}
-            {openAction}
-          </div>
-        </div>
-      </div>
-    );
-
-    return renderLinkedEntityCardShell(currentItem, collapsedCard, true, currentItem.id || collapseKey);
   };
 
   const renderLinkedEntityFooter = (currentItem: TimelineItem, existingActionButtons?: React.ReactNode): React.ReactNode => {
-    const currentDescription = currentItem.description;
-    const linkedEntityDescription = getLinkedEntityDescription(currentItem);
-    const renderedEntityDescription = linkedEntityDescription || (isTaskItem(currentItem) ? currentDescription : undefined);
-    const hasDuplicateEntityDescription =
-      hasText(currentDescription) &&
-      hasText(renderedEntityDescription) &&
-      currentDescription.trim() === renderedEntityDescription.trim();
-    const hasDescriptionContent = hasText(currentDescription) && !hasDuplicateEntityDescription;
-    const currentTags = mergeTags(getTimelineTags(currentItem), getLinkedEntityTags(currentItem));
-    const href = getItemDetailHref(currentItem);
-    const openAction = href ? renderOpenEntityAction(href, `Open ${getSourceEntityDisplayLabel(currentItem)}`) : null;
-    const footerActions = existingActionButtons || openAction ? (
-      <div className="flex w-full items-center gap-2">
-        {existingActionButtons}
-        {openAction}
-      </div>
-    ) : null;
+    const tags = mergeTags(getTimelineTags(currentItem), getLinkedEntityTags(currentItem));
+    return <TimelineDescriptionBlock tags={tags} actionButtons={existingActionButtons} />;
+  };
 
-    if (!hasDescriptionContent && !footerActions && currentTags.length === 0) {
-      return null;
+  const renderLinkedEntityDetails = (
+    currentItem: TimelineItem,
+    cardProps: ReturnType<typeof createTimelineCard>,
+    actionButtons: React.ReactNode,
+    taskData = getLinkedTaskData(currentItem),
+  ): React.ReactNode => {
+    if (!isAlertItem(currentItem) && !isCaseItem(currentItem) && !isTaskItem(currentItem)) return null;
+
+    const identifier = isAlertItem(currentItem)
+      ? currentItem.alert_id ? convertNumericToAlertId(currentItem.alert_id) : 'Alert'
+      : isCaseItem(currentItem)
+        ? convertNumericToHumanId(currentItem.case_id)
+        : currentItem.task_human_id || (currentItem.task_id ? convertTaskNumericToHumanId(currentItem.task_id) : 'Task');
+    const metadata = {
+      human_id: identifier,
+      title: currentItem.title || identifier,
+      description: getLinkedEntityDescription(currentItem)?.trim() === currentItem.description?.trim() ? undefined : getLinkedEntityDescription(currentItem),
+      priority: currentItem.priority ?? undefined,
+      created_at: currentItem.created_at || '',
+      updated_at: getLinkedEntityUpdatedAt(currentItem) || '',
+      assignee: currentItem.assignee,
+    };
+
+    let content: React.ReactNode;
+    if (isAlertItem(currentItem)) {
+      const alertData: Partial<AlertRead> & { title: string } = {
+        ...metadata,
+        id: currentItem.alert_id || 0,
+        status: currentItem.status ?? 'NEW',
+        source: (currentItem as TimelineItem & { source?: string }).source,
+        case_id: (currentItem as TimelineItem & { case_id?: number }).case_id,
+      };
+      content = <AlertCardContent data={alertData} showTags={false} variant="timeline" />;
+    } else if (isCaseItem(currentItem)) {
+      const caseData: Partial<CaseRead> & { title: string } = {
+        ...metadata,
+        id: currentItem.case_id,
+        status: currentItem.status ?? 'NEW',
+        created_by: currentItem.created_by || 'System',
+      };
+      content = <CaseCardContent data={caseData} showTags={false} variant="timeline" />;
+    } else {
+      content = taskData && <TaskCardContent data={{ ...taskData, description: metadata.description }} showTags={false} variant="timeline" />;
     }
 
-    return (
-      <TimelineDescriptionBlock actionButtons={footerActions} tags={currentTags} className="mt-auto">
-        {hasDescriptionContent ? <MarkdownContent content={currentDescription} /> : null}
-      </TimelineDescriptionBlock>
-    );
+    cardProps.size = 'x-large';
+    cardProps.title = buildEntityTitle(identifier, currentItem.title, isDarkTheme);
+    clearCardLines(cardProps, { clearCharacterFlags: isTaskItem(currentItem) });
+    return withEnrichmentBlocks(currentItem, content, renderLinkedEntityFooter(currentItem, actionButtons));
   };
   
+  const threads = hideReplies ? [] : itemsToRender.map(groupItem =>
+    getTimelineThread(groupItem, { entityId, entityType, linkedEntityCollapseState, includeLinkedSource: !compactPreview, expandLinkedSource: !isCompact }).slice(1));
+  const hasVisibleChildren = threads.some(thread => thread.length > 0);
+  const showGroupThreads = isGrouped && hasVisibleChildren;
+
   // Collect all item IDs for group-level actions
-  const groupItemIds = isGrouped ? itemsToRender.map(i => i.id || '').filter(Boolean) : [];
+  const groupItemIds = isGrouped ? itemsToRender.filter(i => i.created_by && !isLinkedTimelineType(i.type) && !isDeletedItem(i)).flatMap(i => i.id ? [i.id] : []) : [];
 
-  if (isDeletedItem(item)) {
-    const DeletedIcon = getTimelineItemIcon(item.original_type || 'note');
-
-    return (
-      <ActivityItem
-        key={item.id}
-        id={`timeline-item-${item.id}`}
-        itemId={item.id || ''}
-        username={item.deleted_by || 'System'}
-        icon={<DeletedIcon />}
-        action={getDeletedItemAction(item)}
-        displayItemId={compactPreview ? undefined : item.id}
-        timestampValue={getDeletedItemTimestamp(item)}
-        createdAtValue={item.original_created_at || getDeletedItemTimestamp(item)}
-        sortBy={sortBy}
-        readOnly={true}
-        hideRail={compactPreview}
-        end={index === total - 1}
-        contents={null}
-      />
-    );
-  }
-
-  const renderTopLevelCard = (currentItem: TimelineItem, cardIndex: number): React.ReactNode => {
-    const timelineCurrentItem = currentItem as TimelineItem;
-    const itemKey = timelineCurrentItem.id || `item-${cardIndex}`;
-
-    if (timelineCurrentItem.type === 'note') {
-      return renderNoteCard(timelineCurrentItem, {
-        entityId,
-        entityType,
-        compactPreview,
-        isGrouped,
-        itemKey,
-      });
+  const renderCardContent = (
+    timelineCurrentItem: TimelineItem, cardIndex: number, source: TimelineThreadEntry | undefined,
+    cardVariant: 'compact' | 'full', detailToggle?: React.ReactNode,
+  ): React.ReactNode => {
+    const compactCard = cardVariant === 'compact';
+    const cardEntityId = source?.sourceOwner?.entityId ?? entityId;
+    const cardEntityType = source?.sourceOwner?.entityType ?? entityType;
+    const id = timelineCurrentItem.id;
+    const itemKey = id || `item-${cardIndex}`;
+    const canReply = bodyOnly || !hideReplies;
+    const hasLaterReplies = replyOnThread || (source ? !source.last : !!threads[cardIndex]?.length);
+    if (isDeletedItem(timelineCurrentItem)) {
+      const parentId = timelineCurrentItem.parent_id;
+      const continueThread = canReply && (source?.reply || bodyOnly) && !source?.source && parentId && onReply
+        ? () => onReply(parentId) : undefined;
+      return <DeletedTimelineItem key={itemKey} item={timelineCurrentItem} variant={cardVariant}
+        actions={!compactPreview && <TimelineItemActions onReply={continueThread} replyOnThread={hasLaterReplies} detailToggle={detailToggle} />} />;
     }
 
-    const isEnrichable = !!entityType && entityId !== null && isTimelineItemEnrichable(timelineCurrentItem);
+    const isCurrentItemLinked = isLinkedTimelineType(timelineCurrentItem.type);
+    const editable = !!id && !!timelineCurrentItem.created_by && !source?.source && !isCurrentItemLinked;
+    const linkedTaskData = getLinkedTaskData(timelineCurrentItem);
+    let editItem: (() => void) | undefined;
+    if (!source?.source && linkedTaskData && linkedTaskData.id > 0 && onEditLinkedTask) {
+      editItem = () => onEditLinkedTask(linkedTaskData);
+    } else if (editable && onEdit) {
+      editItem = () => onEdit(id);
+    }
+    const actions = !compactPreview && <TimelineItemActions
+      detailToggle={detailToggle}
+      flagged={!!timelineCurrentItem.flagged} highlighted={!!timelineCurrentItem.highlighted}
+      replyOnThread={hasLaterReplies}
+      onReply={editable && canReply && onReply ? () => onReply(id) : undefined}
+      onFlag={editable && onFlag ? () => onFlag(id) : undefined}
+      onHighlight={editable && onHighlight ? () => onHighlight(id) : undefined}
+      onEdit={editItem}
+      onDelete={editable && onDelete ? () => onDelete(id) : undefined}
+    />;
+
+    if (isAIAgentSessionItem(timelineCurrentItem)) {
+      return <AIAgentSessionCard key={itemKey} item={timelineCurrentItem} embedded={compactPreview} variant={cardVariant} actions={actions} entityType={cardEntityType} />;
+    }
+    if (isAIAgentItem(timelineCurrentItem)) {
+      return <AIAgentActivityCard key={itemKey} item={timelineCurrentItem} embedded={compactPreview} variant={cardVariant} actions={actions} entityType={cardEntityType} />;
+    }
+
+    const isEnrichable = !source?.source && !!entityType && entityId !== null && isTimelineItemEnrichable(timelineCurrentItem);
     const isEnrichmentActive = isTimelineItemEnrichmentActive(timelineCurrentItem);
     const refreshEnrichmentButton = renderRefreshEnrichmentAction(timelineCurrentItem, {
       enabled: isEnrichable,
@@ -1002,408 +637,90 @@ export function TimelineItemRenderer({
       onEnqueue: (itemId) => enqueueItemEnrichment.mutate({ itemId }),
     });
 
-    const isCurrentItemLinked = isLinkedTimelineType(timelineCurrentItem.type);
-    const linkedTaskData: TaskRead | null = isTaskItem(timelineCurrentItem) ? {
-      id: timelineCurrentItem.task_id || 0,
-      human_id: timelineCurrentItem.task_human_id || '',
-      title: timelineCurrentItem.title || timelineCurrentItem.task_human_id || 'Task',
-      description: getLinkedEntityDescription(timelineCurrentItem) ?? timelineCurrentItem.description ?? null,
-      priority: timelineCurrentItem.priority ?? undefined,
-      status: normalizeTaskStatus(timelineCurrentItem.status),
-      created_at: timelineCurrentItem.created_at || '',
-      updated_at:
-        (timelineCurrentItem as TimelineItem & { updated_at?: string }).updated_at ||
-        timelineCurrentItem.created_at ||
-        '',
-      assignee: timelineCurrentItem.assignee ?? null,
-      due_date: timelineCurrentItem.due_date ?? null,
-      created_by: timelineCurrentItem.created_by || 'System',
-      case_id: (timelineCurrentItem as TimelineItem & { case_id?: number | null }).case_id ?? null,
-      linked_at: null,
-      timeline_items: (timelineCurrentItem as TimelineItem & { source_timeline_items?: TaskRead['timeline_items'] }).source_timeline_items ?? null,
-      tags: getTimelineTags(timelineCurrentItem),
-      ...getTaskRunbookMetadata(timelineCurrentItem),
-    } : null;
-    const linkedTaskEditButton = linkedTaskData && linkedTaskData.id > 0
-      ? renderEditLinkedTaskAction(linkedTaskData)
-      : null;
-    const linkedTaskActions = linkedTaskEditButton || refreshEnrichmentButton ? (
-      <div className="flex items-center gap-2">
-        {refreshEnrichmentButton}
-        {linkedTaskEditButton}
-      </div>
-    ) : null;
-    const collapsedLinkedEntityCard = isCurrentItemLinked
-      ? renderCollapsedLinkedEntityCard(timelineCurrentItem, isTaskItem(timelineCurrentItem) ? linkedTaskActions : refreshEnrichmentButton)
-      : null;
-
-    if (collapsedLinkedEntityCard) {
-      return collapsedLinkedEntityCard;
-    }
-
+    const href = getItemDetailHref(timelineCurrentItem);
+    const nativeActions = isCurrentItemLinked ? <>
+      {refreshEnrichmentButton}
+      {!source?.source && renderLinkedSourceControl(timelineCurrentItem)}
+      {href && renderOpenEntityAction(href, `Open ${getSourceEntityDisplayLabel(timelineCurrentItem)}`)}
+    </> : refreshEnrichmentButton;
     const cardConfig = createTimelineCard(timelineCurrentItem, {
-      size: 'x-large',
-      alertId: entityId,
-      entityType,
-      actionButtons: refreshEnrichmentButton,
-      enableActionMenu: isGrouped,
-      itemId: timelineCurrentItem.id,
-      onFlag,
-      onHighlight,
-      onDelete,
-      onEdit,
-      readOnly: isCurrentItemLinked || !item.created_by,
+      size: compactCard ? 'small' : 'x-large',
+      variant: cardVariant,
+      alertId: cardEntityId,
+      entityType: cardEntityType,
+      actionButtons: nativeActions,
       resolveLinkTemplates: true,
     });
 
-    const { children: cardChildren, actionButtons: cardActionButtons, ...baseCardProps } = cardConfig;
+    const { children: cardChildren, actionButtons: cardActionButtons, _item, rowSummary, ...baseCardProps } = cardConfig;
 
-    if (isAlertItem(timelineCurrentItem) || isTaskItem(timelineCurrentItem) || isCaseItem(timelineCurrentItem)) {
-      baseCardProps.size = 'x-large';
+    baseCardProps.enableCopyInteractions = !isCurrentItemLinked;
+    if (compactCard && (isTaskItem(timelineCurrentItem) || isAlertItem(timelineCurrentItem) || isCaseItem(timelineCurrentItem))) {
+      const { priority, status } = timelineCurrentItem;
+      const state = isTaskItem(timelineCurrentItem) ? taskStatusToUIState(normalizeTaskStatus(status))
+        : isAlertItem(timelineCurrentItem) ? alertStatusToUIState(timelineCurrentItem.status ?? 'NEW')
+        : caseStatusToUIState(timelineCurrentItem.status ?? 'NEW');
+      baseCardProps.line2 = <span className="flex flex-wrap items-center gap-1">
+        {status && <State state={state} />}
+        {priority && <Priority priority={priorityToUIPriority(priority)} />}
+      </span>;
     }
 
-    baseCardProps.className = cn(
-      baseCardProps.className,
-      compactPreview && 'min-h-full max-w-none !border-0 !bg-transparent',
-      isGrouped && `flex-1 self-stretch${isCurrentItemLinked ? ' min-w-40' : ''}`,
-    );
-
-    baseCardProps.enableCopyInteractions = !isAlertItem(timelineCurrentItem) && !isTaskItem(timelineCurrentItem) && !isCaseItem(timelineCurrentItem);
-
-    const description = timelineCurrentItem.description;
-    const shouldRenderInlineDescription = hasText(description);
-    const currentTags = getTimelineTags(timelineCurrentItem);
-    const shouldRenderTags = currentTags.length > 0;
-    const shouldUseFooter = !isAlertItem(timelineCurrentItem) && !isTaskItem(timelineCurrentItem) && !isCaseItem(timelineCurrentItem) && (shouldRenderInlineDescription || shouldRenderTags || !!cardActionButtons);
-    const descriptionNode = shouldUseFooter ? (
-      <TimelineDescriptionBlock actionButtons={cardActionButtons} tags={currentTags} className="mt-auto">
-        {shouldRenderInlineDescription ? <MarkdownContent content={description} /> : null}
-      </TimelineDescriptionBlock>
-    ) : null;
-    let renderedActionButtons = descriptionNode ? undefined : cardActionButtons;
-
-    const cardBody = cardChildren ? (
-      <div className="flex w-full flex-1 flex-col gap-3">
-        {cardChildren}
-      </div>
-    ) : null;
-
-    let children: React.ReactNode = withEnrichmentBlocks(timelineCurrentItem, cardBody, descriptionNode);
-
-    if (isAlertItem(timelineCurrentItem)) {
-      baseCardProps.size = 'x-large';
-      const alertId = timelineCurrentItem.alert_id ? convertNumericToAlertId(timelineCurrentItem.alert_id) : 'Alert';
-      baseCardProps.title = buildEntityTitle(alertId, timelineCurrentItem.title, isDarkTheme);
+    const note = isNoteItem(timelineCurrentItem);
+    if (note) {
       clearCardLines(baseCardProps);
-
-      const alertData: Partial<AlertRead> & { title: string } = {
-        id: timelineCurrentItem.alert_id || 0,
-        human_id: timelineCurrentItem.alert_id ? convertNumericToAlertId(timelineCurrentItem.alert_id) : undefined,
-        title:
-          timelineCurrentItem.title ||
-          (timelineCurrentItem.alert_id ? convertNumericToAlertId(timelineCurrentItem.alert_id) : 'Alert'),
-        description: getLinkedEntityDescription(timelineCurrentItem),
-        priority: timelineCurrentItem.priority,
-        status: ((timelineCurrentItem as TimelineItem & { status?: AlertStatus | null }).status ?? 'NEW') as AlertStatus,
-        created_at: timelineCurrentItem.created_at || '',
-        updated_at:
-          (timelineCurrentItem as TimelineItem & { updated_at?: string }).updated_at ||
-          timelineCurrentItem.created_at ||
-          '',
-        assignee: timelineCurrentItem.assignee,
-        source: (timelineCurrentItem as TimelineItem & { source?: string }).source,
-        case_id: (timelineCurrentItem as TimelineItem & { case_id?: number }).case_id,
-      };
-
-      children = withEnrichmentBlocks(timelineCurrentItem, (
-        <div className="w-full pt-2 flex flex-col gap-3">
-          <AlertCardContent data={alertData} showTags={false} variant="timeline" />
-        </div>
-      ), renderLinkedEntityFooter(timelineCurrentItem, cardActionButtons));
-      renderedActionButtons = undefined;
-    } else if (isTaskItem(timelineCurrentItem)) {
-      baseCardProps.size = 'x-large';
-      const taskId = timelineCurrentItem.task_human_id || 'Task';
-      baseCardProps.title = buildEntityTitle(taskId, timelineCurrentItem.title, isDarkTheme);
-      clearCardLines(baseCardProps, { clearCharacterFlags: true });
-
-      const taskData: TaskRead = linkedTaskData ?? {
-        id: timelineCurrentItem.task_id || 0,
-        human_id: timelineCurrentItem.task_human_id || '',
-        title: timelineCurrentItem.title || (timelineCurrentItem.task_human_id || 'Task'),
-        description: getLinkedEntityDescription(timelineCurrentItem),
-        priority: timelineCurrentItem.priority ?? undefined,
-        status: normalizeTaskStatus(timelineCurrentItem.status),
-        created_at: timelineCurrentItem.created_at || '',
-        updated_at:
-          (timelineCurrentItem as TimelineItem & { updated_at?: string }).updated_at ||
-          timelineCurrentItem.created_at ||
-          '',
-        assignee: timelineCurrentItem.assignee ?? null,
-        due_date: timelineCurrentItem.due_date ?? null,
-        created_by: timelineCurrentItem.created_by || 'System',
-        case_id: (timelineCurrentItem as TimelineItem & { case_id?: number | null }).case_id ?? null,
-        linked_at: null,
-        timeline_items: (timelineCurrentItem as TimelineItem & { source_timeline_items?: TaskRead['timeline_items'] }).source_timeline_items ?? null,
-        tags: getTimelineTags(timelineCurrentItem),
-        ...getTaskRunbookMetadata(timelineCurrentItem),
-      };
-
-      children = withEnrichmentBlocks(timelineCurrentItem, (
-        <div className="w-full pt-2 flex flex-col gap-3">
-          <TaskCardContent data={taskData} showTags={false} variant="timeline" />
-        </div>
-      ), renderLinkedEntityFooter(timelineCurrentItem, linkedTaskActions || cardActionButtons));
-      renderedActionButtons = undefined;
-    } else if (isCaseItem(timelineCurrentItem)) {
-      baseCardProps.size = 'x-large';
-      const caseHumanId = convertNumericToHumanId(timelineCurrentItem.case_id);
-      baseCardProps.title = buildEntityTitle(caseHumanId, timelineCurrentItem.title, isDarkTheme);
-      clearCardLines(baseCardProps);
-
-      const caseData: Partial<CaseRead> & { title: string } = {
-        id: timelineCurrentItem.case_id,
-        human_id: caseHumanId,
-        title: timelineCurrentItem.title || caseHumanId,
-        description: getLinkedEntityDescription(timelineCurrentItem),
-        priority: timelineCurrentItem.priority ?? undefined,
-        status: ((timelineCurrentItem as TimelineItem & { status?: CaseStatus | null }).status ?? 'NEW') as CaseStatus,
-        created_at: timelineCurrentItem.created_at || '',
-        updated_at:
-          (timelineCurrentItem as TimelineItem & { updated_at?: string }).updated_at ||
-          timelineCurrentItem.created_at ||
-          '',
-        assignee: timelineCurrentItem.assignee,
-        created_by: timelineCurrentItem.created_by || 'System',
-      };
-
-      children = withEnrichmentBlocks(timelineCurrentItem, (
-        <div className="w-full pt-2 flex flex-col gap-3">
-          <CaseCardContent data={caseData} showTags={false} variant="timeline" />
-        </div>
-      ), renderLinkedEntityFooter(timelineCurrentItem, cardActionButtons));
-      renderedActionButtons = undefined;
+      baseCardProps.title = getNoteActivity(timelineCurrentItem)?.label || 'Note';
+      baseCardProps.enableCopyInteractions = false;
+    } else if ((!hasHandler(timelineCurrentItem.type || '') || isTaskItem(timelineCurrentItem)) && baseCardProps.line1 === timelineCurrentItem.description) {
+      baseCardProps.line1 = undefined;
+      baseCardProps.line1Icon = undefined;
     }
+    const footer = <TimelineDescriptionBlock tags={getTimelineTags(timelineCurrentItem)} actionButtons={cardActionButtons} />;
+    const cardBody = note ? null : cardChildren;
+
+    const children = isCurrentItemLinked
+      ? compactCard ? renderLinkedEntityFooter(timelineCurrentItem, cardActionButtons)
+        : renderLinkedEntityDetails(timelineCurrentItem, baseCardProps, cardActionButtons, linkedTaskData)
+      : compactCard ? <>{cardBody}{footer}</> : withEnrichmentBlocks(timelineCurrentItem, cardBody, footer);
 
     const baseCardElement = (
-      <BaseCard key={itemKey} {...baseCardProps} actionButtons={renderedActionButtons}>
+      <TimelineCard key={itemKey} {...baseCardProps} compact={compactCard} embedded={compactPreview} headerActions={<>{isEnrichmentActive && <LoaderCircle size={16} className="animate-spin text-subtext-color" aria-label="Enrichment in progress" />}{actions}</>} description={timelineCurrentItem.description}>
         {children}
-      </BaseCard>
+      </TimelineCard>
     );
-
-    if (isAlertItem(timelineCurrentItem) || isTaskItem(timelineCurrentItem) || isCaseItem(timelineCurrentItem)) {
-      return renderLinkedEntityCardShell(timelineCurrentItem, baseCardElement, false, itemKey);
-    }
 
     return baseCardElement;
   };
 
-  const renderReplyContents = (reply: TimelineItem): React.ReactNode => {
-    const timelineReply = reply as TimelineItem;
-
-    if (timelineReply.type === '_deleted') {
-      return null;
+  const renderCard = (currentItem: TimelineItem, cardIndex: number, entry?: TimelineThreadEntry) => {
+    if (!isCompact || compactPreview || bodyOnly || !currentItem.id) {
+      return renderCardContent(currentItem, cardIndex, entry, rendererVariant);
     }
-
-    if (timelineReply.type === 'note') {
-      return (
-        <div className="flex w-full flex-col items-start gap-3">
-          {renderNoteCard(timelineReply, {
-            entityId,
-            entityType,
-            compactPreview,
-          })}
-        </div>
-      );
-    }
-
-    const replyItem = timelineReply as TimelineItem;
-
-    if (isLinkedTimelineType(replyItem.type)) {
-      const collapsedReplyCard = renderCollapsedLinkedEntityCard(replyItem);
-      if (collapsedReplyCard) {
-        return (
-          <div className="flex w-full flex-col items-start gap-3">
-            {collapsedReplyCard}
-          </div>
-        );
-      }
-    }
-
-    const replyDescription = replyItem.description;
-    const shouldRenderInlineDescription = hasText(replyDescription) && (replyItem.type as string | undefined) !== 'ttp';
-    const replyTags = getTimelineTags(replyItem);
-    const canRefreshEnrichment = !!entityType && entityId !== null && isTimelineItemEnrichable(replyItem);
-    const isReplyEnrichmentActive = isTimelineItemEnrichmentActive(replyItem);
-    const replyRefreshEnrichmentButton = renderRefreshEnrichmentAction(replyItem, {
-      enabled: canRefreshEnrichment,
-      isActive: isReplyEnrichmentActive,
-      isPending: enqueueItemEnrichment.isPending,
-      pendingItemId: enqueueItemEnrichment.variables?.itemId,
-      onEnqueue: (itemId) => enqueueItemEnrichment.mutate({ itemId }),
-    });
-    const replyCardConfig = createTimelineCard(replyItem, {
-      size: 'x-large',
-      alertId: entityId,
-      entityType,
-      actionButtons: replyRefreshEnrichmentButton,
-      resolveLinkTemplates: true,
-    });
-
-    const { children: replyCardChildren, actionButtons: replyCardActionButtons, ...baseReplyCardProps } = replyCardConfig;
-
-    if (isAlertItem(replyItem) || isTaskItem(replyItem) || isCaseItem(replyItem)) {
-      baseReplyCardProps.size = 'x-large';
-    }
-
-    baseReplyCardProps.enableCopyInteractions = !isAlertItem(replyItem) && !isTaskItem(replyItem) && !isCaseItem(replyItem);
-
-    const shouldUseFooter = !isAlertItem(replyItem) && !isTaskItem(replyItem) && !isCaseItem(replyItem) && (shouldRenderInlineDescription || replyTags.length > 0 || !!replyCardActionButtons);
-    const descriptionNode = shouldUseFooter ? (
-      <TimelineDescriptionBlock actionButtons={replyCardActionButtons} tags={replyTags} className="mt-auto">
-        {shouldRenderInlineDescription ? <MarkdownContent content={replyDescription} /> : null}
-      </TimelineDescriptionBlock>
-    ) : null;
-    let renderedReplyActionButtons = descriptionNode ? undefined : replyCardActionButtons;
-
-    const replyCardBody = replyCardChildren ? (
-      <div className="flex w-full flex-1 flex-col gap-3">
-        {replyCardChildren}
-      </div>
-    ) : null;
-
-    let children: React.ReactNode = withEnrichmentBlocks(replyItem, replyCardBody, descriptionNode);
-
-    if (isAlertItem(replyItem)) {
-      baseReplyCardProps.size = 'x-large';
-      clearCardLines(baseReplyCardProps);
-
-      const replyAlertData: Partial<AlertRead> & { title: string } = {
-        id: replyItem.alert_id || 0,
-        human_id: replyItem.alert_id ? convertNumericToAlertId(replyItem.alert_id) : undefined,
-        title:
-          replyItem.title ||
-          (replyItem.alert_id ? convertNumericToAlertId(replyItem.alert_id) : 'Alert'),
-        description: getLinkedEntityDescription(replyItem),
-        priority: replyItem.priority,
-        status: ((replyItem as TimelineItem & { status?: AlertStatus | null }).status ?? 'NEW') as AlertStatus,
-        created_at: replyItem.created_at || '',
-        updated_at:
-          (replyItem as TimelineItem & { updated_at?: string }).updated_at ||
-          replyItem.created_at ||
-          '',
-        assignee: replyItem.assignee,
-        source: (replyItem as TimelineItem & { source?: string }).source,
-        case_id: (replyItem as TimelineItem & { case_id?: number }).case_id,
-      };
-
-      children = withEnrichmentBlocks(replyItem, (
-        <div className="w-full pt-2 flex flex-col gap-3">
-          <AlertCard alertId={replyItem.alert_id || 0} data={replyAlertData} showTags={false} />
-        </div>
-      ), renderLinkedEntityFooter(replyItem, replyCardActionButtons));
-      renderedReplyActionButtons = undefined;
-    }
-
-    const baseCardElement = <BaseCard {...baseReplyCardProps} actionButtons={renderedReplyActionButtons}>{children}</BaseCard>;
-    const wrappedCardElement = isAlertItem(replyItem) || isTaskItem(replyItem) || isCaseItem(replyItem)
-      ? renderLinkedEntityCardShell(replyItem, baseCardElement, false)
-      : baseCardElement;
-
-    return (
-      <div className="flex w-full flex-col items-start gap-3">
-        {wrappedCardElement}
-      </div>
-    );
+    const owner = entry?.sourceOwner;
+    const sourceScope = owner ? `.source.${owner.entityType}.${owner.entityId}` : '';
+    const key = `intercept.timeline-item-detail.${entityType ?? 'alert'}.${entityId}${sourceScope}.${currentItem.id}`;
+    return <ExpandableCompactItem key={key} storageKey={key}>
+      {(variant, toggle) => renderCardContent(currentItem, cardIndex, entry, variant, toggle)}
+    </ExpandableCompactItem>;
   };
 
-  // Build contents for the activity item
-  // All items render description as markdown, with cards shown below for non-note types
-  let contents: React.ReactNode = null;
-
-  if (isNoteItem(item) && !isGrouped) {
-    // Single notes use the same card framing as other timeline item types.
-    contents = (
-      <div className={cn("flex w-full flex-col items-start gap-3", TIMELINE_ITEM_MAX_WIDTH_CLASS)}>
-        {renderNoteCard(item, {
-          entityId,
-          entityType,
-          compactPreview,
-        })}
-      </div>
-    );
-  } else {
-    // Grouped notes and non-note items render their descriptions inside cards.
-    contents = (
-      <div className={cn("flex w-full flex-col items-start gap-3", compactPreview && "min-h-full flex-1")}>
-        <div className={cn("flex w-full flex-wrap items-stretch gap-3", compactPreview && "min-h-full flex-1")}>
-          {itemsToRender.map((currentItem, cardIndex) => renderTopLevelCard(currentItem, cardIndex))}
-        </div>
-      </div>
-    );
-  }
-
-  // Render nested replies - flatten multi-level nesting into single-level thread
-  const shouldRenderReplies = !hideReplies;
-  const itemReplies = shouldRenderReplies ? getTimelineItems({ timeline_items: item.replies ?? null }) : [];
-  const hasReplies = itemReplies.length > 0;
-  const linkedEntityCollapseKey = getLinkedEntityCollapseKey(item);
-  const isLinkedEntityCollapsed = Boolean(
-    linkedEntityCollapseKey && linkedEntityCollapseState[linkedEntityCollapseKey]
-  );
-  
-  // Expanded linked entity cards render their source timeline; collapsed cards hide it.
-  const sourceTimelineItems = shouldRenderReplies
-    ? omitCurrentEntityTimelineItems(
-      getTimelineItems({ timeline_items: (item as any).source_timeline_items ?? null }),
-      { entityId, entityType },
-    )
-    : [];
-  const shouldShowSourceTimeline = sourceTimelineItems.length > 0 && !isLinkedEntityCollapsed && !compactPreview;
-  
-  // Track IDs of source timeline items (these should be read-only since they belong to the linked entity)
-  const sourceItemIds = new Set<string>();
-  if (shouldShowSourceTimeline) {
-    collectItemIds(sourceTimelineItems, sourceItemIds);
-  }
-
-  // Combine replies: expanded linked entity source items first, then user replies.
-  const combinedReplies: TimelineItem[] = [];
-  if (shouldShowSourceTimeline) {
-    combinedReplies.push(...sourceTimelineItems);
-  }
-  if (hasReplies) {
-    combinedReplies.push(...itemReplies);
-  }
-  
-  // Flatten all nested replies into a single array
-  const flattenedReplies = combinedReplies.length > 0 ? flattenReplies(combinedReplies) : [];
-
-  const replies = flattenedReplies.length > 0 ? (
-    <>
-      {flattenedReplies.map((reply: TimelineItem, replyIndex: number) => {
+  const renderThread = (thread: TimelineThreadEntry[]) => thread.length > 0 ? (
+    <div className={compactPreview ? 'w-full' : threadStyles.cardReplies}>
+      {thread.map((entry, replyIndex) => {
+        const { item: reply, source: isSourceItem } = entry;
         const isReplyDeleted = isDeletedItem(reply);
-        const ReplyItemIcon = isReplyDeleted
-          ? getTimelineItemIcon(reply.original_type || 'note')
-          : isAutomationNote(reply)
-            ? Bot
-            : ReplyIcon;
+        const replyActivity = getNoteActivity(reply);
+        const ReplyItemIcon = replyActivity?.icon ?? getTimelineItemIcon(isReplyDeleted ? reply.original_type : reply.type || 'note');
         const replyAction = isReplyDeleted
           ? getDeletedItemAction(reply)
-          : `${getTimelineItemAction(reply.type || 'note')} ${getTimelineItemLabel(reply.type || 'note')}`;
+          : replyActivity ? undefined : `${getTimelineItemAction(reply.type || 'note')} ${getTimelineItemLabel(reply.type || 'note')}`;
         
-        const replyUsername = isReplyDeleted ? reply.deleted_by || 'System' : getTimelineActorLabel(reply);
-        const isLastReply = replyIndex === flattenedReplies.length - 1;
+        const replyUsername = isReplyDeleted
+          ? reply.deleted_by || 'System'
+          : reply.created_by?.trim() || 'System';
+        const isLastReply = entry.last;
 
-        const replyContents = renderReplyContents(reply);
-
-        // Check if this reply is from source_timeline_items (read-only)
-        // Also check if this reply is a linked item type (alert, case, task)
-        const isSourceItem = reply.id ? sourceItemIds.has(reply.id) : false;
-        const isReplyLinkedType = reply.type === 'alert' || reply.type === 'case' || reply.type === 'task';
-        const isReplyReadOnly = isSourceItem || isReplyLinkedType || isReplyDeleted;
-        const deletedReplyTargetId = isReplyDeleted && !isSourceItem ? reply.parent_id || null : null;
-        const canReplyToDeletedReply = isLastReply && !!deletedReplyTargetId;
+        const replyContents = renderCard(reply, replyIndex, entry);
         const replyTimestampValue = isReplyDeleted ? getDeletedItemTimestamp(reply) : reply.timestamp || null;
         const replyCreatedAtValue = isReplyDeleted
           ? reply.original_created_at || getDeletedItemTimestamp(reply)
@@ -1411,9 +728,10 @@ export function TimelineItemRenderer({
 
         return (
           <ActivityItem
-            key={reply.id || `reply-${replyIndex}`}
-            id={`timeline-item-${reply.id}`}
-            itemId={reply.id || ''}
+            key={`${reply.id ?? 'reply'}-${replyIndex}`}
+            role="group"
+            aria-label={`${isSourceItem ? 'Linked source item' : 'Reply'}, level 1`}
+            id={reply.id ? `timeline-item-${reply.id}` : undefined}
             username={replyUsername}
             icon={<ReplyItemIcon />}
             flagged={reply.flagged}
@@ -1424,57 +742,86 @@ export function TimelineItemRenderer({
             createdAtValue={replyCreatedAtValue}
             sortBy={sortBy}
             edited={reply.audit?.edited === true}
-            readOnly={isReplyReadOnly}
-            allowReplyWhenReadOnly={canReplyToDeletedReply}
             hideRail={compactPreview}
-            end={isLastReply}
-            replyEnabled={(isLastReply && !isReplyReadOnly) || canReplyToDeletedReply} // Deleted replies continue the parent thread.
-            replyTargetId={deletedReplyTargetId || undefined}
+            detail={rendererVariant}
+            isReply
+            className={cn('min-w-0', !compactPreview && threadStyles.cardReply)}
+            threadBranch={!compactPreview && <TimelineThreadGuide segment={isLastReply ? 'end' : 'reply'} />}
             contents={replyContents}
-            onFlag={isReplyReadOnly ? undefined : onFlag}
-            onHighlight={isReplyReadOnly ? undefined : onHighlight}
-            onDelete={isReplyReadOnly ? undefined : onDelete}
-            onEdit={isReplyReadOnly ? undefined : onEdit}
-            onReply={onReply}
           />
         );
       })}
-    </>
+    </div>
   ) : null;
 
-  const hasVisibleChildren = flattenedReplies.length > 0;
+
+  let contents: React.ReactNode;
+  if (isDeletedItem(item)) {
+    contents = renderCard(item, 0);
+  } else {
+    contents = (
+      <div className={cn(
+        "flex w-full min-w-0 flex-col",
+        isCompact ? "gap-3" : "gap-4",
+        compactPreview && !bodyOnly && "min-h-full flex-1",
+      )}>
+        {itemsToRender.map((currentItem, index) => {
+          const card = renderCard(currentItem, index);
+          const groupEditor = isGrouped && replyEditor?.parentId === currentItem.id ? replyEditor?.content : null;
+          if (!groupEditor && !showGroupThreads && (!index || !currentItem.id)) return card;
+          const thread = threads[index] ?? [];
+          return (
+            <div
+              key={currentItem.id || index}
+              id={index > 0 && currentItem.id ? `timeline-item-${currentItem.id}` : undefined}
+              className="relative w-full min-w-0"
+            >
+              {thread.length > 0 && !compactPreview ? (
+                <div className="relative">
+                  <TimelineThreadGuide segment="start" className={threadStyles.groupStart} />
+                  {card}
+                </div>
+              ) : card}
+              {showGroupThreads && renderThread(thread)}
+              {groupEditor && <div className="pl-8">{groupEditor}</div>}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  if (bodyOnly) return <>{contents}</>;
+  const replies = showGroupThreads ? null : renderThread(threads[0] ?? []);
+  const editor = !isGrouped && replyEditor?.parentId === item.id ? replyEditor?.content : null;
+
 
   return (
     <ActivityItem
       key={item.id}
       id={`timeline-item-${item.id}`}
-      itemId={item.id || ''}
       username={username}
       icon={<ActivityIcon />}
       flagged={item.flagged}
       highlighted={item.highlighted}
       action={action}
       displayItemId={compactPreview ? undefined : item.id}
-      timestampValue={item.timestamp || null}
-      createdAtValue={item.created_at || null}
+      timestampValue={isDeletedItem(item) ? getDeletedItemTimestamp(item) : item.timestamp || null}
+      createdAtValue={isDeletedItem(item) ? item.original_created_at || getDeletedItemTimestamp(item) : item.created_at || null}
       sortBy={sortBy}
       edited={item.audit?.edited === true}
-      replyEnabled={shouldRenderReplies && !hasVisibleChildren} // Only show reply button if no replies/source items exist
-      readOnly={readOnly}
       hideRail={compactPreview}
-      variant={variant}
+      detail={rendererVariant}
+      hasReplies={hasVisibleChildren}
       end={index === total - 1 && !hasVisibleChildren} // Don't end if there are children
       contents={contents}
-      replies={replies}
-      onFlag={onFlag}
-      onHighlight={onHighlight}
-      onDelete={onDelete}
-      onEdit={onEdit}
-      onReply={onReply}
-      // Group-level actions (Option 1)
-      isGrouped={isGrouped}
-      groupItemIds={groupItemIds}
-      onDeleteBatch={onDeleteBatch}
+      replies={editor ? <>{replies}<div className="w-full pl-8">{editor}</div></> : replies}
+      threadStart={replies && !compactPreview && <TimelineThreadGuide segment="start" className={threadStyles.cardStart} />}
+      attributionActions={isGrouped && groupItemIds.length > 0 ? <TimelineItemActions group
+        onFlag={onFlag && (() => groupItemIds.forEach(onFlag))}
+        onHighlight={onHighlight && (() => groupItemIds.forEach(onHighlight))}
+        onDelete={onDeleteBatch && (() => onDeleteBatch(groupItemIds))}
+      /> : undefined}
     />
   );
 }

@@ -188,6 +188,7 @@ export function TimelineItemSnippet({ item, highlightQuery }: TimelineItemSnippe
   
   // Use the standard card factory to generate props
   const cardConfig = createTimelineCard(highlightedItem as TimelineItem, {
+    variant: 'full',
     size: 'medium',
   });
   
@@ -200,7 +201,7 @@ export function TimelineItemSnippet({ item, highlightQuery }: TimelineItemSnippe
     <BaseCard
       {...processedConfig}
       size="medium"
-      className="w-full max-w-none"
+      fillWidth
     />
   );
 }

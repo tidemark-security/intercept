@@ -1,7 +1,11 @@
-import React, { useEffect, useMemo, useReducer } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import { ApiError } from "@/types/generated/core/ApiError";
 import { AuthenticationService } from "@/types/generated/services/AuthenticationService";
-import { browserSupportsPasskeys, getPasskeyAssertion } from "@/utils/webauthn";
+import {
+  browserSupportsPasskeys,
+  classifyPasskeyPromptError,
+  getPasskeyAssertion,
+} from "@/utils/webauthn";
 import {
   LockoutResponse,
   PasskeyLoginResult,
@@ -13,8 +17,36 @@ import {
   sessionInitialState,
 } from "./sessionContext";
 
+// The server asks clients to wait one second when authentication state is busy.
+const sessionCheckRetryDelays = [1000, 2000];
+
+async function checkSession(): Promise<SessionAction> {
+  for (const retryDelay of [...sessionCheckRetryDelays, null]) {
+    try {
+      const response = await AuthenticationService.getSessionApiV1AuthSessionGet();
+      return { type: "SET_AUTHENTICATED", payload: response };
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        return { type: "SET_UNAUTHENTICATED" };
+      }
+      if (
+        retryDelay === null ||
+        (error instanceof ApiError && error.status < 500 && error.status !== 429)
+      ) {
+        break;
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, retryDelay));
+    }
+  }
+  return { type: "SESSION_CHECK_FAILED" };
+}
+
 const sessionReducer = (state: SessionState, action: SessionAction): SessionState => {
   switch (action.type) {
+    case "START_SESSION_CHECK":
+      return { ...sessionInitialState };
+    case "SESSION_CHECK_FAILED":
+      return { ...sessionInitialState, status: "unavailable" };
     case "START_AUTH":
       return {
         ...state,
@@ -28,9 +60,25 @@ const sessionReducer = (state: SessionState, action: SessionAction): SessionStat
         session: action.payload.session,
         mustChangePassword: Boolean(action.payload.mustChangePassword),
         localCredentialManagementAllowed: action.payload.localCredentialManagementAllowed ?? true,
+        passwordLoginAllowed:
+          action.payload.passwordLoginAllowed
+          ?? action.payload.localCredentialManagementAllowed
+          ?? true,
+        passkeyAllowed:
+          action.payload.passkeyAllowed
+          ?? action.payload.localCredentialManagementAllowed
+          ?? true,
+        apiKeyAllowed:
+          action.payload.apiKeyAllowed
+          ?? action.payload.localCredentialManagementAllowed
+          ?? true,
         lockout: null,
         error: null,
       };
+    case "SET_TIMELINE_DENSITY":
+      return state.user?.id === action.userId
+        ? { ...state, user: { ...state.user, default_timeline_density: action.density } }
+        : state;
     case "SET_UNAUTHENTICATED":
       return {
         ...sessionInitialState,
@@ -70,29 +118,29 @@ const sessionReducer = (state: SessionState, action: SessionAction): SessionStat
 
 export const SessionProvider = ({ children }: SessionProviderProps) => {
   const [state, dispatch] = useReducer(sessionReducer, sessionInitialState);
+  const pendingSessionCheck = useRef<Promise<void> | null>(null);
 
-  useEffect(() => {
-    const validateSession = async () => {
-      try {
-        const response = await AuthenticationService.getSessionApiV1AuthSessionGet();
+  const refreshSession = useCallback(() => {
+    if (pendingSessionCheck.current) {
+      return pendingSessionCheck.current;
+    }
 
-        dispatch({
-          type: "SET_AUTHENTICATED",
-          payload: {
-            user: response.user,
-            session: response.session,
-            mustChangePassword: response.mustChangePassword || false,
-            localCredentialManagementAllowed: response.localCredentialManagementAllowed ?? true,
-          },
-        });
-      } catch (error) {
-        dispatch({ type: "SET_UNAUTHENTICATED" });
+    dispatch({ type: "START_SESSION_CHECK" });
+    const request = checkSession().then((action) => {
+      if (pendingSessionCheck.current === request) {
+        pendingSessionCheck.current = null;
+        dispatch(action);
       }
-    };
-
-    validateSession();
+    });
+    pendingSessionCheck.current = request;
+    return request;
   }, []);
 
+  useEffect(() => {
+    void refreshSession();
+  }, [refreshSession]);
+
+  const userId = state.user?.id;
   const actions = useMemo(() => {
     return {
       async login(credentials) {
@@ -109,6 +157,9 @@ export const SessionProvider = ({ children }: SessionProviderProps) => {
               session: response.session,
               mustChangePassword: response.mustChangePassword,
               localCredentialManagementAllowed: response.localCredentialManagementAllowed ?? true,
+              passwordLoginAllowed: response.passwordLoginAllowed,
+              passkeyAllowed: response.passkeyAllowed,
+              apiKeyAllowed: response.apiKeyAllowed,
             },
           });
         } catch (error) {
@@ -178,12 +229,14 @@ export const SessionProvider = ({ children }: SessionProviderProps) => {
           try {
             credential = await getPasskeyAssertion(begin.options);
           } catch (passkeyError) {
-            if (
-              (passkeyError instanceof DOMException && passkeyError.name === "AbortError")
-              || (passkeyError instanceof Error && passkeyError.message.toLowerCase().includes("cancelled"))
-            ) {
+            const promptError = classifyPasskeyPromptError(passkeyError);
+            if (promptError === "cancelled") {
               dispatch({ type: "SET_UNAUTHENTICATED" });
               return "cancelled";
+            }
+            if (promptError === "unavailable") {
+              dispatch({ type: "SET_UNAUTHENTICATED" });
+              return "password_required";
             }
             throw passkeyError;
           }
@@ -202,6 +255,9 @@ export const SessionProvider = ({ children }: SessionProviderProps) => {
               session: response.session,
               mustChangePassword: response.mustChangePassword,
               localCredentialManagementAllowed: response.localCredentialManagementAllowed ?? true,
+              passwordLoginAllowed: response.passwordLoginAllowed,
+              passkeyAllowed: response.passkeyAllowed,
+              apiKeyAllowed: response.apiKeyAllowed,
             },
           });
           return "authenticated";
@@ -231,11 +287,15 @@ export const SessionProvider = ({ children }: SessionProviderProps) => {
         } catch (error) {
           console.error("Logout error:", error);
         } finally {
+          pendingSessionCheck.current = null;
           dispatch({ type: "SET_UNAUTHENTICATED" });
         }
       },
-      async refreshSession() {
-        console.warn("SessionProvider.refreshSession not yet implemented");
+      refreshSession,
+      async saveTimelineDensity(density) {
+        if (!userId) throw new Error("Sign in to save your timeline density.");
+        await AuthenticationService.setDefaultTimelineDensity({ requestBody: { default_timeline_density: density } });
+        dispatch({ type: "SET_TIMELINE_DENSITY", userId, density });
       },
       resolveError() {
         dispatch({ type: "CLEAR_ERROR" });
@@ -247,7 +307,7 @@ export const SessionProvider = ({ children }: SessionProviderProps) => {
         dispatch({ type: "SET_MUST_CHANGE_PASSWORD", payload: value });
       },
     } satisfies Omit<SessionContextValue, keyof SessionState | "isAdmin" | "isAnalyst" | "isAuditor">;
-  }, [dispatch]);
+  }, [refreshSession, userId]);
 
   const value = useMemo<SessionContextValue>(() => ({
     ...state,
