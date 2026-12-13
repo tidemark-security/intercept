@@ -2577,6 +2577,24 @@ for (const { entity, path } of [
 
 for (const queue of floatingQueues) {
   const { entity, resource, sample, prefix } = queue;
+  test(`the ${resource} preview stays in front until the mouse visits it and returns to the list`, async ({ page }) => {
+    await installFloatingQueueMocks(page, queue);
+    await page.setViewportSize({ width: 920, height: 700 });
+    await page.goto(`/${resource}`);
+    const list = page.getByRole("region", { name: `${entity} list`, exact: true });
+    const detail = page.getByRole("region", { name: `${entity} detail`, exact: true });
+    const row = list.getByRole("link", { name: new RegExp(sample.title) });
+    // Click where the list will still be exposed after the preview opens.
+    await row.click({ position: { x: 32, y: 40 } });
+    await expect(detail).toBeFocused();
+    await page.waitForTimeout(1300);
+    await expect(paneActivator(list)).toBeVisible();
+
+    await detail.hover();
+    await paneActivator(list).hover({ position: { x: 30, y: 100 } });
+    await expect(paneActivator(detail)).toBeVisible();
+  });
+
   test(`the ${resource} queue fits at the minimum split width`, async ({ page }) => {
     const title = `${sample.title}: ${"long-title".repeat(12)}`;
     const assignee = "on-call-investigator-with-a-long-username";

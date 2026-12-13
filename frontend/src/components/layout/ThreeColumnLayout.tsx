@@ -83,6 +83,7 @@ export function ThreeColumnLayout({
   const hasDock = props.visibleColumns === "all";
   const floating = overlap && !hasDock;
   const frontPane = floatingPanes?.frontPane ?? activePane;
+  const lastMouseFrontPane = useRef<FloatingPane | null>(null);
   const wideSplit = !overlap && showLeftRail && !leftRailCollapsed && bothPanesVisible && maxWidth >= MIN_LEFT_WIDTH
     && leftColumnWidth !== undefined && !!onLeftColumnWidthChange;
   const width = Math.min(maxWidth, Math.max(MIN_LEFT_WIDTH, leftColumnWidth ?? MIN_LEFT_WIDTH));
@@ -97,6 +98,9 @@ export function ThreeColumnLayout({
     if (!floating) setActivePane("center");
   }, [floating]);
   useEffect(() => cancelPendingHover, [cancelPendingHover, floating, frontPane]);
+  useEffect(() => {
+    if (!floating) lastMouseFrontPane.current = null;
+  }, [floating]);
 
   function renderPane(pane: FloatingPane, content: ReactNode) {
     if (!floatingPanes) return content;
@@ -110,6 +114,12 @@ export function ThreeColumnLayout({
         role={floating ? "region" : undefined}
         aria-label={floating ? label : undefined}
         tabIndex={floating ? -1 : undefined}
+        onPointerDownCapture={floating ? (event) => {
+          if (event.pointerType === "mouse") lastMouseFrontPane.current = frontPane;
+        } : undefined}
+        onPointerMoveCapture={floating && pane === frontPane ? (event) => {
+          if (event.pointerType === "mouse") lastMouseFrontPane.current = pane;
+        } : undefined}
       >
         <div className="contents" inert={background || undefined} aria-hidden={background || undefined}>{content}</div>
         {background && (
@@ -119,7 +129,9 @@ export function ThreeColumnLayout({
             title={`Bring ${label} to front`}
             className="absolute inset-0 cursor-pointer bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-border"
             onPointerEnter={(event) => {
-              if (event.pointerType !== "mouse") return;
+              // A newly exposed button can receive pointerenter under a stationary
+              // mouse. Wait for movement over the new front pane before switching back.
+              if (event.pointerType !== "mouse" || lastMouseFrontPane.current === pane) return;
               cancelPendingHover();
               const button = event.currentTarget;
               hoverTimer.current = setTimeout(() => {
