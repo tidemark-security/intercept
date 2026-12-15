@@ -1,4 +1,3 @@
-import { timelineNoteExcerpt } from '../timelineDetail';
 /**
  * Note Item Handler
  * 
@@ -6,6 +5,9 @@ import { timelineNoteExcerpt } from '../timelineDetail';
  * Notes display minimal card content since description is shown by parent timeline.
  */
 
+import { InlineMarkdown } from '@/components/data-display/InlineMarkdown';
+import styles from '../rows/Row.module.css';
+import { timelineNoteExcerpt } from '../timelineDetail';
 import type { TimelineItem } from '@/types/timeline';
 import type { NoteItem } from '@/types/generated/models/NoteItem';
 import { getTimelineIcon } from '@/utils/timelineIcons';
@@ -48,6 +50,9 @@ export function handleNoteItem(
     return {
       title: 'Note',
       rowSummary: excerpt || 'Note',
+      rowContent: item.description?.trim() && excerpt
+        ? <InlineMarkdown content={item.description.slice(0, 1000)} className={styles.note} />
+        : 'Note',
       baseIcon: IconComponent,
       system: 'default',
       size: 'small',

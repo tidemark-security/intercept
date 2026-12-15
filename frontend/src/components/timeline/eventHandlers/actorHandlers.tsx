@@ -7,6 +7,7 @@
  * - ThreatActorItem
  */
 
+import styles from '../rows/Row.module.css';
 import React from 'react';
 import type { TimelineItem } from '@/types/timeline';
 import type { InternalActorItem } from '@/types/generated/models/InternalActorItem';
@@ -17,7 +18,7 @@ import { getTimelineIcon } from '@/utils/timelineIcons';
 import type { CardConfig, CardFactoryOptions, CardMetadataItem, CardSystem, ItemCharacteristic } from '../TimelineCardFactory';
 import { processCharacteristics } from '../TimelineCardFactory';
 
-import { Biohazard, Briefcase, Building, Cpu, Crown, IdCard, Key, Mail, MapPin, Percent, Phone, ShieldOff, Tag, Users, Wrench } from 'lucide-react';
+import { ArrowRight, Biohazard, Briefcase, Building, Cpu, Crown, IdCard, Key, Mail, MapPin, Percent, Phone, ShieldOff, Tag, UserRound, Users, Wrench } from 'lucide-react';
 /**
  * Check if item is an InternalActorItem
  */
@@ -220,9 +221,6 @@ export function handleInternalActorItem(
     googleWorkspace?.org_unit_path
   );
   const title = displayName || 'Internal Actor';
-  if (options.variant === 'row') {
-    return { rowSummary: [title, departmentOrOrg].filter(Boolean).join(' · ') };
-  }
 
   const Icon = getTimelineIcon('internal_actor');
   const IconComponent = Icon ? <Icon /> : undefined;
@@ -243,6 +241,22 @@ export function handleInternalActorItem(
       is_disabled: isDisabled,
     }),
   });
+
+  if (options.variant === 'row') {
+    const department = firstString(entraId?.department, googleWorkspace?.department, ldap?.department);
+    return {
+      rowSummary: [title, departmentOrOrg].filter(Boolean).join(' · '),
+      rowContent: (
+        <>
+          {departmentOrOrg && <><Building /><span className={styles.cut}>{departmentOrOrg}</span><ArrowRight /></>}
+          {department && department !== departmentOrOrg && <><span className={styles.cut}>{department}</span><ArrowRight /></>}
+          <UserRound className={styles.accent} />
+          <span className={styles.primary}>{title}</span>
+          {characterFlags && <div className={styles.flags}>{characterFlags}</div>}
+        </>
+      ),
+    };
+  }
 
   if (options.variant === 'compact') {
     return {
@@ -308,7 +322,19 @@ export function handleExternalActorItem(
 
   const title = item.name || item.contact_email || item.contact_phone || 'External Actor';
   if (options.variant === 'row') {
-    return { rowSummary: [title, item.org].filter(Boolean).join(' · ') };
+    const initials = item.org?.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
+    const contact = item.contact_email || item.contact_phone;
+    return {
+      rowSummary: [title, item.org].filter(Boolean).join(' · '),
+      rowContent: (
+        <>
+          {initials && <span className={styles.monogram} aria-hidden="true">{initials}</span>}
+          <span className={styles.primary}>{item.org || title}</span>
+          {item.org && item.name && <span className={styles.divided}>{item.name}</span>}
+          {contact && (item.org || item.name) && <span className={styles.trailing}>{contact}</span>}
+        </>
+      ),
+    };
   }
 
   const showContact = options.variant === 'full' || !item.org;
@@ -354,7 +380,23 @@ export function handleThreatActorItem(
   const title = item.name || item.tag_id || 'Threat Actor';
   if (options.variant === 'row') {
     const confidence = item.confidence != null ? `${item.confidence}% confidence` : undefined;
-    return { rowSummary: [title, confidence].filter(Boolean).join(' · ') };
+    return {
+      rowSummary: [title, confidence].filter(Boolean).join(' · '),
+      rowContent: (
+        <>
+          {confidence && <i className={styles.secondary}>Possibly</i>}
+          <span className={styles.primary}>{title}</span>
+          {item.confidence != null && (
+            <span className={styles.confidence} role="meter" aria-label="Confidence"
+              aria-valuenow={item.confidence} aria-valuemin={0} aria-valuemax={100}>
+              <span className={styles.caption}>Confidence</span>
+              <span className={styles.track}><span style={{ width: Math.max(0, Math.min(100, item.confidence)) + '%' }} /></span>
+              <span className={styles.percent}>{item.confidence}%</span>
+            </span>
+          )}
+        </>
+      ),
+    };
   }
 
   const Icon = getTimelineIcon('threat_actor');

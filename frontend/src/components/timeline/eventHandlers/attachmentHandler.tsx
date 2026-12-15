@@ -4,6 +4,9 @@
  * Handler for AttachmentItem timeline items.
  * Attachments display file information with download button.
  */
+
+import styles from '../rows/Row.module.css';
+import { Badge } from '@tidemark-security/ux';
 import React from 'react';
 import type { TimelineItem } from '@/types/timeline';
 import type { AttachmentItem } from '@/types/generated/models/AttachmentItem';
@@ -15,7 +18,7 @@ import { AttachmentImagePreview } from './AttachmentImagePreview';
 import { AttachmentTextPreview } from './AttachmentTextPreview';
 import { isTextAttachment, isImageAttachment } from '@/utils/fileLanguage';
 
-import { FileText, HardDrive, Link } from 'lucide-react';
+import { FileArchive, FileImage, FileSpreadsheet, FileText, HardDrive, Link } from 'lucide-react';
 /**
  * Check if item is an AttachmentItem
  */
@@ -66,8 +69,23 @@ export function handleAttachmentItem(
     : undefined;
 
   if (options.variant === 'row') {
+    const FileIcon = /\.(csv|xlsx?)$/i.test(filename) ? FileSpreadsheet
+      : isImageAttachment(item) ? FileImage : /\.(zip|tar|gz)$/i.test(filename) ? FileArchive : FileText;
     return {
       title: filename,
+      rowContent: (
+        <>
+          <FileIcon className={styles.accent} />
+          <span className={styles.primary}>{filename}</span>
+          <span className={styles.leader} />
+          {uploadStatus
+            ? <Badge variant={item.upload_status === 'FAILED' ? 'error' : 'neutral'}>{uploadStatus}</Badge>
+            : <span className={styles.secondary}>{sizeDisplay}</span>}
+          {item.upload_status === 'COMPLETE' && item.id && options.alertId != null && options.entityType && (
+            <DownloadButton item={item} entityId={options.alertId} entityType={options.entityType} iconOnly />
+          )}
+        </>
+      ),
       rowSummary: [filename, uploadStatus || sizeDisplay].filter(Boolean).join(' · '),
       baseIcon: IconComponent,
       system: 'default',

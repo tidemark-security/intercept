@@ -1,3 +1,6 @@
+import styles from '../rows/Row.module.css';
+import { ArrowRight } from 'lucide-react';
+import { Address } from '../rows/Evidence';
 import type { TimelineItem } from '@/types/timeline';
 import type { EmailItem } from '@/types/generated/models/EmailItem';
 import { getTimelineIcon } from '@/utils/timelineIcons';
@@ -20,7 +23,16 @@ export function handleEmailItem(
   const subject = item.subject || 'Email';
   const correspondents = [item.sender, item.recipient].filter(Boolean).join(' → ');
   if (options.variant === 'row') {
-    return { rowSummary: [subject, correspondents].filter(Boolean).join(' · ') };
+    return {
+      rowSummary: [subject, correspondents].filter(Boolean).join(' · '),
+      rowContent: (
+        <>
+          <span className={styles.primary}>{subject}</span>
+          {item.sender && <Address value={item.sender} />}
+          {item.recipient && <><ArrowRight /><span className={styles.secondary}>{item.recipient}</span></>}
+        </>
+      ),
+    };
   }
 
   const compact = options.variant === 'compact';

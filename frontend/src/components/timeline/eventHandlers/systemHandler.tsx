@@ -5,6 +5,7 @@
  * Systems display hostname, IP, and risk indicators.
  */
 
+import styles from '../rows/Row.module.css';
 import type { TimelineItem } from '@/types/timeline';
 import type { SystemItem } from '@/types/generated/models/SystemItem';
 import { getSystemTypeIcon, getSystemTypeLabel } from '@/utils/systemTypeIcons';
@@ -87,14 +88,6 @@ export function handleSystemItem(
     throw new Error('Item is not a SystemItem');
   }
 
-  if (options.variant === 'row') {
-    const risk = Object.entries(SYSTEM_CHARACTERISTICS)
-      .find(([key]) => item[key as keyof SystemItem] === true)?.[1].accentText;
-    return {
-      rowSummary: [item.hostname, item.ip_address, risk].filter(Boolean).join(' · ') || 'Unknown System',
-    };
-  }
-
   const compact = options.variant === 'compact';
   const Icon = getSystemTypeIcon(item.system_type);
   const IconComponent = <Icon />;
@@ -103,6 +96,21 @@ export function handleSystemItem(
   const { color, accentText, accentIcon, characterFlags } = processCharacteristics(item, {
     characteristics: SYSTEM_CHARACTERISTICS,
   });
+
+  if (options.variant === 'row') {
+    return {
+      rowSummary: [item.hostname, item.ip_address, accentText].filter(Boolean).join(' · ') || 'Unknown System',
+      rowContent: (
+        <>
+          <Icon className={styles.accent} />
+          <span className={styles.primary}>{item.hostname || item.ip_address || 'Unknown System'}</span>
+          {item.hostname && item.ip_address && <span className={styles.mono}>{item.ip_address}</span>}
+          {item.system_type && <span className={styles.secondary}>{getSystemTypeLabel(item.system_type)}</span>}
+          {characterFlags && <div className={styles.flags}>{characterFlags}</div>}
+        </>
+      ),
+    };
+  }
 
   return {
     title: item.hostname || 'Unknown System',
