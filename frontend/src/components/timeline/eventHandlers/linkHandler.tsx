@@ -1,3 +1,5 @@
+import styles from '../rows/Row.module.css';
+import { Address } from '../rows/Evidence';
 import type { TimelineItem } from '@/types/timeline';
 import type { LinkItem } from '@/types/generated/models/LinkItem';
 import { getTimelineIcon } from '@/utils/timelineIcons';
@@ -25,6 +27,12 @@ export function handleLinkItem(
 
     const destination = new URL(safeHref);
     return {
+      rowContent: destination.host ? (
+        <span className={styles.mono}>
+          {destination.protocol}//<span className={styles.domain}>{destination.host}</span>
+          {destination.pathname}{destination.search}{destination.hash}
+        </span>
+      ) : <Address value={destination.pathname || safeHref} />,
       rowSummary: destination.host
         ? `${destination.host}${destination.pathname === '/' ? '' : destination.pathname}`
         : destination.pathname || safeHref,

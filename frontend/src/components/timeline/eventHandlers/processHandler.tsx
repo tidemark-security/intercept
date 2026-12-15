@@ -1,10 +1,11 @@
+import styles from '../rows/Row.module.css';
 import type { TimelineItem } from '@/types/timeline';
 import type { ProcessItem } from '@/types/generated/models/ProcessItem';
 import { getTimelineIcon } from '@/utils/timelineIcons';
 
 import type { CardConfig, CardFactoryOptions } from '../TimelineCardFactory';
 
-import { Hash, Terminal, User } from 'lucide-react';
+import { Hash, SquareTerminal, Terminal, User } from 'lucide-react';
 
 export function isProcessItem(item: TimelineItem): item is TimelineItem & ProcessItem {
   return item.type === 'process';
@@ -21,7 +22,22 @@ export function handleProcessItem(
   const name = item.process_name || 'Process';
   const pid = item.process_id == null ? undefined : `PID: ${item.process_id}`;
   if (options.variant === 'row') {
-    return { rowSummary: [name, pid].filter(Boolean).join(' · ') };
+    const command = item.command_line?.trim();
+    const args = command === name || command?.startsWith(name + ' ') ? command.slice(name.length).trim() : command;
+    return {
+      rowSummary: [name, pid].filter(Boolean).join(' · '),
+      rowContent: (
+        <>
+          <SquareTerminal className={styles.accent} />
+          <span className={styles.mono}>{name}</span>
+          {args && <span className={styles.mono} title={command}>
+            {args.slice(0, 512).split(/(\s+)/).map((part, index) => part.startsWith('-')
+              ? <span key={index} className={styles.accent}>{part}</span> : part)}{args.length > 512 && '…'}
+          </span>}
+          {pid && <span className={styles.trailing}>{pid}</span>}
+        </>
+      ),
+    };
   }
 
   const compact = options.variant === 'compact';

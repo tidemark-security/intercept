@@ -5,6 +5,10 @@
  * Tasks display status, assignee, and due date information.
  */
 
+import { PicerlStage } from '@tidemark-security/ux';
+import styles from '../rows/Row.module.css';
+import { EntityRow } from '../rows/EntityRow';
+import { taskStatusToUIState } from '@/utils/statusHelpers';
 import React from 'react';
 import type { TimelineItem } from '@/types/timeline';
 import type { TaskItem } from '@/types/generated/models/TaskItem';
@@ -111,11 +115,28 @@ export function handleTaskItem(
     throw new Error('Item is not a TaskItem');
   }
 
-  const identifier = item.task_human_id || (item.task_id ? convertTaskNumericToHumanId(item.task_id) : 'Task');
+  const taskId = item.task_human_id || (item.task_id != null ? convertTaskNumericToHumanId(item.task_id) : undefined);
+  const identifier = taskId || 'Task';
   const status = item.status ? formatTaskStatusLabel(item.status) : undefined;
   const priority = item.priority ? PRIORITY_LABELS[item.priority] : undefined;
   if (options.variant === 'row') {
-    return { rowSummary: [identifier, item.title, status, priority].filter(Boolean).join(' · ') };
+    return {
+      rowSummary: [identifier, item.title, status, priority].filter(Boolean).join(' · '),
+      rowContent: (
+        <EntityRow
+          kind="task" title={item.title} identifier={taskId}
+          priority={item.priority} state={item.status ? taskStatusToUIState(item.status) : undefined}
+        >
+          {item.assignee && <span className={styles.owner}>{item.assignee}</span>}
+          {item.picerl_stage && <PicerlStage stage={item.picerl_stage} className={styles.stage} />}
+          {item.due_date && (
+            <span className={styles.due}>
+              <Calendar />{formatAbsoluteTime(item.due_date, 'MMM d')}
+            </span>
+          )}
+        </EntityRow>
+      ),
+    };
   }
 
   const Icon = getTimelineIcon('task');

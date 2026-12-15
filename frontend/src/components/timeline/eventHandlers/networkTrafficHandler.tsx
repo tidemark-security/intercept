@@ -1,3 +1,5 @@
+import styles from '../rows/Row.module.css';
+import { ArrowRight } from 'lucide-react';
 import type { TimelineItem } from '@/types/timeline';
 import type { NetworkTrafficItem } from '@/types/generated/models/NetworkTrafficItem';
 import { getTimelineIcon } from '@/utils/timelineIcons';
@@ -26,6 +28,16 @@ function formatEndpoint(ip?: string | null, port?: number | null) {
   return ip.includes(':') ? `[${ip}]:${port}` : `${ip}:${port}`;
 }
 
+function inlineEndpoint(ip?: string | null, port?: number | null) {
+  if (!ip) return null;
+  return (
+    <span className={styles.mono}>
+      {port != null && ip.includes(':') ? `[${ip}]` : ip}
+      {port != null && <span className={styles.accent}>:{port}</span>}
+    </span>
+  );
+}
+
 export function handleNetworkTrafficItem(
   item: TimelineItem,
   options: CardFactoryOptions
@@ -39,6 +51,17 @@ export function handleNetworkTrafficItem(
   const endpoints = [source, destination].filter(Boolean).join(' → ');
   if (options.variant === 'row') {
     return {
+      rowContent: endpoints ? (
+        <>
+          {!destination && <span className={styles.secondary}>Source</span>}
+          {inlineEndpoint(item.source_ip, item.source_port)}
+          {source && destination
+            ? <span className={styles.protocol}>{item.protocol}<ArrowRight /></span>
+            : <span className={styles.secondary}>{item.protocol}</span>}
+          {!source && <span className={styles.secondary}>Destination</span>}
+          {inlineEndpoint(item.destination_ip, item.destination_port)}
+        </>
+      ) : undefined,
       rowSummary: [endpoints, item.protocol].filter(Boolean).join(' · ') || 'Network Traffic',
     };
   }
