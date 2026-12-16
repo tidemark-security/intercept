@@ -250,6 +250,11 @@ export function handleInternalActorItem(
       line1: userIdentifier !== title ? userIdentifier : undefined,
       line2: [departmentOrOrg, accentText].filter(Boolean).join(' · '),
       line2Icon: departmentOrOrg ? <Building /> : undefined,
+      ...(options.multiline && {
+        characterFlags,
+        line3: departmentOrOrg,
+        line4: item.org && firstString(entraId?.department, googleWorkspace?.department, ldap?.department),
+      }),
       accentText,
       accentIcon,
       baseIcon: IconComponent,

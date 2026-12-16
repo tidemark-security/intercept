@@ -33,7 +33,7 @@ export function handleProcessTreeItem(item: TimelineItem, options: CardFactoryOp
     size: options.size || (options.variant === 'compact' ? 'small' : 'x-large'),
     actionButtons: options.actionButtons,
     children: (
-      <ProcessTreeSnapshot processes={item.processes} hostname={item.hostname} timestamp={item.timestamp} variant={options.variant} />
+      <ProcessTreeSnapshot processes={item.processes} hostname={item.hostname} timestamp={item.timestamp} variant={options.variant} multiline={options.multiline} />
     ),
     _item: item,
   };

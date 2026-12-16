@@ -26,6 +26,8 @@ export interface CopyableTimestampProps {
   showFull?: boolean;
   /** Show only the relative time while retaining the exact timestamp for copying. */
   relativeOnly?: boolean;
+  /** Show hours, minutes and the preferred offset. Copy the full timestamp. */
+  timeOnly?: boolean;
   /** Whether relative time appears inline or beneath the timestamp (default: inline) */
   relativePlacement?: 'inline' | 'below';
   /** Visual variant controlling color and icon placement (default: "accent-1-left") */
@@ -41,6 +43,7 @@ export function CopyableTimestamp({
   label,
   showFull = true,
   relativeOnly = false,
+  timeOnly = false,
   relativePlacement = 'inline',
   variant = 'default-right',
   className,
@@ -113,13 +116,15 @@ export function CopyableTimestamp({
     <Copy className={iconClasses} />
   );
 
-  if (relativeOnly) {
+  if (relativeOnly || timeOnly) {
+    const clock = displayTime.match(/T(\d{2}:\d{2}).*?(Z|[+-]\d{2}:\d{2})$/);
+    const text = clock ? `${clock[1]} ${['Z', '+00:00'].includes(clock[2]) ? 'UTC' : clock[2]}` : displayTime;
     return (
       <button
         type="button"
         className={cn(
           "flex max-w-full flex-wrap items-center gap-1 text-left text-caption font-caption focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-border",
-          supportingTextClasses,
+          timeOnly ? "font-mono text-subtext-color" : supportingTextClasses,
           className,
         )}
         onMouseEnter={() => setIsHovered(true)}
@@ -127,10 +132,10 @@ export function CopyableTimestamp({
         onFocus={() => setIsHovered(true)}
         onBlur={() => setIsHovered(false)}
         onClick={handleCopyTimestamp}
-        title={`Click to copy: ${displayTime}`}
+        title={timeOnly ? `${displayTime} (${relativeTime}) · Click to copy` : `Click to copy: ${displayTime}`}
       >
         {!isRightVariant && icon}
-        <span>{label ? `${label} ` : ""}<QueueSearchText>{relativeTime}</QueueSearchText></span>
+        <span>{label ? `${label} ` : ""}<QueueSearchText>{timeOnly ? text : relativeTime}</QueueSearchText></span>
         {isRightVariant && icon}
       </button>
     );

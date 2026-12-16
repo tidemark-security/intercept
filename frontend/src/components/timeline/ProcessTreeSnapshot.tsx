@@ -1,11 +1,12 @@
 import { useCallback, useMemo, useRef, useState, type RefObject } from 'react';
 import { IconButton, Switch, TextField } from '@tidemark-security/ux';
-import { Maximize2, Search, X } from 'lucide-react';
+import { File, Maximize2, Search, X } from 'lucide-react';
 import { TimelineViewerAction } from './TimelineFullscreenAction';
 import { FullscreenViewer } from '@/components/overlays/FullscreenViewer';
 import type { ProcessTreeNode } from '@/types/generated/models/ProcessTreeNode';
 import { formatAbsoluteTime } from '@/utils/dateFormatters';
 import { PROCESS_TREE_UTC_FORMAT, ProcessSnapshotInspector } from './ProcessSnapshotInspector';
+import styles from './compact/Compact.module.css';
 import { ProcessTreeTable } from './ProcessTreeTable';
 import { getAttackPath, getProcessTreeRows, indexProcesses, type ProcessTreeRow } from './processTreeRows';
 import type { TimelineDetail } from './timelineDetail';
@@ -74,7 +75,9 @@ export function ProcessTreeSnapshot({
   hostname,
   timestamp,
   variant,
+  multiline,
 }: {
+  multiline?: boolean;
   processes: readonly ProcessTreeNode[];
   hostname?: string | null;
   timestamp?: string;
@@ -84,7 +87,7 @@ export function ProcessTreeSnapshot({
     return <span>{getProcessTreeSummary(processes, hostname)}</span>;
   }
 
-  return <ProcessTreePreview processes={processes} hostname={hostname} timestamp={timestamp} variant={variant} />;
+  return <ProcessTreePreview processes={processes} hostname={hostname} timestamp={timestamp} variant={variant} multiline={multiline} />;
 }
 
 function ProcessTreePreview({
@@ -92,7 +95,9 @@ function ProcessTreePreview({
   hostname,
   timestamp,
   variant,
+  multiline,
 }: {
+  multiline?: boolean;
   processes: readonly ProcessTreeNode[];
   hostname?: string | null;
   timestamp?: string;
@@ -190,9 +195,25 @@ function ProcessTreePreview({
               onClick={(event) => openViewer(event.currentTarget)}
             />
           </TimelineViewerAction>
-          <div className="process-tree-scroll max-h-[27.5rem] min-w-0 overflow-auto border border-neutral-border">
+          {compact && multiline ? (
+            <div className="flex flex-col gap-1" role="group" aria-label="Process tree">
+              {rows.slice(0, 3).map(({ process, depth }) => (
+                <button key={process.id} type="button" aria-haspopup="dialog"
+                  className={process.is_alert_source ? styles.signal : styles.tech}
+                  onClick={event => openViewer(event.currentTarget, process.id)}>
+                  <span className={styles.node} style={{ marginInlineStart: depth * 14 }}>
+                    {depth > 0 && <span className={styles.branch} />}
+                    <File size={14} aria-hidden />
+                    <span className="min-w-0 truncate">{process.process_name}</span>
+                    {process.is_alert_source && <span className="sr-only">Alert source</span>}
+                    <span className="ml-auto">PID {process.process_id}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : <div className="process-tree-scroll max-h-[27.5rem] min-w-0 overflow-auto border border-neutral-border">
             <ProcessTreeTable {...tree} rows={compact ? rows.slice(0, 3) : rows} showStarted={!compact} opensViewer onSelect={(id, row) => openViewer(row, id)} />
-          </div>
+          </div>}
 
           <FullscreenViewer
             open={viewerOpen}

@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import { Button, Badge, Switch } from '@tidemark-security/ux';
-import { Bot, ChevronRight, Download, FilePenLine, FileText, Plug, Terminal } from 'lucide-react';
+import { Bot, Diamond, MessageSquare, X, ChevronRight, Download, FilePenLine, FileText, Plug, Terminal } from 'lucide-react';
 import { FullscreenViewer } from '@/components/overlays/FullscreenViewer';
 import { useFullscreenViewer } from '@/hooks/useFullscreenViewer';
 import type { AIAgentSessionItem } from '@/types/generated/models/AIAgentSessionItem';
@@ -8,6 +8,8 @@ import type { AgentSessionTranscript } from '@/types/generated/models/AgentSessi
 import type { AgentSessionTool } from '@/types/generated/models/AgentSessionTool';
 import { cn } from '@/utils/cn';
 import { TimelineViewerAction } from './TimelineFullscreenAction';
+import type { RenderCompact } from './compact/CompactCard';
+import styles from './compact/Compact.module.css';
 import { TimelineCard } from './TimelineCard';
 import { TimelineDescriptionBlock } from './TimelineDescriptionBlock';
 import { ResolvedLinkButtons } from './linkUtils';
@@ -34,6 +36,12 @@ const toolKinds = {
   read: { label: 'Read', icon: FileText }, write: { label: 'Write', icon: FilePenLine },
   shell: { label: 'Shell', icon: Terminal }, call: { label: 'Tool call', icon: Plug }, other: { label: 'Other', icon: Bot },
 };
+
+// Imported transcripts can carry either wall-clock times or full ISO timestamps.
+function sessionTime(value?: string | null) {
+  if (!value) return NaN;
+  return Date.parse(/^\d{2}:\d{2}(:\d{2})?$/.test(value) ? `1970-01-01T${value}Z` : value);
+}
 
 function countLabel(count: number, label: string, plural = label + 's') {
   return `${count} ${count === 1 ? label : plural}`;
@@ -104,7 +112,8 @@ function Transcript({ session, counts, preview = false, showTools, setShowTools 
   </section>;
 }
 
-export function AIAgentSessionCard({ item, variant, embedded, actions, entityType }: {
+export function AIAgentSessionCard({ item, variant, embedded, actions, entityType, renderCompact }: {
+  renderCompact?: RenderCompact;
   item: AIAgentSessionItem; variant: TimelineDetail; embedded?: boolean; actions?: ReactNode; entityType?: 'alert' | 'case' | 'task';
 }) {
   const { session } = item;
@@ -122,18 +131,7 @@ export function AIAgentSessionCard({ item, variant, embedded, actions, entityTyp
   if (variant === 'row') return <span>{[identity, window, counts + issueCount, preview].filter(Boolean).join(' · ')}</span>;
 
   const compact = variant === 'compact';
-  const fields = [
-    ['User', [session.user, session.userEmail].filter(Boolean).join(' · ')],
-    ['Window', window], ['Source', session.source], ['Session ID', session.id],
-  ] as const;
-  return <TimelineCard title={identity ? `Agent session · ${identity}` : 'Agent session'} headerActions={actions}
-    compact={compact} embedded={embedded} description={item.description}
-    line1={compact ? preview : session.model}
-    line2={compact ? [session.user, window, counts + issueCount].filter(Boolean).join(' · ') : undefined}
-    metadataLayout="two-column" metadataItems={compact ? undefined : fields.filter(([, value]) => value).map(([label, value]) => ({
-      key: label, label, value: <span className="[overflow-wrap:anywhere]">{value}</span>,
-    }))}>
-    {!compact && <Transcript session={session} counts={counts} preview showTools={showTools} setShowTools={setShowTools} />}
+  const footer = <>
     <TimelineDescriptionBlock tags={item.tags} actionButtons={
       <ResolvedLinkButtons item={item} entityType={entityType} customButtons={
         <Button variant="neutral-tertiary" size="small" icon={<Download />} onClick={() => exportAgentSession(session)}>Export JSON</Button>
@@ -149,5 +147,45 @@ export function AIAgentSessionCard({ item, variant, embedded, actions, entityTyp
         </div>
       </div>
     </FullscreenViewer>
+  </>;
+  if (renderCompact) {
+    const elapsed = sessionTime(session.ended) - sessionTime(session.started);
+    const time = (value?: string | null) => value?.match(/(?:^|T| )(\d{2}:\d{2})/)?.[1] ?? value;
+    return renderCompact(<>
+      <div className={styles.flow}>
+        <strong>{identity || session.model || 'Session'}</strong>
+        {elapsed >= 0 && <span className={styles.soft}>{elapsed < 60000 ? '<1 min' : Math.round(elapsed / 60000) + ' min'}</span>}
+      </div>
+      <div className={styles.flow} title={window}>
+        <span className={styles.tech}>{time(session.started)}</span>
+        <span className={styles.trace} aria-hidden>
+          {session.entries.slice(0, PREVIEW_ENTRIES).map(entry => {
+            const icon = !isTool(entry) ? <MessageSquare size={14} />
+              : entry.outcome === 'Failed' || entry.outcome === 'Blocked'
+                ? <X size={14} className="text-error-color" />
+                : <Diamond size={14} className={styles.signal} />;
+            return <span key={entry.id}>{icon}</span>;
+          })}
+          {session.entries.length > PREVIEW_ENTRIES && '…'}
+        </span>
+        <span className={styles.tech}>{time(session.ended)}</span>
+      </div>
+      <span className={styles.soft}>{counts}<span className="text-error-color">{issueCount}</span></span>
+    </>, footer);
+  }
+
+  const fields = [
+    ['User', [session.user, session.userEmail].filter(Boolean).join(' · ')],
+    ['Window', window], ['Source', session.source], ['Session ID', session.id],
+  ] as const;
+  return <TimelineCard title={identity ? `Agent session · ${identity}` : 'Agent session'} headerActions={actions}
+    compact={compact} embedded={embedded} description={item.description}
+    line1={compact ? preview : session.model}
+    line2={compact ? [session.user, window, counts + issueCount].filter(Boolean).join(' · ') : undefined}
+    metadataLayout="two-column" metadataItems={compact ? undefined : fields.filter(([, value]) => value).map(([label, value]) => ({
+      key: label, label, value: <span className="[overflow-wrap:anywhere]">{value}</span>,
+    }))}>
+    {!compact && <Transcript session={session} counts={counts} preview showTools={showTools} setShowTools={setShowTools} />}
+    {footer}
   </TimelineCard>;
 }

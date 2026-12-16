@@ -32,12 +32,87 @@ interface ActivityItemRootProps extends React.HTMLAttributes<HTMLDivElement> {
   isReply?: boolean;
   hasReplies?: boolean;
   hideRail?: boolean;
+  hideAttribution?: boolean;
   detail?: 'compact' | 'full';
   flagged?: boolean;
   highlighted?: boolean;
   end?: boolean;
   attributionActions?: React.ReactNode;
   className?: string;
+}
+
+export function CopyableItemId({ displayItemId, className }: { displayItemId: string; className?: string }) {
+  const { resolvedTheme } = useTheme();
+  const isDarkTheme = resolvedTheme === "dark";
+
+  const [isItemIdCopied, setIsItemIdCopied] = React.useState(false);
+
+  // Handle copying item ID to clipboard
+  const handleCopyItemId = React.useCallback((e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (displayItemId) {
+      navigator.clipboard.writeText(displayItemId)
+        .then(() => {
+          setIsItemIdCopied(true);
+          // Reset after 2 seconds
+          setTimeout(() => setIsItemIdCopied(false), 2000);
+        })
+        .catch(err => {
+          console.error('Failed to copy item ID:', err);
+        });
+    }
+  }, [displayItemId]);
+
+  return (
+    <button type="button"
+      className={cn(className, "group/item-id flex min-w-0 items-center gap-1 text-left text-caption font-mono",
+        isDarkTheme ? "text-neutral-400 hover:text-neutral-500" : "text-neutral-600 hover:text-neutral-700")}
+      title={displayItemId} aria-label={`Copy item ID ${displayItemId}`}
+      onClick={handleCopyItemId}
+    >
+      {isItemIdCopied ? <Check className="h-3 w-3" /> :
+        <Copy className="h-3 w-3 opacity-0 group-hover/item-id:opacity-100 group-focus-visible/item-id:opacity-100" />}
+      <span className="truncate"><QueueSearchText>{displayItemId}</QueueSearchText></span>
+    </button>
+  );
+}
+
+export function ActivityAttribution({ username, action, displayItemId, timestamp, timestampValue, createdAtValue,
+  sortBy = 'timestamp', edited, flagged, highlighted }: ActivityItemRootProps) {
+  // Calculate the timestamp to display based on sortBy
+  const displayTimestampValue = React.useMemo(() => {
+    if (sortBy === 'created_at') {
+      return createdAtValue;
+    }
+    return timestampValue || createdAtValue;
+  }, [sortBy, timestampValue, createdAtValue]);
+
+  // Use timestamp prop if provided (for backward compatibility), otherwise use calculated value
+  const displayTimestamp = timestamp || (displayTimestampValue ? <RelativeTime value={displayTimestampValue} /> : null);
+
+  return (
+    <div className={styles.header} data-timeline-attribution>
+      <div className={cn(styles.author, "flex min-w-0 flex-wrap items-baseline gap-1 [overflow-wrap:anywhere]")}>
+        {username ? (
+          <span className="text-body-bold font-body-bold text-default-font">
+            <QueueSearchText>{username}</QueueSearchText>
+          </span>
+        ) : null}
+        {action ? (
+          <span className="text-body font-body text-subtext-color">
+            {action}
+          </span>
+        ) : null}
+        {edited && <span className="text-caption font-caption text-subtext-color">(edited)</span>}
+        <TimelineStatusIndicators flagged={flagged} highlighted={highlighted} />
+      </div>
+      {displayItemId && <CopyableItemId displayItemId={displayItemId} className={styles.itemId} />}
+      {displayTimestampValue && <CopyableTimestamp className={styles.exact} value={displayTimestampValue} showFull={false} variant="accent-1-left" />}
+      {displayTimestamp && <span data-timeline-age className={cn(styles.age, "text-caption font-caption text-subtext-color")}>
+        {displayTimestamp}
+      </span>}
+    </div>
+  );
 }
 
 const ActivityItemRoot = React.forwardRef<
@@ -61,6 +136,7 @@ const ActivityItemRoot = React.forwardRef<
     isReply = false,
     hasReplies = false,
     hideRail = false,
+    hideAttribution = false,
     detail = 'full',
     flagged = false,
     highlighted = false,
@@ -71,38 +147,6 @@ const ActivityItemRoot = React.forwardRef<
   }: ActivityItemRootProps,
   ref
 ) {
-  const { resolvedTheme } = useTheme();
-  const isDarkTheme = resolvedTheme === "dark";
-
-  const [isItemIdCopied, setIsItemIdCopied] = React.useState(false);
-
-  // Calculate the timestamp to display based on sortBy
-  const displayTimestampValue = React.useMemo(() => {
-    if (sortBy === 'created_at') {
-      return createdAtValue;
-    }
-    return timestampValue || createdAtValue;
-  }, [sortBy, timestampValue, createdAtValue]);
-  
-  // Use timestamp prop if provided (for backward compatibility), otherwise use calculated value
-  const displayTimestamp = timestamp || (displayTimestampValue ? <RelativeTime value={displayTimestampValue} /> : null);
-  
-  // Handle copying item ID to clipboard
-  const handleCopyItemId = React.useCallback((e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (displayItemId) {
-      navigator.clipboard.writeText(displayItemId)
-        .then(() => {
-          setIsItemIdCopied(true);
-          // Reset after 2 seconds
-          setTimeout(() => setIsItemIdCopied(false), 2000);
-        })
-        .catch(err => {
-          console.error('Failed to copy item ID:', err);
-        });
-    }
-  }, [displayItemId]);
-  
   return (
     <div
       className={cn(
@@ -135,39 +179,10 @@ const ActivityItemRoot = React.forwardRef<
           )}
         >
           {threadStart}
-          {!hideRail ? (
-            <div className={styles.header} data-timeline-attribution>
-              <div className={cn(styles.author, "flex min-w-0 flex-wrap items-baseline gap-1 [overflow-wrap:anywhere]")}>
-                {username ? (
-                  <span className="text-body-bold font-body-bold text-default-font">
-                    <QueueSearchText>{username}</QueueSearchText>
-                  </span>
-                ) : null}
-                {action ? (
-                  <span className="text-body font-body text-subtext-color">
-                    {action}
-                  </span>
-                ) : null}
-                {edited && <span className="text-caption font-caption text-subtext-color">(edited)</span>}
-                <TimelineStatusIndicators flagged={flagged} highlighted={highlighted} />
-              </div>
-              {displayItemId && (
-                <button type="button"
-                  className={cn(styles.itemId, "group/item-id flex items-center gap-1 text-left text-caption font-mono",
-                    isDarkTheme ? "text-neutral-400 hover:text-neutral-500" : "text-neutral-600 hover:text-neutral-700")}
-                  title={displayItemId} aria-label={`Copy item ID ${displayItemId}`}
-                  onClick={handleCopyItemId}
-                >
-                  {isItemIdCopied ? <Check className="h-3 w-3" /> :
-                    <Copy className="h-3 w-3 opacity-0 group-hover/item-id:opacity-100 group-focus-visible/item-id:opacity-100" />}
-                  <span className="truncate"><QueueSearchText>{displayItemId}</QueueSearchText></span>
-                </button>
-              )}
-              {displayTimestampValue && <CopyableTimestamp className={styles.exact} value={displayTimestampValue} showFull={false} variant="accent-1-left" />}
-              {displayTimestamp && <span data-timeline-age className={cn(styles.age, "text-caption font-caption text-subtext-color")}>
-                {displayTimestamp}
-              </span>}
-            </div>
+          {!hideRail && !hideAttribution ? (
+            <ActivityAttribution username={username} action={action} displayItemId={displayItemId}
+              timestamp={timestamp} timestampValue={timestampValue} createdAtValue={createdAtValue}
+              sortBy={sortBy} edited={edited} flagged={flagged} highlighted={highlighted} />
           ) : null}
           {attributionActions}
           {contents ? (
