@@ -143,6 +143,14 @@ function getMaxMindPayload(item: TimelineItem): MaxMindResultPayload | null {
   return maxmind as MaxMindResultPayload;
 }
 
+export function getMaxMindRowFields(item: TimelineItem, ip: string) {
+  const databases = getMaxMindPayload(item)?.results?.[ip]?.databases;
+  return databases ? {
+    country: buildLocationSummary(databases)?.countryCode,
+    asn: buildAsnSummary(databases)?.number,
+  } : {};
+}
+
 export function MaxMindEnrichmentBlock({ item }: { item: TimelineItem }) {
   const payload = getMaxMindPayload(item);
   const results = payload?.results;

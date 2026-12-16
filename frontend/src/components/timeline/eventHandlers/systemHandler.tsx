@@ -110,7 +110,7 @@ export function handleSystemItem(
     line2Icon: compact ? undefined : <Icon />,
     line1: item.ip_address || undefined,
     line1Icon: item.ip_address ? <Globe /> : undefined,
-    characterFlags: compact ? undefined : characterFlags,
+    characterFlags: compact && !options.multiline ? undefined : characterFlags,
     accentText: undefined,
     accentIcon,
     baseIcon: IconComponent,

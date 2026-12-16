@@ -176,6 +176,8 @@ export interface CardFactoryOptions {
   size?: CardSize;
   /** Item detail presentation. */
   variant: TimelineCardVariant;
+  /** Show multiline Compact summaries outside embedded previews. */
+  multiline?: boolean;
   /** Click handler for card interactions */
   onClick?: (item: TimelineItem) => void;
   /** Custom action buttons */
