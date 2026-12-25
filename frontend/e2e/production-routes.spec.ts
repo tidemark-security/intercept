@@ -4039,3 +4039,39 @@ test("filled alert controls choose their label and icon colour from the active f
   await expect(page.locator("html")).not.toHaveAttribute("data-palette");
   await checkContrast(badge);
 });
+
+test("selected case text uses the active palette highlight", async ({ page }) => {
+  await installProductionApiMocks(page);
+  await page.goto("/cases/CAS-0000001");
+  const description = page.getByText(sampleCase.description, { exact: true }).first();
+  await expect(description).toBeVisible();
+
+  async function selectionColours() {
+    return description.evaluate(el => {
+      const selection = window.getSelection()!;
+      selection.selectAllChildren(el);
+      const style = getComputedStyle(el, "::selection");
+      return { text: selection.toString(), fill: style.backgroundColor, ink: style.color };
+    });
+  }
+
+  await expect.poll(selectionColours).toEqual({
+    text: sampleCase.description, fill: "rgb(0, 255, 217)", ink: "rgb(10, 10, 10)",
+  });
+
+  await page.evaluate(id => {
+    localStorage.setItem(`intercept.palette-preference.${id}`, JSON.stringify({
+      version: 1, method: "tokens",
+      draft: {
+        preset: "Iris", seed: "#FF65C9", accent: "#FF65C9", surface: "#291429",
+        dark: { "accent-1-600": "#072557" }, light: { "accent-1-600": "#C5E7FA" },
+      },
+    }));
+    window.dispatchEvent(new Event("storage"));
+  }, adminUser.id);
+  for (const mode of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme: mode });
+    const fill = mode === "dark" ? "rgb(7, 37, 87)" : "rgb(197, 231, 250)";
+    await expect.poll(selectionColours).toMatchObject({ text: sampleCase.description, fill });
+  }
+});

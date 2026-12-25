@@ -27,6 +27,12 @@ html[data-theme="light"] {
   --timeline-guide-color: theme("colors.accent-3.800");
 }
 
+@layer base {
+  ::selection {
+    @apply bg-accent-1-primary/100 text-black/100;
+  }
+}
+
 :root[data-palette] ::selection {
   color: var(--on-accent-1-primary);
 }
