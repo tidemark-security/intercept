@@ -1,3 +1,5 @@
+import { EntityRow } from '../rows/EntityRow';
+import { alertStatusToUIState } from '@/utils/statusHelpers';
 import type { TimelineItem } from '@/types/timeline';
 import type { AlertItem } from '@/types/generated/models/AlertItem';
 import { getTimelineIcon } from '@/utils/timelineIcons';
@@ -30,7 +32,15 @@ export function handleAlertItem(
   const status = item.status ? formatAlertStatusLabel(item.status) : undefined;
   const priority = item.priority ? PRIORITY_LABELS[item.priority] : undefined;
   if (options.variant === 'row') {
-    return { rowSummary: [title, item.title, status, priority].filter(Boolean).join(' · ') };
+    return {
+      rowSummary: [title, item.title, status, priority].filter(Boolean).join(' · '),
+      rowContent: (
+        <EntityRow
+          kind="alert" title={item.title} identifier={titleValue == null ? undefined : String(titleValue)}
+          priority={item.priority} state={item.status ? alertStatusToUIState(item.status) : undefined}
+        />
+      ),
+    };
   }
   if (options.variant === 'compact') {
     return {

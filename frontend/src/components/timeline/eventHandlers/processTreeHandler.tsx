@@ -1,3 +1,4 @@
+import { ProcessPath } from '../rows/Evidence';
 import { GitFork, Monitor } from 'lucide-react';
 import { isProcessTreeItem, type TimelineItem } from '@/types/timeline';
 import { getProcessTreeSummary, ProcessTreeSnapshot } from '../ProcessTreeSnapshot';
@@ -11,6 +12,7 @@ export function handleProcessTreeItem(item: TimelineItem, options: CardFactoryOp
   if (options.variant === 'row') {
     return {
       title: 'Process Tree',
+      rowContent: item.processes.length ? <ProcessPath processes={item.processes} /> : undefined,
       rowSummary: getProcessTreeSummary(item.processes, item.hostname),
       baseIcon: <GitFork />,
       system: 'default',

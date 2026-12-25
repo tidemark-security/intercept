@@ -1,10 +1,11 @@
+import styles from '../rows/Row.module.css';
 import type { TimelineItem } from '@/types/timeline';
 import type { RegistryChangeItem } from '@/types/generated/models/RegistryChangeItem';
 import { getTimelineIcon } from '@/utils/timelineIcons';
 
 import type { CardConfig, CardFactoryOptions } from '../TimelineCardFactory';
 
-import { Edit } from 'lucide-react';
+import { ArrowRight, ChevronRight, Edit } from 'lucide-react';
 
 export function isRegistryChangeItem(item: TimelineItem): item is TimelineItem & RegistryChangeItem {
   return item.type === 'registry_change';
@@ -24,6 +25,17 @@ export function handleRegistryChangeItem(
 
   if (options.variant === 'row') {
     return {
+      rowContent: (
+        <>
+          {item.registry_key && <span className={styles.mono}>{item.registry_key}</span>}
+          {item.registry_key && item.registry_value && <ChevronRight />}
+          {item.registry_value && <span className={styles.primary}>{item.registry_value}</span>}
+          <span className={styles.trailing}>{operation}</span>
+          {item.old_data != null && <del className={styles.negative}>{item.old_data || '(empty)'}</del>}
+          {item.old_data != null && item.new_data != null && <ArrowRight />}
+          {item.new_data != null && <ins className={styles.positive}>{item.new_data || '(empty)'}</ins>}
+        </>
+      ),
       rowSummary: [operation, item.registry_key, item.registry_value].filter(Boolean).join(' · '),
     };
   }

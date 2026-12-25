@@ -6,7 +6,6 @@ import { RelativeTime } from '@/components/data-display/RelativeTime';
 import { TimelineRail, TimelineStatusIndicators, TimelineTypeIcon, timelineItemStatusClass } from '@/components/data-display/TimelineItemAppearance';
 import { IconButton } from '@/components/buttons/IconButton';
 import { useTimezonePreference } from '@/contexts/TimezoneContext';
-import { QueueSearchText } from '@/components/search/QueueSearchHighlight';
 import { useToast } from '@/contexts/ToastContext';
 import { isDeletedItem, type TimelineItem } from '@/types/timeline';
 import { cn } from '@/utils/cn';
@@ -16,7 +15,7 @@ import { getTimelineItemIcon, getTimelineItemLabel } from '@/utils/timelineMappi
 import { getLinkedEntityCollapseKey, isLinkedEntityTimelineItem } from './linkedEntityCollapse';
 import { TimelineItemRenderer, type TimelineItemRendererProps } from './TimelineItemRenderer';
 import { getTimelineThread, timelineItemAuthor, type TimelineThreadContext, type TimelineThreadEntry } from './timelineDetail';
-import { getTimelineItemPreview } from './timelineItemPreview';
+import { TimelineRowSummary } from './rows/TimelineRowSummary';
 import { TimelineThreadGuide } from './TimelineThreadGuide';
 import appearance from '@/components/data-display/TimelineItemAppearance.module.css';
 import styles from './TimelineTable.module.css';
@@ -109,7 +108,6 @@ function TimelineTableItem({
   const typeLabel = source ? `Linked · ${label}` : label;
   const author = timelineItemAuthor(item);
   const Icon = getTimelineItemIcon(type);
-  const { summary, note } = getTimelineItemPreview(item);
   const collapseKey = source ? null : getLinkedEntityCollapseKey(item);
   const collapsed = collapseKey ? Boolean(context.linkedEntityCollapseState[collapseKey]) : false;
   const linkedSource = collapseKey && Object.keys(item.source_timeline_items ?? {}).length > 0;
@@ -123,7 +121,7 @@ function TimelineTableItem({
       <Table.Row
         id={primaryAnchor && item.id ? `timeline-item-${item.id}` : undefined}
         aria-label={reply ? `${source ? 'Linked source item' : 'Reply'}, level 1` : undefined}
-        className={cn('cursor-pointer hover:bg-neutral-100', reply && styles.replyRow, statusClassName)}
+        className={cn(styles.item, 'cursor-pointer hover:bg-neutral-100', reply && styles.replyRow, statusClassName)}
         onClick={event => {
           const { currentTarget: row, target } = event;
           if (event.defaultPrevented || !(target instanceof Element) || !row.contains(target)) return;
@@ -141,18 +139,20 @@ function TimelineTableItem({
           <div className={cn(styles.type, reply && styles.replyType)}>
             <TimelineTypeIcon icon={<Icon />} reply={reply} parent={segment === 'start'} flagged={flagged} highlighted={highlighted} />
             <span className={styles.typeLabel} title={typeLabel}>{typeLabel}</span>
+            {(flagged || highlighted) && (
+              <span className="flex shrink-0 items-center gap-1">
+                <TimelineStatusIndicators flagged={flagged} highlighted={highlighted} />
+              </span>
+            )}
           </div>
         </td>
         <Table.Cell className="!h-auto min-h-10 !px-1"><RowTime item={item} sortBy={sortBy} /></Table.Cell>
         <Table.Cell className="!h-auto min-h-10 !px-2">
-          <span className="min-w-0 flex-1">
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className="min-w-0 truncate text-body-bold"><QueueSearchText>{summary}</QueueSearchText></span>
-              <TimelineStatusIndicators flagged={flagged} highlighted={highlighted} />
-            </span>
-            {note && <span className="block truncate text-caption text-default-font" title={note}><QueueSearchText>{note}</QueueSearchText></span>}
-            <span className={cn(styles.narrow, 'truncate text-caption text-subtext-color')}>{author}</span>
-          </span>
+          <TimelineRowSummary
+            item={item}
+            entityId={entry.sourceOwner?.entityId ?? context.entityId}
+            entityType={entry.sourceOwner?.entityType ?? context.entityType}
+          />
         </Table.Cell>
         <Table.Cell data-timeline-wide className="!h-auto min-h-10 !px-2"><span className="truncate text-caption">{author}</span></Table.Cell>
         <Table.Cell className="!h-auto min-h-10 justify-end !gap-0 !px-0">

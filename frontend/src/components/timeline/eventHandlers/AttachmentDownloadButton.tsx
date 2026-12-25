@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 
+import { IconButton } from "@/components/buttons/IconButton";
 import { Button } from "@/components/buttons/Button";
 import type { AttachmentItem } from "@/types/generated/models/AttachmentItem";
 import { useToast } from "@/contexts/ToastContext";
@@ -8,12 +9,13 @@ import { getAttachmentDownloadDetails, triggerBrowserDownload, type AttachmentEn
 
 import { Download, Loader } from 'lucide-react';
 interface DownloadButtonProps {
+  iconOnly?: boolean;
   item: AttachmentItem;
   entityId: number | null;
   entityType: AttachmentEntityType;
 }
 
-export function DownloadButton({ item, entityId, entityType }: DownloadButtonProps) {
+export function DownloadButton({ item, entityId, entityType, iconOnly }: DownloadButtonProps) {
   const { showToast } = useToast();
   const [isDownloading, setIsDownloading] = useState(false);
 
@@ -35,11 +37,18 @@ export function DownloadButton({ item, entityId, entityType }: DownloadButtonPro
     }
   };
 
+  const icon = isDownloading ? <Loader className="animate-spin" /> : <Download />;
+  if (iconOnly) {
+    return (
+      <IconButton variant="neutral-tertiary" size="small" icon={icon}
+        aria-label={`Download ${item.file_name || 'attachment'}`} onClick={handleDownload} disabled={isDownloading} />
+    );
+  }
   return (
     <Button
       variant="neutral-tertiary"
       size="small"
-      icon={isDownloading ? <Loader className="animate-spin" /> : <Download />}
+      icon={icon}
       onClick={handleDownload}
       disabled={isDownloading}
     >

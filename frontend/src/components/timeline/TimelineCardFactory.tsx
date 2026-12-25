@@ -196,7 +196,8 @@ export interface CardFactoryOptions {
  * Card configuration returned by factory
  */
 export interface CardConfig {
-  /** Plain-text heading for the timeline table, provided by the item handler. */
+  /** The table uses rich inline content, the graph picker needs a plain heading. */
+  rowContent?: React.ReactNode;
   rowSummary?: string;
   title?: React.ReactNode;
   titleCopyText?: string;

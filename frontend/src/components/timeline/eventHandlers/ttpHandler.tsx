@@ -5,6 +5,8 @@
  * TTPs display MITRE ATT&CK framework information.
  */
 
+import styles from '../rows/Row.module.css';
+import { Tag } from '@/components/data-display/Tag';
 import React from 'react';
 
 import MarkdownContent from '@/components/data-display/MarkdownContent';
@@ -112,7 +114,19 @@ export function handleTTPItem(
         : 'TTP';
 
   if (options.variant === 'row') {
-    return { rowSummary: cardTitle };
+    const [technique, subtechnique] = mitreId?.split('.') ?? [];
+    return {
+      rowSummary: cardTitle,
+      rowContent: (
+        <>
+          {item.tactic && <Tag tagText={item.tactic} p="0" searchable={false} />}
+          {technique && <span className={styles.mono}>
+            {technique}{subtechnique && <span className={styles.accent}>.{subtechnique}</span>}
+          </span>}
+          <span className={styles.primary}>{ttpTitle || (!mitreId && 'TTP')}</span>
+        </>
+      ),
+    };
   }
 
   const compact = options.variant === 'compact';

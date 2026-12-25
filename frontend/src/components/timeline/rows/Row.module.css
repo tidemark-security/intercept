@@ -1,0 +1,116 @@
+.viewport {
+  container: summary / inline-size;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  --signal: theme("colors.accent-1-primary");
+  --positive: theme("colors.brand-primary");
+  --negative: theme("colors.error.400");
+}
+:global([data-theme="light"]) .viewport {
+  --signal: theme("colors.accent-1.900");
+  --positive: theme("colors.brand.800");
+  --negative: theme("colors.error.700");
+}
+
+.line {
+  @apply flex w-full items-center gap-2 whitespace-nowrap text-body;
+  min-height: 2rem;
+}
+.line > svg, .trace svg, .node svg, .branch > svg, .child > svg { flex: none; }
+.line > div:not(.entity), .line > button { flex: none; }
+/* Scroll the summary, never collapse addresses and enrichment into fragments. */
+.line:has(.mono, .flags, .monogram, .branch, .node, .divided, .operation, .trace) {
+  min-width: max-content;
+}
+.line:has(.flags) > .secondary { flex-shrink: 0; }
+
+.line > div:not(.entity) > span { flex-basis: auto; }
+.primary { @apply min-w-0 truncate text-body-bold text-neutral-800; }
+.secondary, .trailing, .owner, .due, .caption, .divided { @apply text-caption text-subtext-color; }
+.cut, .owner, .secondary, .mono, .divided { @apply min-w-0 truncate; }
+.trailing, .flags { margin-inline-start: auto; }
+.flags > div { flex-wrap: nowrap; gap: .25rem; }
+.flags > div > div > span { flex-basis: auto; }
+.mono, .reference, .percent, .node, .protocol, .operation {
+  @apply font-mono text-caption;
+  letter-spacing: -.02em;
+}
+.accent, .domain, .digest, .protocol, .operation, .percent, .prefix, .reference a { color: var(--signal); }
+.positive { color: var(--positive); }
+.negative, .source { color: var(--negative); }
+.ghost { stroke-dasharray: 2; }
+.space, .leader { flex: 1; }
+.leader { border-top: 1px dotted theme("colors.neutral.400"); }
+.divided { @apply border-l border-neutral-border pl-2; }
+.note { @apply line-clamp-2 min-w-0 whitespace-normal break-words; }
+.note code { @apply rounded-none; }
+
+.entity {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr) 6.75rem 5.25rem;
+  align-items: center;
+  width: 100%;
+  min-width: 18.5rem;
+  gap: .625rem;
+}
+.entity > div { min-width: 0; }
+.name, .due { @apply flex items-center gap-2; }
+.name > .primary { flex: 1; }
+.due { flex: none; }
+.stage { width: 8rem; }
+.reference { text-align: end; }
+.reference a, .prefix { text-decoration: underline; text-underline-offset: 3px; }
+.reference a { display: block; overflow: hidden; text-overflow: ellipsis; }
+.monogram {
+  @apply grid h-7 w-7 flex-none place-items-center border border-solid text-caption-bold;
+  color: var(--signal);
+  border-color: color-mix(in srgb, var(--signal) 40%, transparent);
+  background: color-mix(in srgb, var(--signal) 10%, transparent);
+}
+.confidence {
+  @apply ml-auto flex flex-none items-center gap-2;
+  font-variant-numeric: tabular-nums;
+}
+.percent { width: 4ch; text-align: right; }
+.track {
+  @apply bg-neutral-border;
+  height: 2px;
+  width: clamp(5rem, 22cqi, 9.625rem);
+}
+.track > span { display: block; position: relative; height: 100%; background: var(--signal); }
+.track > span::after {
+  content: '';
+  position: absolute;
+  inset: -3px -4px auto auto;
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+  border: 1px solid var(--signal);
+  background: theme("colors.default-background");
+}
+.operation, .trace, .branch, .node, .child, .protocol { @apply inline-flex flex-none items-center gap-1.5; }
+.node, .digest { @apply border border-neutral-border bg-neutral-50 px-1.5 py-0.5; }
+.node.source, .digest { border-color: currentColor; }
+.domain { border-inline: 1px solid currentColor; padding-inline: .25rem; }
+.connector, .protocol::before, .operation::before, .operation::after {
+  content: '';
+  background: currentColor;
+  height: 1px;
+  width: clamp(.75rem, 4cqi, 2.375rem);
+}
+.operation::before, .operation::after { background: none; border-top: 1px dotted currentColor; }
+
+@container summary (max-width: 36rem) {
+  .entity, .line { gap: .375rem; }
+  .owner, .child { display: none; }
+  .line:has(.flags) > .secondary { display: none; }
+}
+@container summary (max-width: 30rem) {
+  .entity { grid-template-columns: 3.5rem minmax(0, 1fr) 4rem 5rem; gap: .25rem; }
+  .name .stage, .due { display: none; }
+}
+@container summary (max-width: 24rem) {
+  .caption { display: none; }
+}

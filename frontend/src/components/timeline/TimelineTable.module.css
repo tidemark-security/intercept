@@ -28,7 +28,7 @@
 
 .replyRow { border-color: color-mix(in srgb, var(--timeline-guide-color) 24%, theme("colors.neutral-border")); }
 
-.narrow { display: none; }
+
 
 .time {
   display: block;
@@ -50,16 +50,29 @@
 .time:focus-within .timeDetails,
 .time .timeOpen { display: block; }
 
-@container (max-width: 36rem) {
-  .table [data-timeline-wide] { display: none; }
-  .table th:nth-child(1) { width: 9rem; }
-  .table th:nth-child(2) { width: 6rem; }
-  .table th:nth-child(5) { width: 4rem; }
-  .narrow { display: block; }
+/* Keep the type, time and actions on one line above a full-width summary. */
+@container (max-width: 56rem) {
+  .table, .table tbody { display: block; width: 100%; }
+  .table thead { @apply sr-only; }
+  .item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 7rem 6rem 4rem;
+    align-items: center;
+  }
+  .item > td:first-child { display: flex; align-items: center; align-self: stretch; }
+  .item > td:nth-child(3) {
+    grid-area: 2 / 1 / 3 / -1;
+    min-width: 0;
+    padding-inline-start: 1.875rem;
+  }
+  .item .mainRail { bottom: calc(-2.5rem - .5px); }
+  .item > td:nth-child(3) > div { min-height: 2.5rem; }
+  .item > td:nth-child(5) button { width: 2rem; height: 2rem; }
+  .table tbody > tr:not(.item), .table td[colspan] { display: block; }
+  .type { gap: .25rem; }
 }
-
-@container (max-width: 26rem) {
-  .table th:nth-child(1) { width: 6.5rem; }
-  .type { gap: 0.25rem; }
+@container (max-width: 28rem) {
+  .item { grid-template-columns: minmax(0, 1fr) 6.5rem 4rem; }
+  .table [data-timeline-wide] { display: none; }
   .typeLabel { @apply line-clamp-2 whitespace-normal; }
 }

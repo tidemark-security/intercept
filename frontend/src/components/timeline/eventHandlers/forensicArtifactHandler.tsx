@@ -1,3 +1,6 @@
+import styles from '../rows/Row.module.css';
+import { Badge } from '@tidemark-security/ux';
+import { Digest } from '../rows/Evidence';
 import type { TimelineItem } from '@/types/timeline';
 import type { ForensicArtifactItem } from '@/types/generated/models/ForensicArtifactItem';
 import { getTimelineIcon } from '@/utils/timelineIcons';
@@ -23,6 +26,12 @@ export function handleForensicArtifactItem(
       ? `${item.hash.slice(0, 12)}…${item.hash.slice(-4)}`
       : item.hash);
     return {
+      rowContent: item.hash ? (
+        <>
+          {item.hash_type && <><Badge variant="neutral">{item.hash_type.toUpperCase()}</Badge><span className={styles.connector} /></>}
+          <Digest value={item.hash} />
+        </>
+      ) : undefined,
       rowSummary: [item.hash_type?.toUpperCase(), hash].filter(Boolean).join(' · ') || 'Forensic Artifact',
     };
   }

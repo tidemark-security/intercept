@@ -1,3 +1,5 @@
+import { EntityRow } from '../rows/EntityRow';
+import { caseStatusToUIState } from '@/utils/statusHelpers';
 import type { TimelineItem } from '@/types/timeline';
 import type { CaseItem } from '@/types/generated/models/CaseItem';
 import { getTimelineIcon } from '@/utils/timelineIcons';
@@ -30,7 +32,15 @@ export function handleCaseItem(
   const status = item.status ? formatCaseStatusLabel(item.status) : undefined;
   const priority = item.priority ? PRIORITY_LABELS[item.priority] : undefined;
   if (options.variant === 'row') {
-    return { rowSummary: [title, item.title, status, priority].filter(Boolean).join(' · ') };
+    return {
+      rowSummary: [title, item.title, status, priority].filter(Boolean).join(' · '),
+      rowContent: (
+        <EntityRow
+          kind="case" title={item.title} identifier={titleValue == null ? undefined : String(titleValue)}
+          priority={item.priority} state={item.status ? caseStatusToUIState(item.status) : undefined}
+        />
+      ),
+    };
   }
   if (options.variant === 'compact') {
     return {

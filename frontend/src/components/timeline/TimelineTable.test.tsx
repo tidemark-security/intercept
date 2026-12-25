@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { renderWithProviders } from '../../../tests/test-utils';
+import { QueueSearchHighlightScope } from '@/components/search/QueueSearchHighlight';
 import type { TimelineItem } from '@/types/timeline';
 import './eventHandlers';
 import { TimelineTable } from './TimelineTable';
@@ -19,6 +20,15 @@ function note(
 }
 
 describe('TimelineTable', () => {
+  it('highlights matches in the readable text of Markdown notes', () => {
+    renderWithProviders(
+      <QueueSearchHighlightScope query="handoff">
+        <TimelineTable items={[note('match', '**Handoff** to the team')]} context={context} sortBy="timestamp" actions={{}} />
+      </QueueSearchHighlightScope>,
+    );
+    expect(screen.getByText('Handoff')).toHaveAttribute('data-search-highlight');
+  });
+
   it('keeps replies immediately after their parent at one visible nesting level', () => {
     const grandchild = note('grandchild', 'Nested reply', { parent_id: 'child' });
     const child = note('child', 'First reply', {
@@ -147,5 +157,111 @@ describe('TimelineTable', () => {
     expect(labels(deletedMenu)).toEqual(['Reply', 'Copy item ID']);
     await user.click(deletedMenu.getByRole('menuitem', { name: 'Reply' }));
     expect(actions.onReply).toHaveBeenCalledWith('thread');
+  });
+});
+
+describe('inline timeline summaries', () => {
+  function show(items: TimelineItem[]) {
+    renderWithProviders(
+      <TimelineTable items={items} context={context} sortBy="timestamp" actions={{}} />,
+    );
+    return Array.from(screen.getByRole<HTMLTableElement>('table').tBodies[0].rows);
+  }
+
+  it('keeps the same priority, title, state and ID columns with missing or optional fields', () => {
+    const rows = show([
+      { type: 'alert', alert_id: 4821, title: 'Sign in', priority: 'CRITICAL', status: 'NEW' },
+      { type: 'case', case_id: 348, title: 'Finance', priority: 'HIGH', status: 'IN_PROGRESS' },
+      { type: 'task', task_id: 928, title: 'Verify', priority: 'MEDIUM', status: 'TODO', assignee: 'Nina' },
+      { type: 'case', case_id: 351 },
+    ]);
+    const expected = [
+      ['P1', 'Sign in', 'New', 'ALT-0004821'],
+      ['P2', 'Finance', 'In Progress', 'CAS-0000348'],
+      ['P3', 'Verify', 'To Do', 'TSK-0000928'],
+      ['', 'Untitled case', '', 'CAS-0000351'],
+    ];
+    rows.forEach((row, index) => {
+      const grid = within(row.cells[2]).getByRole('link').parentElement!.parentElement!;
+      expect(grid.children).toHaveLength(4);
+      expected[index].forEach((text, i) => expect(grid.children[i]).toHaveTextContent(text));
+    });
+    expect(rows[2]).toHaveTextContent('Nina');
+  });
+
+  it('places both indicators by the type, preserves zero and omits an unknown confidence', () => {
+    const rows = show([
+      { type: 'threat_actor', name: 'Amber Finch', flagged: true, highlighted: true, confidence: 78 },
+      { type: 'threat_actor', tag_id: 'cluster-42', confidence: 0 },
+      { type: 'threat_actor', name: 'Unknown' },
+    ]);
+    for (const name of ['Flagged', 'Highlighted']) {
+      expect(within(rows[0].cells[0]).getByRole('img', { name })).toBeVisible();
+      expect(within(rows[0].cells[2]).queryByRole('img', { name })).toBeNull();
+      expect(within(rows[1]).queryByRole('img', { name })).toBeNull();
+    }
+    expect(screen.getAllByRole('meter').map(node => node.getAttribute('aria-valuenow'))).toEqual(['78', '0']);
+    expect(rows[1].cells[2]).toHaveTextContent('0%');
+    expect(rows[2].cells[2]).not.toHaveTextContent('Confidence');
+  });
+
+  it('uses supplied flags and only available enrichment fields', () => {
+    const rows = show([
+      { type: 'system', hostname: 'LAPTOP', is_critical: true, is_internet_facing: true },
+      { type: 'observable', observable_type: 'IP', observable_value: '203.0.113.18', enrichments: {
+        maxmind: { results: { '203.0.113.18': { databases: {
+          'GeoLite2-Country': { country: { iso_code: 'NL' } },
+          'GeoLite2-ASN': { autonomous_system_number: 64500 },
+        } } } },
+        cross_case_observable: { match_count: 0 },
+      } },
+      { type: 'observable', observable_type: 'IP', observable_value: '192.0.2.42' },
+    ]);
+    expect(rows[0]).toHaveTextContent('Critical');
+    expect(rows[0]).toHaveTextContent('Internet Facing');
+    expect(rows[1]).toHaveTextContent('CC NL');
+    expect(rows[1]).toHaveTextContent('ASN 64500');
+    expect(rows[1]).toHaveTextContent('Lookup 0 hits');
+    expect(rows[2]).not.toHaveTextContent(/ASN|CC |Lookup/);
+  });
+
+  it('follows ancestry without siblings and stops on malformed cycles', () => {
+    const rows = show([
+      { type: 'process_tree', processes: [
+        { id: 'root', process_name: 'parent', process_id: 1 },
+        { id: 'other', parent_id: 'root', process_name: 'sibling', process_id: 2 },
+        { id: 'focus', parent_id: 'root', process_name: 'source', process_id: 3, is_alert_source: true },
+        { id: 'child', parent_id: 'focus', process_name: 'viewer', process_id: 4 },
+      ] },
+      { type: 'process_tree', processes: [{ id: 'self', parent_id: 'self', process_name: 'loop', process_id: 5 }] },
+    ]);
+    expect(rows[0].cells[2].textContent).toMatch(/parent.*source.*viewer/);
+    expect(rows[0]).not.toHaveTextContent('sibling');
+    expect(rows[1].cells[2]).toHaveTextContent(/^loop$/);
+  });
+
+  it('preserves inline formatting and handles partial technical records', () => {
+    const rows = show([
+      note('n', '**Handoff** on `device`'),
+      { type: 'attachment', id: 'file', file_name: 'empty.log', file_size: 0, upload_status: 'COMPLETE' },
+      { type: 'network_traffic', source_ip: '2001:db8::1', source_port: 0, destination_ip: '192.0.2.1', protocol: 'TCP' },
+      { type: 'process', process_name: 'sync.exe', process_id: 0, command_line: 'sync.exe --report daily.csv' },
+      { type: 'registry_change', registry_key: 'Settings', old_data: '', new_data: 'updated' },
+      { type: 'ai_agent_session', session: { id: 'session', entries: [
+        { id: 'msg', type: 'user', text: 'Review' },
+        { id: 'action', type: 'tool', tool: 'Read', kind: 'read', outcome: 'Failed' },
+      ] } },
+    ]);
+    expect(rows[0].querySelector('strong')).toHaveTextContent('Handoff');
+    expect(rows[0].querySelector('code')).toHaveTextContent('device');
+    expect(rows[1]).toHaveTextContent('0 B');
+    expect(within(rows[1]).getByRole('button', { name: 'Download empty.log' })).toBeVisible();
+    expect(rows[2]).toHaveTextContent('[2001:db8::1]:0');
+    expect(rows[3]).toHaveTextContent('PID: 0');
+    expect(rows[3]).toHaveTextContent('--report daily.csv');
+    expect(rows[4].querySelector('del')).toHaveTextContent('(empty)');
+    expect(rows[4].querySelector('ins')).toHaveTextContent('updated');
+    expect(rows[5]).toHaveTextContent('1 prompt · 1 call');
+    expect(rows[5]).toHaveTextContent('1 failed');
   });
 });
