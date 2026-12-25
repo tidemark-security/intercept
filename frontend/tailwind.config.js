@@ -21,18 +21,6 @@ export default {
   },
   plugins: [
     require('@tailwindcss/typography'),
-    function({ addBase, theme }) {
-      addBase({
-        '::selection': {
-          backgroundColor: theme('colors.accent-1-primary'),
-          color: theme('colors.black'),
-        },
-        '::-moz-selection': {
-          backgroundColor: theme('colors.accent-1-primary'),
-          color: theme('colors.black'),
-        },
-      })
-    },
   ],
   presets: [require("./src/config/tailwind.config.js")]
 };
