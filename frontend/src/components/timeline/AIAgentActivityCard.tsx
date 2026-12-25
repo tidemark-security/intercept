@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react';
 import {
-  Bot, CircleAlert, Code, FilePenLine, FileText, MessageSquare, Orbit, Plug, Terminal,
+  ArrowRight, Bot, CircleAlert, CircleCheck, Code, FilePenLine, FileText, MessageSquare, Orbit, Plug, Terminal,
 } from 'lucide-react';
+import type { RenderCompact } from './compact/CompactCard';
+import styles from './compact/Compact.module.css';
 import { TimelineCard } from './TimelineCard';
+import { Value } from './compact/Evidence';
 import { TimelineDescriptionBlock } from './TimelineDescriptionBlock';
 import { ResolvedLinkButtons } from './linkUtils';
 import type { AIAgentItem } from '@/types/generated/models/AIAgentItem';
@@ -40,6 +43,7 @@ function compactFilePath(path: string) {
 }
 
 interface AIAgentActivityCardProps {
+  renderCompact?: RenderCompact;
   item: AIAgentItem;
   variant: TimelineDetail;
   embedded?: boolean;
@@ -47,7 +51,7 @@ interface AIAgentActivityCardProps {
   entityType?: 'alert' | 'case' | 'task';
 }
 
-export function AIAgentActivityCard({ item, variant, embedded, actions, entityType }: AIAgentActivityCardProps) {
+export function AIAgentActivityCard({ item, variant, embedded, actions, entityType, renderCompact }: AIAgentActivityCardProps) {
   const harnessValue = item.harness?.trim() || '';
   const { label: harness, icon: HarnessIcon } =
     harnesses.get(harnessValue.toLowerCase().replace(/[\s_-]+/g, '')) ??
@@ -89,6 +93,25 @@ export function AIAgentActivityCard({ item, variant, embedded, actions, entityTy
     <CircleAlert size={14} aria-hidden />{outcome}
   </span>;
 
+  const footer = <TimelineDescriptionBlock tags={item.tags} actionButtons={<ResolvedLinkButtons item={item} entityType={entityType} />} />;
+  if (renderCompact) {
+    const context = [item.agent_name, item.tool_name !== target && item.tool_name].filter(Boolean).join(' · ');
+    return renderCompact(<>
+      <div className={styles.flow}>
+        <HarnessIcon size={16} aria-hidden /><strong>{harness}</strong>
+        {issue || (outcome && <span className="inline-flex items-center gap-1 text-subtext-color">
+          <CircleCheck size={14} aria-hidden />{outcome}
+        </span>)}
+      </div>
+      <div className={styles.flow}>
+        <span className={styles.signal}>{activity}</span>
+        {target && <><ArrowRight size={16} aria-hidden /><ActivityIcon size={16} aria-hidden />
+          <Value value={target}>{compactTarget}</Value></>}
+      </div>
+      {context && <span className={styles.soft}>{context}</span>}
+    </>, footer);
+  }
+
   return <TimelineCard compact={compact} embedded={embedded} description={item.description} headerActions={actions} title={identity}
     line1={compact ? <>{issue || outcome}{outcome && compactTarget && ' · '}{compactTarget}</> : issue}
     line2={compact ? [item.agent_name, item.tool_name !== target && item.tool_name].filter(Boolean).join(' · ') : undefined}
@@ -97,6 +120,6 @@ export function AIAgentActivityCard({ item, variant, embedded, actions, entityTy
       key: field.label, label: field.label,
       value: <span className="select-text whitespace-pre-wrap break-all">{field.value}</span>,
     }))}>
-    <TimelineDescriptionBlock tags={item.tags} actionButtons={<ResolvedLinkButtons item={item} entityType={entityType} />} />
+    {footer}
   </TimelineCard>;
 }

@@ -1796,3 +1796,131 @@ describe('TimelineItemRenderer enrichments', () => {
     expect(mutateMock).toHaveBeenCalledWith({ itemId: 'actor-failed-1' });
   });
 });
+
+describe('Compact timeline cards', () => {
+  const props = { variant: 'compact', index: 0, total: 1, entityId: 38, entityType: 'case' } as const;
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    useResolvedLinkTemplatesMock.mockReturnValue({ data: [] });
+  });
+
+  it('separates network endpoints and distinguishes a missing port from port zero', () => {
+    const item: TimelineItem = {
+      id: 'traffic', type: 'network_traffic', protocol: 'TCP',
+      source_ip: '2001:db8:12:1::42', source_port: 0,
+      destination_ip: '203.0.113.18', destination_port: null,
+    };
+    renderWithProviders(<TimelineItemRenderer {...props} item={item} />);
+    expect(screen.getByText('Source')).toBeVisible();
+    expect(screen.getByText('Destination')).toBeVisible();
+    expect(screen.getByText('2001:db8:12:1::42')).toBeVisible();
+    expect(screen.getByText('203.0.113.18')).toBeVisible();
+    expect(screen.getByText('TCP')).toBeVisible();
+    const ports = screen.getAllByText('Port');
+    expect(ports[0]).toHaveTextContent('Port 0');
+    expect(ports[1]).toHaveTextContent('Port —');
+  });
+
+  it('keeps inline Markdown and per-item attribution through expansion and collapse', () => {
+    const item: TimelineItem = {
+      id: 'handoff', type: 'note', created_by: 'Nina', audit: { edited: true },
+      description: '**Handoff** · Review `FIN-LT-042`',
+      created_at: '2026-03-12T10:23:00Z', timestamp: '2026-03-11T11:45:00Z',
+    };
+    renderWithProviders(<TimelineItemRenderer {...props} item={item} sortBy="created_at" />);
+    expect(screen.getByText('Handoff').tagName).toBe('STRONG');
+    expect(screen.getByText('FIN-LT-042').tagName).toBe('CODE');
+    expect(screen.getByTitle(/2026-03-12T/)).toBeVisible();
+    expect(screen.getByText('(edited)')).toBeVisible();
+    for (const label of ['Expand item details', 'Collapse item details']) {
+      fireEvent.click(screen.getByRole('button', { name: label }));
+      expect(screen.getByText('Nina')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Copy item ID handoff' })).toBeVisible();
+    }
+  });
+
+  it('keeps both ends and the complete text of a long digest', () => {
+    const hash = '0123456789abcdef'.repeat(4);
+    renderWithProviders(<TimelineItemRenderer {...props} item={{ type: 'forensic_artifact', hash, hash_type: 'sha256' }} />);
+    expect(screen.getByText('SHA256')).toBeVisible();
+    expect(screen.getByText('01234567').parentElement?.textContent).toBe(hash);
+    expect(screen.getByText('89abcdef')).toBeVisible();
+  });
+
+  it('does not infer a confidence value when attribution is unscored', () => {
+    const item = { id: 'threat', type: 'threat_actor', name: 'Example' };
+    const { rerender } = renderWithProviders(<TimelineItemRenderer {...props} item={item} />);
+    expect(screen.queryByRole('meter')).toBeNull();
+    rerender(<TimelineItemRenderer {...props} item={{ ...item, confidence: 0 }} />);
+    expect(screen.getByRole('meter', { name: 'Confidence' })).toHaveAttribute('aria-valuenow', '0');
+  });
+
+  it('uses only the matching IP enrichment and keeps zero hits', () => {
+    const item: TimelineItem = {
+      type: 'observable', observable_type: 'IP', observable_value: '203.0.113.18',
+      enrichments: {
+        maxmind: { results: {
+          '203.0.113.18': { databases: {
+            'GeoLite2-Country': { country: { iso_code: 'NL' } },
+            'GeoLite2-ASN': { autonomous_system_number: 64500 },
+          } },
+          '203.0.113.19': { databases: { 'GeoLite2-Country': { country: { iso_code: 'JP' } } } },
+        } },
+        cross_case_observable: { match_count: 0 },
+      },
+    };
+    renderWithProviders(<TimelineItemRenderer {...props} item={item} />);
+    expect(screen.getByText('NL')).toBeVisible();
+    expect(screen.getByText('64500')).toBeVisible();
+    expect(screen.getByText('0 hits')).toBeVisible();
+    expect(screen.queryByText('JP')).toBeNull();
+  });
+
+  it('summarizes sessions without disclosing transcript entries until expanded', () => {
+    const item: TimelineItem = {
+      type: 'ai_agent_session', id: 'session', session: {
+        id: 'review', agent: 'Review', started: '09:24', ended: '09:36',
+        entries: [
+          { id: 'prompt', type: 'user', text: 'Read the report' },
+          { id: 'command', type: 'tool', tool: 'open', kind: 'read', outcome: 'Failed' },
+        ],
+      },
+    };
+    renderWithProviders(<TimelineItemRenderer {...props} item={item} />);
+    expect(screen.getByText('12 min')).toBeVisible();
+    expect(screen.getByText(/1 failed/)).toBeVisible();
+    expect(screen.queryByText('Read the report')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Expand item details' }));
+    expect(screen.getByText('Read the report')).toBeVisible();
+  });
+
+  it('never includes deleted content or the original author in the summary', () => {
+    const item: TimelineItem = {
+      id: 'deleted', type: '_deleted', original_type: 'attachment',
+      deleted_by: 'Jules', deleted_at: '2026-03-12T10:23:00Z',
+      description: 'Hidden content', original_created_by: 'Hidden author',
+    };
+    renderWithProviders(<TimelineItemRenderer {...props} item={item} />);
+    expect(screen.getByText('Attachment removed')).toBeVisible();
+    expect(screen.getByText('Removed by Jules')).toBeVisible();
+    expect(screen.queryByText(/Hidden/)).toBeNull();
+  });
+
+  it('opens the complete process tree from the three-line preview', async () => {
+    const item: TimelineItem = {
+      type: 'process_tree', id: 'processes', hostname: 'test-machine',
+      processes: [1, 2, 3, 4].map(pid => ({
+        id: String(pid), process_name: 'process-' + pid, process_id: pid,
+        parent_id: pid === 1 ? null : String(pid - 1), is_alert_source: pid === 2,
+      })),
+    };
+    renderWithProviders(<TimelineItemRenderer {...props} item={item} />);
+    const preview = within(screen.getByRole('group', { name: 'Process tree' }));
+    expect(preview.getAllByRole('button')).toHaveLength(3);
+    expect(preview.queryByText('process-4')).toBeNull();
+    fireEvent.click(preview.getByRole('button', { name: /process-2/ }));
+    const viewer = await screen.findByRole('dialog', { name: /Process tree/ });
+    expect(within(viewer).getByText('process-4')).toBeVisible();
+  });
+});

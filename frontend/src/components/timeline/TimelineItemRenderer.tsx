@@ -8,7 +8,9 @@ import threadStyles from './TimelineThreadGuide.module.css';
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useTheme } from '@/contexts/ThemeContext';
-import { ActivityItem } from '@/components/data-display/ActivityItem';
+import { CompactCard, type RenderCompact } from './compact/CompactCard';
+import { CompactSummary, EntitySummary } from './compact/CompactSummary';
+import { ActivityAttribution, ActivityItem } from '@/components/data-display/ActivityItem';
 import { TimelineCard } from './TimelineCard';
 import { TimelineItemActions } from './TimelineItemActions';
 import { convertTaskNumericToHumanId } from '@/utils/humanIdHelpers';
@@ -66,6 +68,29 @@ import {
  */
 function isCaseItem(item: TimelineItem): item is TimelineItem & CaseItem {
   return item.type === 'case';
+}
+
+function itemAction(item: TimelineItem) {
+  if (isDeletedItem(item)) return getDeletedItemAction(item);
+  if (getNoteActivity(item)) return undefined;
+  const type = item.type || 'note';
+  return `${getTimelineItemAction(type)} ${getTimelineItemLabel(type)}`;
+}
+
+function linkedIdentifier(item: TimelineItem) {
+  if (!isAlertItem(item) && !isCaseItem(item) && !isTaskItem(item)) return '';
+  return isAlertItem(item)
+    ? item.alert_id ? convertNumericToAlertId(item.alert_id) : 'Alert'
+    : isCaseItem(item)
+      ? convertNumericToHumanId(item.case_id)
+      : item.task_human_id || (item.task_id ? convertTaskNumericToHumanId(item.task_id) : 'Task');
+}
+
+function itemTimestamp(item: TimelineItem, sortBy?: 'created_at' | 'timestamp') {
+  if (isDeletedItem(item)) {
+    return sortBy === 'created_at' ? item.original_created_at || getDeletedItemTimestamp(item) : getDeletedItemTimestamp(item);
+  }
+  return sortBy === 'created_at' ? item.created_at : item.timestamp || item.created_at;
 }
 
 function ExpandableCompactItem({ storageKey, children }: {
@@ -466,10 +491,10 @@ export function TimelineItemRenderer({
   const isDarkTheme = resolvedTheme === 'dark';
 
   const isCompact = rendererVariant === 'compact';
+  const standaloneCompact = isCompact && !compactPreview && !bodyOnly;
   const activity = getNoteActivity(item);
   const ActivityIcon = activity?.icon ?? getTimelineItemIcon(isDeletedItem(item) ? item.original_type : item.type || 'note');
-  const action = isDeletedItem(item) ? getDeletedItemAction(item) : activity ? undefined : `${getTimelineItemAction(item.type || 'note')} ${getTimelineItemLabel(item.type || 'note')}`;
-
+  const action = itemAction(item);
   const username = timelineItemAuthor(item);
 
   // Use items prop if provided (grouped items), otherwise single item
@@ -530,11 +555,7 @@ export function TimelineItemRenderer({
   ): React.ReactNode => {
     if (!isAlertItem(currentItem) && !isCaseItem(currentItem) && !isTaskItem(currentItem)) return null;
 
-    const identifier = isAlertItem(currentItem)
-      ? currentItem.alert_id ? convertNumericToAlertId(currentItem.alert_id) : 'Alert'
-      : isCaseItem(currentItem)
-        ? convertNumericToHumanId(currentItem.case_id)
-        : currentItem.task_human_id || (currentItem.task_id ? convertTaskNumericToHumanId(currentItem.task_id) : 'Task');
+    const identifier = linkedIdentifier(currentItem);
     const metadata = {
       human_id: identifier,
       title: currentItem.title || identifier,
@@ -586,6 +607,7 @@ export function TimelineItemRenderer({
     cardVariant: 'compact' | 'full', detailToggle?: React.ReactNode,
   ): React.ReactNode => {
     const compactCard = cardVariant === 'compact';
+    const multiline = standaloneCompact && compactCard;
     const cardEntityId = source?.sourceOwner?.entityId ?? entityId;
     const cardEntityType = source?.sourceOwner?.entityType ?? entityType;
     const id = timelineCurrentItem.id;
@@ -596,8 +618,14 @@ export function TimelineItemRenderer({
       const parentId = timelineCurrentItem.parent_id;
       const continueThread = canReply && (source?.reply || bodyOnly) && !source?.source && parentId && onReply
         ? () => onReply(parentId) : undefined;
-      return <DeletedTimelineItem key={itemKey} item={timelineCurrentItem} variant={cardVariant}
-        actions={!compactPreview && <TimelineItemActions onReply={continueThread} replyOnThread={hasLaterReplies} detailToggle={detailToggle} />} />;
+      const deletedActions = !compactPreview &&
+        <TimelineItemActions onReply={continueThread} replyOnThread={hasLaterReplies} detailToggle={detailToggle} />;
+      if (multiline) return <CompactCard key={itemKey} item={timelineCurrentItem}
+        timestamp={itemTimestamp(timelineCurrentItem, sortBy)} actions={deletedActions}>
+        <strong>{getTimelineItemLabel(timelineCurrentItem.original_type)} removed</strong>
+        <span className="text-subtext-color">Removed by {timelineItemAuthor(timelineCurrentItem)}</span>
+      </CompactCard>;
+      return <DeletedTimelineItem key={itemKey} item={timelineCurrentItem} variant={cardVariant} actions={deletedActions} />;
     }
 
     const isCurrentItemLinked = isLinkedTimelineType(timelineCurrentItem.type);
@@ -620,15 +648,25 @@ export function TimelineItemRenderer({
       onDelete={editable && onDelete ? () => onDelete(id) : undefined}
     />;
 
+    const isEnrichmentActive = isTimelineItemEnrichmentActive(timelineCurrentItem);
+    const headerActions = <>
+      {isEnrichmentActive && <LoaderCircle size={16} className="animate-spin text-subtext-color" aria-label="Enrichment in progress" />}
+      {actions}
+    </>;
+    const renderCompact: RenderCompact | undefined = multiline ? (summary, footer) =>
+      <CompactCard key={itemKey} item={timelineCurrentItem} label={getNoteActivity(timelineCurrentItem)?.label}
+        timestamp={itemTimestamp(timelineCurrentItem, sortBy)} actions={headerActions} footer={footer}>
+        {summary}
+      </CompactCard> : undefined;
+
     if (isAIAgentSessionItem(timelineCurrentItem)) {
-      return <AIAgentSessionCard key={itemKey} item={timelineCurrentItem} embedded={compactPreview} variant={cardVariant} actions={actions} entityType={cardEntityType} />;
+      return <AIAgentSessionCard key={itemKey} item={timelineCurrentItem} embedded={compactPreview} renderCompact={renderCompact} variant={cardVariant} actions={actions} entityType={cardEntityType} />;
     }
     if (isAIAgentItem(timelineCurrentItem)) {
-      return <AIAgentActivityCard key={itemKey} item={timelineCurrentItem} embedded={compactPreview} variant={cardVariant} actions={actions} entityType={cardEntityType} />;
+      return <AIAgentActivityCard key={itemKey} item={timelineCurrentItem} embedded={compactPreview} renderCompact={renderCompact} variant={cardVariant} actions={actions} entityType={cardEntityType} />;
     }
 
     const isEnrichable = !source?.source && !!entityType && entityId !== null && isTimelineItemEnrichable(timelineCurrentItem);
-    const isEnrichmentActive = isTimelineItemEnrichmentActive(timelineCurrentItem);
     const refreshEnrichmentButton = renderRefreshEnrichmentAction(timelineCurrentItem, {
       enabled: isEnrichable,
       isActive: isEnrichmentActive,
@@ -646,6 +684,7 @@ export function TimelineItemRenderer({
     const cardConfig = createTimelineCard(timelineCurrentItem, {
       size: compactCard ? 'small' : 'x-large',
       variant: cardVariant,
+      multiline,
       alertId: cardEntityId,
       entityType: cardEntityType,
       actionButtons: nativeActions,
@@ -660,6 +699,10 @@ export function TimelineItemRenderer({
       const state = isTaskItem(timelineCurrentItem) ? taskStatusToUIState(normalizeTaskStatus(status))
         : isAlertItem(timelineCurrentItem) ? alertStatusToUIState(timelineCurrentItem.status ?? 'NEW')
         : caseStatusToUIState(timelineCurrentItem.status ?? 'NEW');
+      if (renderCompact) return renderCompact(
+        <EntitySummary item={timelineCurrentItem} state={state} identifier={linkedIdentifier(timelineCurrentItem)} />,
+        renderLinkedEntityFooter(timelineCurrentItem, cardActionButtons),
+      );
       baseCardProps.line2 = <span className="flex flex-wrap items-center gap-1">
         {status && <State state={state} />}
         {priority && <Priority priority={priorityToUIPriority(priority)} />}
@@ -678,13 +721,17 @@ export function TimelineItemRenderer({
     const footer = <TimelineDescriptionBlock tags={getTimelineTags(timelineCurrentItem)} actionButtons={cardActionButtons} />;
     const cardBody = note ? null : cardChildren;
 
+    if (renderCompact) return renderCompact(
+      <><CompactSummary item={timelineCurrentItem} config={cardConfig} />{cardBody}</>, footer,
+    );
+
     const children = isCurrentItemLinked
       ? compactCard ? renderLinkedEntityFooter(timelineCurrentItem, cardActionButtons)
         : renderLinkedEntityDetails(timelineCurrentItem, baseCardProps, cardActionButtons, linkedTaskData)
       : compactCard ? <>{cardBody}{footer}</> : withEnrichmentBlocks(timelineCurrentItem, cardBody, footer);
 
     const baseCardElement = (
-      <TimelineCard key={itemKey} {...baseCardProps} compact={compactCard} embedded={compactPreview} headerActions={<>{isEnrichmentActive && <LoaderCircle size={16} className="animate-spin text-subtext-color" aria-label="Enrichment in progress" />}{actions}</>} description={timelineCurrentItem.description}>
+      <TimelineCard key={itemKey} {...baseCardProps} compact={compactCard} embedded={compactPreview} headerActions={headerActions} description={timelineCurrentItem.description}>
         {children}
       </TimelineCard>
     );
@@ -700,7 +747,13 @@ export function TimelineItemRenderer({
     const sourceScope = owner ? `.source.${owner.entityType}.${owner.entityId}` : '';
     const key = `intercept.timeline-item-detail.${entityType ?? 'alert'}.${entityId}${sourceScope}.${currentItem.id}`;
     return <ExpandableCompactItem key={key} storageKey={key}>
-      {(variant, toggle) => renderCardContent(currentItem, cardIndex, entry, variant, toggle)}
+      {(variant, toggle) => <>
+        {variant === 'full' && <ActivityAttribution username={timelineItemAuthor(currentItem)}
+          action={itemAction(currentItem)}
+          displayItemId={currentItem.id} timestampValue={itemTimestamp(currentItem, sortBy)}
+          flagged={currentItem.flagged} highlighted={currentItem.highlighted} edited={currentItem.audit?.edited === true} />}
+        {renderCardContent(currentItem, cardIndex, entry, variant, toggle)}
+      </>}
     </ExpandableCompactItem>;
   };
 
@@ -711,13 +764,8 @@ export function TimelineItemRenderer({
         const isReplyDeleted = isDeletedItem(reply);
         const replyActivity = getNoteActivity(reply);
         const ReplyItemIcon = replyActivity?.icon ?? getTimelineItemIcon(isReplyDeleted ? reply.original_type : reply.type || 'note');
-        const replyAction = isReplyDeleted
-          ? getDeletedItemAction(reply)
-          : replyActivity ? undefined : `${getTimelineItemAction(reply.type || 'note')} ${getTimelineItemLabel(reply.type || 'note')}`;
-        
-        const replyUsername = isReplyDeleted
-          ? reply.deleted_by || 'System'
-          : reply.created_by?.trim() || 'System';
+        const replyAction = itemAction(reply);
+        const replyUsername = timelineItemAuthor(reply);
         const isLastReply = entry.last;
 
         const replyContents = renderCard(reply, replyIndex, entry);
@@ -742,6 +790,7 @@ export function TimelineItemRenderer({
             createdAtValue={replyCreatedAtValue}
             sortBy={sortBy}
             edited={reply.audit?.edited === true}
+            hideAttribution={standaloneCompact}
             hideRail={compactPreview}
             detail={rendererVariant}
             isReply
@@ -810,6 +859,7 @@ export function TimelineItemRenderer({
       createdAtValue={isDeletedItem(item) ? item.original_created_at || getDeletedItemTimestamp(item) : item.created_at || null}
       sortBy={sortBy}
       edited={item.audit?.edited === true}
+      hideAttribution={standaloneCompact}
       hideRail={compactPreview}
       detail={rendererVariant}
       hasReplies={hasVisibleChildren}
