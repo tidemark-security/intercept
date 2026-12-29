@@ -4,7 +4,7 @@ import { useQueueSearchPattern } from '@/components/search/queueSearchMatches';
 import type { AgentSessionTranscript } from '@/types/generated/models/AgentSessionTranscript';
 import { isAIAgentItem, isAIAgentSessionItem, isDeletedItem, type TimelineItem } from '@/types/timeline';
 import { getTimelineItemLabel } from '@/utils/timelineMapping';
-import { createTimelineCard, type CardFactoryOptions } from '../TimelineCardFactory';
+import { createTimelineCard, type CardConfig, type CardFactoryOptions } from '../TimelineCardFactory';
 import { DeletedTimelineItem } from '../DeletedTimelineItem';
 import styles from './Row.module.css';
 
@@ -42,7 +42,7 @@ function SessionTrace({ session }: { session: AgentSessionTranscript }) {
 
 type RowProps = { item: TimelineItem; entityId: number | null; entityType: CardFactoryOptions['entityType'] };
 
-function rowContent({ item, entityId, entityType }: RowProps, searching: boolean) {
+function specialContent(item: TimelineItem) {
   if (isDeletedItem(item)) return (
     <>
       <File className={styles.ghost} />
@@ -67,18 +67,25 @@ function rowContent({ item, entityId, entityType }: RowProps, searching: boolean
       </>
     );
   }
-
-  const { rowContent, rowSummary } = createTimelineCard(item, { variant: 'row', alertId: entityId, entityType });
-  // QueueSearchText can highlight the plain excerpt, but cannot see inside InlineMarkdown.
-  if (searching && item.type === 'note') return <span className={styles.note}>{rowSummary}</span>;
-  return rowContent ?? rowSummary ?? getTimelineItemLabel(item.type || 'note');
 }
 
-export function TimelineRowSummary(props: RowProps) {
+export function createRowCard({ item, entityId, entityType }: RowProps): CardConfig {
+  const content = specialContent(item);
+  if (content) return { rowContent: content };
+  return createTimelineCard(item, { variant: 'row', alertId: entityId, entityType });
+}
+
+export function TimelineRowSummary({ item, config }: { item: TimelineItem; config: CardConfig }) {
   const pattern = useQueueSearchPattern();
+  // QueueSearchText can highlight the plain excerpt, but cannot see inside InlineMarkdown.
+  const content = pattern && item.type === 'note'
+    ? <span className={styles.note}>{config.rowSummary}</span>
+    : config.rowContent ?? <span className={styles.cut} title={config.rowSummary}>
+      {config.rowSummary ?? getTimelineItemLabel(item.type || 'note')}
+    </span>;
   return (
     <div className={styles.viewport}>
-      <div className={styles.line}><QueueSearchText>{rowContent(props, !!pattern)}</QueueSearchText></div>
+      <div className={styles.line}><QueueSearchText>{content}</QueueSearchText></div>
     </div>
   );
 }

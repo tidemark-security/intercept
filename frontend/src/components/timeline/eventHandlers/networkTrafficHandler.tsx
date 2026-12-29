@@ -1,3 +1,4 @@
+import { AddressEnrichment } from '../AddressEnrichment';
 import styles from '../rows/Row.module.css';
 import { ArrowRight } from 'lucide-react';
 import type { TimelineItem } from '@/types/timeline';
@@ -11,7 +12,7 @@ export function isNetworkTrafficItem(item: TimelineItem): item is TimelineItem &
   return item.type === 'network_traffic';
 }
 
-function formatBytes(bytes: number | undefined | null): string | undefined {
+export function formatBytes(bytes: number | undefined | null): string | undefined {
   if (bytes === undefined || bytes === null) return undefined;
 
   const sizes = ['B', 'KB', 'MB', 'GB'];
@@ -31,7 +32,7 @@ function formatEndpoint(ip?: string | null, port?: number | null) {
 function inlineEndpoint(ip?: string | null, port?: number | null) {
   if (!ip) return null;
   return (
-    <span className={styles.mono}>
+    <span className={styles.mono} title={formatEndpoint(ip, port) ?? undefined}>
       {port != null && ip.includes(':') ? `[${ip}]` : ip}
       {port != null && <span className={styles.accent}>:{port}</span>}
     </span>
@@ -55,11 +56,13 @@ export function handleNetworkTrafficItem(
         <>
           {!destination && <span className={styles.secondary}>Source</span>}
           {inlineEndpoint(item.source_ip, item.source_port)}
+          <AddressEnrichment row item={item} value={item.source_ip} />
           {source && destination
             ? <span className={styles.protocol}>{item.protocol}<ArrowRight /></span>
             : <span className={styles.secondary}>{item.protocol}</span>}
           {!source && <span className={styles.secondary}>Destination</span>}
           {inlineEndpoint(item.destination_ip, item.destination_port)}
+          <AddressEnrichment row item={item} value={item.destination_ip} />
         </>
       ) : undefined,
       rowSummary: [endpoints, item.protocol].filter(Boolean).join(' · ') || 'Network Traffic',
@@ -68,17 +71,16 @@ export function handleNetworkTrafficItem(
 
   const compact = options.variant === 'compact';
   const Icon = getTimelineIcon('network_traffic');
-  const bytesDisplay = formatBytes(item.bytes_sent);
+  const summary = [
+    item.protocol,
+    item.bytes_sent != null && `${formatBytes(item.bytes_sent)} sent`,
+    item.bytes_received != null && `${formatBytes(item.bytes_received)} received`,
+    item.duration != null && `${item.duration} s`,
+  ].filter(Boolean).join(' · ');
 
   return {
-    title: endpoints || 'Network Traffic',
-    line1: item.protocol || undefined,
-    metadataLayout: 'two-column',
-    metadataItems: compact ? undefined : [
-      { key: 'sent', label: 'Bytes sent', value: bytesDisplay },
-      { key: 'received', label: 'Bytes received', value: formatBytes(item.bytes_received) },
-      { key: 'duration', label: 'Duration', value: item.duration == null ? undefined : `${item.duration} s` },
-    ],
+    title: options.size === 'x-large' && !compact ? 'Network Traffic' : endpoints || 'Network Traffic',
+    line1: compact ? item.protocol || undefined : summary || undefined,
     baseIcon: Icon ? <Icon /> : undefined,
     system: 'default',
     size: options.size || (compact ? 'small' : 'large'),

@@ -16,8 +16,7 @@
 }
 
 .stem,
-.elbow,
-.groupStart::before {
+.elbow {
   position: absolute;
   background-color: var(--timeline-guide-color);
 }
@@ -38,22 +37,10 @@
 .start .stem { inset-block-start: var(--timeline-thread-node); }
 .end .stem { inset-block-end: calc(100% - var(--timeline-thread-node) - 1px); }
 
-.cardStart,
-.groupStart {
-  inset-inline-start: calc(var(--timeline-thread-stem) - 2rem - var(--timeline-rail-gap));
-}
-
 .cardStart {
+  inset-inline-start: calc(var(--timeline-thread-stem) - 2rem - var(--timeline-rail-gap));
   --timeline-thread-node: var(--timeline-icon-size);
   inset-block-end: calc(-1 * var(--timeline-rail-gap));
-}
-
-.groupStart::before {
-  content: '';
-  inset-block-start: var(--timeline-thread-node);
-  inset-inline-end: 0;
-  inline-size: 6px;
-  block-size: 1px;
 }
 
 .cardReplies {

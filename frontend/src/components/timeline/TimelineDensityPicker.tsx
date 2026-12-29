@@ -17,7 +17,7 @@ interface TimelineDensityPickerProps {
 
 export function TimelineDensityPicker({ value, onChange, labelDisplay, disabled }: TimelineDensityPickerProps) {
   return (
-    <ToggleGroup value={value} labelDisplay={labelDisplay} className="border border-neutral-border"
+    <ToggleGroup value={value} labelDisplay={labelDisplay} className="border border-neutral-border p-px"
       onValueChange={next => {
         const density = timelineDetails.find(option => option === next);
         if (density) onChange(density);

@@ -163,6 +163,7 @@ export function ThreeColumnLayout({
         {...props}
         onVisibleColumnsChange={onVisibleColumnsChange}
         className={cn(
+          styles.layout,
           className,
           wideSplit && styles.split,
           floating && floatingStyles.overlap,

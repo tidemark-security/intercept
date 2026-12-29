@@ -1233,6 +1233,19 @@ test("queue filters float over the compact list with independent sorting and cle
   const card = page.getByRole("link", { name: /Production smoke task/ });
   await expect(card).toBeVisible();
   await expect(filters).toHaveAccessibleName("Filters");
+  for (const colorScheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+    const border = await page.locator("html").evaluate(el =>
+      `rgb(${getComputedStyle(el).getPropertyValue("--color-neutral-border").trim().split(/\s+/).join(", ")})`);
+    for (const control of [filters, sort]) await expect(control).toHaveCSS("border-top-color", border);
+    await filters.hover();
+    await filters.press("Enter");
+    await expect(filters).not.toHaveCSS("border-top-color", border);
+    await page.keyboard.press("Escape");
+    await expect(filters).toBeFocused();
+    await expect(filters).toHaveCSS("border-top-color", border);
+  }
   const originalY = (await card.boundingBox())!.y;
 
   await sort.click();
@@ -1258,6 +1271,7 @@ test("queue filters float over the compact list with independent sorting and cle
   await panel.getByRole("button", { name: "Done", exact: true }).click();
   await expect(filters).toBeFocused();
   await expect(filters).toHaveAccessibleName("Filters, 2 active");
+  await expect(filters.getByText("Filters 2", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Remove include tag incident", exact: true }).click();
   await expect(filters).toHaveAccessibleName("Filters, 1 active");
   await filters.click();
@@ -1489,7 +1503,7 @@ for (const { entity, resource, sample, closedStatus } of [
     const edit = page.getByRole("button", { name: "Edit", exact: true });
     const close = page.getByRole("button", { name: new RegExp(`^Close ${entity}`) });
     const controls = page.getByRole("button", { name: "Timeline controls" });
-    const filters = page.getByRole("radio", { name: "All Items", exact: true });
+    const filters = page.getByRole("button", { name: "All Items", exact: true });
     const detailHeader = await measureHeaderCollapse(page, sample.human_id, [edit, close, assign]);
     for (const count of [1, 2, 3]) await detailHeader.resizeToIcons(count);
     await detailHeader.reset();
@@ -1503,7 +1517,7 @@ for (const { entity, resource, sample, closedStatus } of [
     await expect(filters).toHaveCount(0);
     await controls.click();
     const filterMenu = page.getByRole("dialog", { name: "Timeline controls" });
-    await expect(filterMenu.getByRole("radio", { name: "All Items", exact: true })).toBeVisible();
+    await expect(filterMenu.getByRole("button", { name: "All Items", exact: true })).toBeVisible();
     await expect.poll(() => filterMenu.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
     await expect(filterMenu.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
     await page.keyboard.press("Escape");
@@ -1586,7 +1600,7 @@ for (const { viewport, width, useAi } of [
       await expect(page.getByRole("button", { name: /^Close Alert/ })).toBeVisible();
       await expect(page.getByRole("button", { name: "Link to Case", exact: true })).toBeVisible();
       await expect(escalate).toBeVisible();
-      const allItems = page.getByRole("radio", { name: "All Items", exact: true });
+      const allItems = page.getByRole("button", { name: "All Items", exact: true });
       await expect(allItems).toHaveCount(0);
       await timelineControls.click();
       await expect(allItems).toBeVisible();
@@ -1703,6 +1717,8 @@ test("alert detail embeds triage, Analyst Context, and Description and exposes s
   await page.setViewportSize({ width: 1696, height: 1000 });
   await page.goto("/alerts/ALT-0000001");
   const timeline = page.getByLabel("alert timeline content");
+  await expect(timeline.getByRole("region", { name: "AI Triage Recommendation" })).toBeVisible();
+  await expect(timeline.getByRole("region", { name: "Analyst Context" })).toBeVisible();
   const metadataCard = timeline.getByRole("heading", { name: sampleAlert.title, exact: true }).locator("..");
   const context = metadataCard.getByRole("region", { name: "Analyst Context" });
   const description = metadataCard.getByRole("region", { name: "Description" });
@@ -1958,6 +1974,84 @@ const floatingQueues = [
 ] as const;
 
 for (const { entity, resource, sample } of floatingQueues) {
+  test(`${resource} can edit compact metadata tags without opening details`, async ({ page }) => {
+    await installProductionApiMocks(page);
+    const type = entity.toLowerCase();
+    let tags = ["inventory", "review"];
+    await page.route(new RegExp(`/api/v1/${resource}/1(?:\\?|$)`), route => {
+      if (route.request().method() === "PUT") tags = route.request().postDataJSON().tags;
+      return route.fulfill(jsonResponse({ ...sample, tags }));
+    });
+    await page.emulateMedia({ colorScheme: type === "alert" ? "light" : "dark" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/${resource}/${sample.human_id}`);
+    const panel = page.getByLabel(`${type} timeline content`);
+    await page.getByRole("group", { name: "Timeline detail" }).getByRole("radio", { name: "Compact" }).click();
+    const field = panel.getByRole("group", { name: "Tags", exact: true });
+    const input = field.getByRole("textbox", { name: "Add tags" });
+    const expand = panel.getByRole("button", { name: `Expand ${type} details` });
+    await expect(field.getByText("inventory")).toBeVisible();
+    const heading = page.getByRole("heading", { level: 1, name: sample.human_id, exact: true });
+    const identity = heading.locator("..");
+    const status = identity.getByRole("img", { name: type === "task" ? "Status: To Do" : "Status: New" });
+    const priority = identity.getByRole("img", { name: "Priority: Low" });
+    const checkIdentity = async () => {
+      const description = panel.getByRole("heading", { name: "Description", exact: true });
+      const timestamp = panel.getByRole("button", { name: `Show ${type} timestamps` });
+      const headingSize = await description.evaluate(el => getComputedStyle(el).fontSize);
+      await expect(timestamp.locator("[data-date]")).toHaveCSS("font-size", headingSize);
+      await expect(timestamp.locator("[data-time]")).toHaveCSS("font-size", headingSize);
+      const tagHeading = field.getByRole("heading", { name: "Tags" });
+      await expect(tagHeading).toHaveCSS("font-size", headingSize);
+      await expect(async () => {
+        const icon = (await description.locator("svg").boundingBox())!;
+        const tags = (await tagHeading.locator("svg").boundingBox())!;
+        expect(tags.y).toBeLessThan(icon.y);
+        expect(tags.x).toBeCloseTo(icon.x, 0);
+        expect((await timestamp.locator("svg").boundingBox())!.x).toBeCloseTo(icon.x, 0);
+      }).toPass({ timeout: 3000 });
+      await expect(status.locator("svg")).toBeVisible();
+      await expect(status.locator(":scope > span")).toBeHidden();
+      await expect(priority.locator("svg")).toBeHidden();
+      await expect(priority).toHaveText("P4", { useInnerText: true });
+      await page.evaluate(() => document.fonts.ready);
+      const id = (await heading.boundingBox())!;
+      const fontSize = await heading.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+      let end = id.x + id.width;
+      for (const indicator of [status, priority]) {
+        const box = (await indicator.boundingBox())!;
+        expect(box.height).toBe(fontSize);
+        expect(box.width).toBe(fontSize);
+        expect(box.y + box.height / 2).toBeCloseTo(id.y + id.height / 2, 0);
+        expect(box.x - end).toBeGreaterThan(0);
+        expect(box.x - end).toBeLessThanOrEqual(8);
+        end = box.x + box.width;
+      }
+    };
+    await checkIdentity();
+    await input.fill("follow-up");
+    await input.press("Enter");
+    await expect(field.getByRole("button", { name: "Remove follow-up" })).toBeVisible();
+    expect(tags).toEqual(["inventory", "review", "follow-up"]);
+    await expect(expand).toHaveAttribute("aria-expanded", "false");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await expect(field.getByText("follow-up")).toBeVisible();
+    await checkIdentity();
+    await input.fill("a".repeat(65));
+    await expect.poll(() => panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    await input.clear();
+    await panel.getByRole("button", { name: `Show ${type} timestamps` }).click();
+    const dates = page.getByRole("dialog", { name: /timestamps/ });
+    await expect(dates).toContainText(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
+    await expect(dates).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    await field.getByRole("button", { name: "Remove review" }).click();
+    await expect(field.getByText("review")).toHaveCount(0);
+    expect(tags).toEqual(["inventory", "follow-up"]);
+    await expect(expand).toHaveAttribute("aria-expanded", "false");
+  });
+
   test(`${resource} searches the current queue and highlights matching list and detail text`, async ({ page }) => {
     await installProductionApiMocks(page);
     const oldRow = { ...sample, title: "Normal queue item" };
@@ -2115,6 +2209,839 @@ test("floating panes require 1000 ms of continuous hover before changing the sta
   await expect(button).toHaveCount(0);
 });
 
+async function expectPlainIcon(icon: Locator, color?: string) {
+  await expect(icon.locator("svg")).toBeVisible();
+  await expect(icon).not.toHaveClass(/bevel-/);
+  await expect(icon).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(icon).toHaveCSS("border-top-width", "0px");
+  await expect(icon.locator("svg")).toHaveCSS("width", "16px");
+  await expect(icon.locator("svg")).toHaveCSS("height", "16px");
+  if (color) await expect(icon.locator("svg")).toHaveCSS("color", color);
+}
+
+test("timeline navigator maps each tick to one visible entry across densities", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.addInitScript(() => localStorage.setItem("intercept-ai-pane-collapsed", "true"));
+  await installProductionApiMocks(page);
+  const notes = Array.from({ length: 76 }, (_, i) => ({
+    id: `note-${i}`, type: "note", description: `Observation ${i}`, created_by: "analyst",
+    created_at: new Date(Date.parse(now) + i * 3600000).toISOString(),
+    flagged: i === 15, highlighted: i === 28,
+  }));
+  const reply = { ...notes[20], id: "reply", parent_id: notes[20].id, description: "Nested evidence" };
+  const timeline_items = Object.fromEntries(notes.map(note => [note.id, note.id === reply.parent_id ? { ...note, replies: { reply } } : note]));
+  await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse({ ...sampleCase, timeline_items })));
+  await page.setViewportSize({ width: 1600, height: 1120 });
+  await page.goto("/cases/CAS-0000001");
+  const panel = page.getByLabel("case timeline content");
+  const rail = panel.getByRole("slider", { name: "Navigate timeline items" });
+  const ticks = rail.locator(":scope > span");
+  const cards = panel.locator("[data-timeline-card]");
+  for (const density of ["Row", "Compact", "Full"]) {
+    await page.getByRole("group", { name: "Timeline detail" }).getByRole("radio", { name: density }).click();
+    await expect(ticks).toHaveCount(77);
+    await expect(cards).toHaveCount(77);
+    await expect(ticks.nth(15)).toHaveAttribute("data-accent", "flagged");
+    await expect(ticks.nth(29)).toHaveAttribute("data-accent", "highlighted");
+    await ticks.nth(21).hover();
+    await expect(panel.locator("[data-item-navigator]")).toContainText(reply.description);
+    await ticks.nth(21).click();
+    await expect(cards.nth(21)).toBeInViewport();
+    await expect(rail).toHaveAttribute("aria-valuenow", "22");
+    await page.mouse.down();
+    await ticks.nth(37).hover();
+    await page.mouse.up();
+    await expect(cards.nth(37)).toBeInViewport();
+    await rail.press("End");
+    await expect(cards.last()).toBeInViewport();
+    await expect(rail).toBeInViewport({ ratio: 1 });
+    await rail.press("Home");
+    await expect(cards.first()).toBeInViewport();
+  }
+  await page.getByRole("button", { name: "Sort Oldest first" }).click();
+  await page.getByRole("menuitem", { name: "Newest recorded first" }).click();
+  await ticks.first().hover();
+  await expect(panel.locator("[data-item-navigator]")).toContainText("Observation 75");
+  await page.emulateMedia({ colorScheme: "light" });
+  for (const width of [3100, 880, 390]) {
+    await page.setViewportSize({ width, height: 520 });
+    await ticks.nth(25).hover();
+    await expect(rail).toBeInViewport({ ratio: 1 });
+    expect((await rail.boundingBox())!.width).toBeLessThanOrEqual(
+      (await cards.first().boundingBox())!.x - (await panel.boundingBox())!.x);
+    await rail.press("End");
+    await expect(ticks.last()).toBeInViewport();
+    await rail.press("Home");
+    await expect(ticks.first()).toBeInViewport();
+  }
+  await page.setViewportSize({ width: 1600, height: 1120 });
+  await page.getByRole("searchbox", { name: "Search timeline items" }).fill("Nested evidence");
+  await expect(cards).toHaveCount(2);
+  await expect(rail).toHaveCount(0);
+});
+
+test("swimlane fits cards to each lane and scrolls the whole board when rows overflow", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("intercept-ai-pane-collapsed", "true"));
+  await installProductionApiMocks(page);
+  await page.clock.setFixedTime(new Date(now));
+  const task = {
+    type: "task", created_at: now, created_by: "analyst", status: "IN_PROGRESS", priority: "MEDIUM",
+    assignee: "response-analyst", picerl_stage: "Preparation", tags: ["evidence"],
+    title: "Review the inventory report", due_date: "2025-12-31T12:00:00.000Z",
+  };
+  await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse({
+    ...sampleCase, timeline_items: {
+      first: { ...task, id: "first", task_id: 1, highlighted: true },
+      second: { ...task, id: "second", task_id: 2, status: "DONE", title: "Confirm inventory" },
+      third: { ...task, id: "third", task_id: 3, due_date: "2026-01-01T01:00:00.000Z", title: "Check logs" },
+    },
+  })));
+  await page.setViewportSize({ width: 2552, height: 1261 });
+  await page.goto("/cases/CAS-0000001");
+  await page.getByRole("radio", { name: "Swimlane", exact: true }).click();
+  const board = page.getByLabel("PICERL swimlane");
+  const cards = board.getByRole("article", { name: "Task" });
+  const overdue = cards.filter({ hasText: task.title });
+  await expect(board.locator('[data-size="compact"]')).toHaveCount(3);
+  await expect(overdue).toHaveAttribute("data-accent", "error");
+  await expectPlainIcon(overdue.locator("[data-timeline-type-icon]"), "rgb(0, 255, 217)");
+  await expect(cards.filter({ hasText: "Confirm inventory" })).not.toHaveAttribute("data-accent");
+  await expect(cards.filter({ hasText: "Check logs" })).toHaveAttribute("data-accent", "warning");
+  await expect(overdue.getByRole("link", { name: "Open task TSK-0000001" })).toHaveAttribute("href", "/tasks/TSK-0000001");
+  const panel = page.getByLabel("case timeline content");
+  const overflow = () => panel.evaluate(el => el.scrollHeight - el.clientHeight);
+  await expect.poll(overflow).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 2552, height: 840 });
+  await expect(board.locator('[data-size="row"]')).toHaveCount(3);
+  await expect.poll(overflow).toBeLessThanOrEqual(1);
+  await page.getByRole("button", { name: "Expand case details" }).click();
+  await expect.poll(overflow).toBeGreaterThan(0);
+  const columns = board.locator("section");
+  await expect.poll(() => columns.evaluateAll(lanes => new Set(lanes.map(lane => lane.clientHeight)).size)).toBe(1);
+  await expect.poll(() => board.evaluate(root => Array.from(root.querySelectorAll("section, section div")).some(el =>
+    el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)))).toBe(false);
+  await page.getByRole("button", { name: "Collapse case details" }).click();
+  await expect.poll(overflow).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 2552, height: 1261 });
+  await expect(board.locator('[data-size="compact"]')).toHaveCount(3);
+  for (const width of [2552, 1600, 1250, 390]) {
+    await page.setViewportSize({ width, height: 1261 });
+    await expect(board.locator("section")).toHaveCount(width === 390 ? 1 : 6);
+    await expect.poll(() => cards.evaluateAll(items => items.length === 3 && items.every((item, index) => {
+      const box = item.getBoundingClientRect();
+      const next = items[index + 1]?.getBoundingClientRect();
+      return item.scrollHeight <= item.clientHeight + 1 && item.scrollWidth <= item.clientWidth + 1
+        && (!next || box.bottom < next.top) && box.bottom <= item.parentElement!.getBoundingClientRect().bottom + 1;
+    }))).toBe(true);
+  }
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await overdue.getByText(task.title).click();
+  await expect(page.getByRole("button", { name: "Save Changes" })).toBeVisible();
+});
+
+// Headless Chromium normally hides the scrollbar that changes the lane width.
+const desktopScrollbarTest = test.extend({
+  launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] },
+});
+
+desktopScrollbarTest("swimlane arrows, dots and stage tabs stay in sync across compact and crowded lanes", async ({ page }) => {
+  const errors: Error[] = [];
+  page.on("pageerror", error => errors.push(error));
+  await page.addInitScript(() => localStorage.setItem("intercept-ai-pane-collapsed", "true"));
+  await installProductionApiMocks(page);
+  const tasks = Array.from({ length: 12 }, (_, i) => ({
+    id: `task_${i}`, task_id: i + 1, type: "task", title: `Check evidence ${i}`,
+    status: "IN_PROGRESS", priority: "MEDIUM", created_at: now, created_by: "analyst",
+    picerl_stage: i < 2 ? "Preparation" : "Identification", tags: ["inventory"], assignee: "analyst",
+  }));
+  await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse({
+    ...sampleCase, timeline_items: Object.fromEntries(tasks.map(task => [task.id, task])),
+  })));
+  await page.setViewportSize({ width: 1142, height: 1262 });
+  await page.goto("/cases/CAS-0000001");
+  await page.getByRole("radio", { name: "Swimlane", exact: true }).click();
+  const panel = page.getByLabel("case timeline content");
+  const board = panel.getByLabel("PICERL swimlane");
+  const next = board.getByRole("button", { name: "Next PICERL lane" });
+  const dot = (i: number) => board.getByRole("button", { name: `Show PICERL lane ${i}` });
+  await expect(board.locator('[data-size="compact"]')).toHaveCount(2);
+  await next.click();
+  await expect(board.locator('[data-size="row"]')).toHaveCount(10);
+  await expect.poll(() => panel.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+  await expect(dot(2)).toHaveAttribute("aria-current", "true");
+  await page.setViewportSize({ width: 1142, height: 840 });
+  await expect.poll(() => panel.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
+  await expect(next).toBeInViewport();
+  await panel.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await dot(6).click();
+  await expect(board.locator("section")).toContainText("Lessons Learned");
+  await expect(board.getByText("No staged tasks")).toBeVisible();
+  await next.click();
+  await expect(dot(1)).toHaveAttribute("aria-current", "true");
+  await board.getByRole("button", { name: "Previous PICERL lane" }).click();
+  await expect(dot(6)).toHaveAttribute("aria-current", "true");
+  await page.getByRole("button", { name: /^Timeline filters/ }).click();
+  await page.getByRole("button", { name: /^1\. Identification/ }).click();
+  await expect(next).toBeHidden();
+  await expect(board.locator('[data-size="row"]')).toHaveCount(10);
+  await page.getByRole("group", { name: "Task stage" }).getByRole("button", { name: /Preparation/ }).click();
+  await expect(board.locator("section")).toContainText("Preparation");
+  await next.click();
+  await expect(board.locator("section")).toContainText("Identification");
+  await expect(page.getByRole("button", { name: /^Edit task stage filter/ })).toHaveAccessibleName(/Preparation, Identification/);
+  expect(errors).toEqual([]);
+});
+
+test("neutral header actions and timeline filters match the view controls", async ({ page }) => {
+  await installProductionApiMocks(page);
+  await page.addInitScript(() => localStorage.setItem("intercept-ai-pane-collapsed", "true"));
+  await page.setViewportSize({ width: 1365, height: 1261 });
+  const note = { id: "note", type: "note", created_at: now, description: "Review evidence." };
+  await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse({
+    ...sampleCase, assignee: null, timeline_items: { note },
+  })));
+  await page.goto("/cases/CAS-0000001");
+  const filters = page.getByRole("button", { name: "Timeline filters", exact: true });
+  const sort = page.getByRole("button", { name: /^Sort / });
+  const graph = page.getByRole("radio", { name: "Graph", exact: true });
+  const controls = [
+    filters,
+    sort,
+    page.getByRole("button", { name: "Unassigned", exact: true }),
+    page.getByRole("button", { name: "Edit", exact: true }),
+    page.getByRole("button", { name: /^Close Case/ }),
+  ];
+  const card = page.getByRole("article", { name: "Note", exact: true });
+  for (const colorScheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+    const border = await card.evaluate(el => getComputedStyle(el).borderTopColor);
+    await filters.blur();
+    await page.mouse.move(1, 1);
+    const labelColor = (control: Locator) => control.locator("> span").last().evaluate(el => getComputedStyle(el).color);
+    const idle = await labelColor(graph);
+    for (const control of controls) {
+      await expect(control).toHaveCSS("border-top-color", border);
+      await expect(control.locator("> span").first()).toHaveCSS("color", idle);
+      await expect(control.locator("> span:not(:has(svg))")).toHaveCSS("color", idle);
+    }
+    const group = graph.locator("..");
+    await expect(group).toHaveCSS("border-top-color", border);
+    await expect(group).toHaveCSS("border-top-width", "1px");
+    const frame = await group.boundingBox();
+    expect(frame?.height).toBe(32);
+    for (const peer of [sort, filters, page.getByRole("group", { name: "Timeline detail" }),
+      page.getByRole("searchbox", { name: "Search timeline items" }).locator("../..")]) {
+      const bounds = await peer.boundingBox();
+      expect(bounds?.height).toBe(frame?.height);
+      expect(bounds?.y).toBe(frame?.y);
+    }
+    await graph.hover();
+    const hover = await labelColor(graph);
+    await filters.hover();
+    await expect(filters.locator("> span").last()).toHaveCSS("color", hover);
+    await filters.click();
+    await expect(filters).not.toHaveCSS("border-top-color", border);
+    expect(await labelColor(filters)).not.toBe(idle);
+    await page.keyboard.press("Escape");
+    await expect(filters).toHaveCSS("border-top-color", border);
+  }
+});
+
+async function expectNeutralOverlay(panel: Locator) {
+  await expect(panel).toBeVisible();
+  const [surface, border, shadow] = await panel.evaluate(el =>
+    ["neutral-50", "neutral-border", "neutral-200"].map(token =>
+      `rgb(${getComputedStyle(el).getPropertyValue("--color-" + token).trim().split(/\s+/).join(", ")})`));
+  await expect(panel).toHaveCSS("background-color", surface);
+  await expect(panel).toHaveCSS("border-top-color", border);
+  expect(await panel.evaluate(el => getComputedStyle(el).boxShadow)).toContain(`${shadow} 3px 3px 0px 0px`);
+}
+
+test("queue filters, universal search and its time range share a neutral overlay", async ({ page }) => {
+  await installProductionApiMocks(page);
+  await page.setViewportSize({ width: 1950, height: 1261 });
+  for (const colorScheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto("/alerts");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+    await page.getByRole("button", { name: /^Filters/ }).click();
+    const queue = page.getByRole("dialog", { name: "Queue filters" });
+    await expectNeutralOverlay(queue);
+    const surface = await queue.evaluate(el => getComputedStyle(el).backgroundColor);
+    await page.keyboard.press("Escape");
+    await expect(queue).toBeHidden();
+    await page.keyboard.press("Control+k");
+    const search = page.getByRole("dialog").filter({ has: page.getByRole("textbox", { name: "Search", exact: true }) });
+    await expectNeutralOverlay(search.locator("> div").first());
+    await search.getByRole("button", { name: /Last 30 days/i }).click();
+    const range = page.getByRole("dialog", { name: "Time range" });
+    await expectNeutralOverlay(range);
+    await expect(range).toHaveCSS("background-color", surface);
+  }
+});
+
+test("profile selects share an outline and only floating menus and tips cast a shadow", async ({ page }) => {
+  await installProductionApiMocks(page);
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto("/profile");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+    const appearance = page.locator("#profile-appearance");
+    const selects = appearance.getByRole("combobox");
+    await expect(selects).toHaveCount(3);
+    const border = await appearance.evaluate(el =>
+      `rgb(${getComputedStyle(el).getPropertyValue("--color-neutral-border").trim().split(/\s+/).join(", ")})`);
+    for (const select of await selects.all()) {
+      await expect(select.locator("..")).toHaveCSS("border-top-color", border);
+      await expect(select.locator("..")).toHaveCSS("box-shadow", "none");
+    }
+    await selects.first().click();
+    await expectNeutralOverlay(page.getByRole("listbox"));
+    await page.keyboard.press("Escape");
+    await page.goto("/");
+    const card = page.getByRole("link", { name: /alerts awaiting triage/i }).locator("> div").first();
+    await card.hover();
+    await expect(card).toHaveCSS("box-shadow", "none");
+    await page.getByRole("link", { name: "Home", exact: true }).hover();
+    const tooltip = page.getByRole("tooltip");
+    await expectNeutralOverlay(tooltip);
+    await expect(tooltip.getByText("Home", { exact: true })).toHaveCSS("color",
+      await tooltip.evaluate(el => getComputedStyle(el).color));
+  }
+});
+
+test("item metadata keeps copy controls aligned with full values at wide and narrow widths", async ({ page }) => {
+  await installProductionApiMocks(page);
+  await page.addInitScript(() => localStorage.setItem("intercept-ai-pane-collapsed", "true"));
+  const id = "b737c5c6-627b-45af-8f89-9a60d9204ad2";
+  const note = { id, type: "note", created_at: now, timestamp: "2025-12-25T22:21:22+10:00",
+    created_by: "showcase", description: "Review evidence." };
+  await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse({
+    ...sampleCase, timeline_items: { [id]: note },
+  })));
+  await page.goto("/cases/CAS-0000001");
+  const trigger = page.getByRole("button", { name: "Show item metadata" });
+  const panel = page.getByRole("dialog", { name: "Item metadata" });
+  for (const [width, colorScheme] of [[1650, "dark"], [360, "light"]] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width, height: 950 });
+    await trigger.click();
+    const buttons = panel.getByRole("button", { name: /^Copy/ });
+    await expect(buttons).toHaveCount(3);
+    await expect(buttons.last()).toContainText(id);
+    await page.evaluate(() => document.fonts.ready);
+    await expect(panel).toBeVisible();
+    const idLines = await buttons.last().getByText(id).evaluate(el =>
+      el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));
+    expect(idLines).toBeCloseTo(1, 1);
+    const positions = await buttons.locator("svg").evaluateAll(icons => icons.map(icon => icon.getBoundingClientRect().right));
+    expect(positions).toHaveLength(3);
+    expect(new Set(positions).size).toBe(1);
+    expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+  }
+});
+
+test("timeline popovers use neutral shadows while graph controls stay flat", async ({ page }) => {
+  await installProductionApiMocks(page);
+  await page.addInitScript(() => localStorage.setItem("intercept-ai-pane-collapsed", "true"));
+  await page.setViewportSize({ width: 1650, height: 950 });
+  const note = { id: "note", type: "note", created_at: now, description: "Review evidence." };
+  await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse({
+    ...sampleCase, timeline_items: { note },
+  })));
+  await page.route("**/api/v1/cases/1/timeline-graph", route => route.fulfill(jsonResponse({
+    entity_type: "case", entity_id: 1, revision: 1, graph: { nodes: {}, edges: {} },
+  })));
+  await page.goto("/cases/CAS-0000001");
+  for (const colorScheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+    const surface = await page.locator("html").evaluate(el =>
+      `rgb(${getComputedStyle(el).getPropertyValue("--color-neutral-50").trim().split(/\s+/).join(", ")})`);
+    const checkPopover = async (name: string) => {
+      const panel = page.getByRole("dialog", { name, exact: true });
+      await expectNeutralOverlay(panel);
+      await page.keyboard.press("Escape");
+    };
+    await page.getByRole("button", { name: "Show item metadata" }).click();
+    await checkPopover("Item metadata");
+    await page.getByRole("button", { name: /^Sort / }).click();
+    await expectNeutralOverlay(page.getByRole("menu"));
+    await page.keyboard.press("Escape");
+    await page.getByRole("radio", { name: "Graph", exact: true }).click();
+    for (const control of [
+      page.locator(".react-flow__controls"),
+      page.locator(".react-flow__minimap"),
+      page.getByRole("button", { name: "Toggle proximity connect" }).locator(".."),
+    ]) {
+      await expect(control).toHaveCSS("background-color", surface);
+      await expect(control).toHaveCSS("box-shadow", "none");
+    }
+    await page.getByRole("button", { name: "Timeline filters", exact: true }).click();
+    await checkPopover("Timeline filters");
+    await page.getByRole("radio", { name: "Timeline", exact: true }).click();
+  }
+});
+
+test("timeline labels share a frame across densities and align on the trailing edge of rows", async ({ page }) => {
+  await installProductionApiMocks(page);
+  await page.addInitScript(() => localStorage.setItem("intercept-ai-pane-collapsed", "true"));
+  await page.setViewportSize({ width: 1920, height: 960 });
+  const common = { created_at: now, created_by: "analyst" };
+  const timeline_items = {
+    host: { ...common, id: "host", type: "system", hostname: "WS07", is_critical: true, is_legacy: true },
+    alert: { ...common, id: "alert", type: "alert", alert_id: 1, status: "NEW", title: "Review endpoint", priority: "MEDIUM" },
+    task: { ...common, id: "task", type: "task", task_id: 2, status: "IN_PROGRESS", title: "Verify endpoint", priority: "MEDIUM" },
+    ip: { ...common, id: "ip", type: "observable", observable_type: "IP", observable_value: "198.51.100.42",
+      enrichments: { certificate_inventory: { count: 2 } } },
+    actor: { ...common, id: "actor", type: "internal_actor", name: "Analyst", enrichments: { entra_id: { department: "Support" } } },
+  };
+  await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse({ ...sampleCase, timeline_items })));
+  await page.goto("/cases/CAS-0000001");
+  const detail = page.getByRole("group", { name: "Timeline detail" });
+  const labels = [
+    page.getByText("Legacy", { exact: true }).locator(".."),
+    page.getByRole("article", { name: "Alert", exact: true }).getByTitle("New", { exact: true }),
+    page.getByText(/^Certificate inventory/).locator(".."),
+    page.getByText("Entra ID", { exact: true }).locator(".."),
+  ];
+  for (const size of ["Full", "Compact", "Row"]) {
+    await detail.getByRole("radio", { name: size, exact: true }).click();
+    await page.evaluate(() => document.fonts.ready);
+    await page.setViewportSize({ width: 410, height: 960 });
+    await expect(page.locator("[data-evidence]")).toHaveCount(5);
+    for (const body of await page.locator("[data-evidence]").all()) {
+      expect(await body.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    }
+    await page.setViewportSize({ width: 1920, height: 960 });
+    await expect(page.getByRole("article", { name: "Task", exact: true }).getByTitle("In Progress")).toHaveText(/In Progress$/);
+    const frames = await Promise.all(labels.map(async label => {
+      await expect(label).toBeVisible();
+      return label.evaluate(el => {
+        const style = getComputedStyle(el);
+        return { height: style.height, background: style.backgroundColor, border: style.borderColor,
+          right: el.getBoundingClientRect().right };
+      });
+    }));
+    for (const frame of frames) {
+      expect(frame.height).toBe("24px");
+      expect(frame.background).toBe(frames[0].background);
+      expect(frame.border).toBe(frames[0].border);
+      if (size === "Row") expect(frame.right).toBeCloseTo(frames[0].right, 0);
+    }
+  }
+});
+
+test("graph shares timeline rows, markings and enriched cards while keeping connectors usable", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await installProductionApiMocks(page);
+  const actor = {
+    id: "actor", type: "internal_actor", created_at: now, created_by: "showcase", audit: { edited: true },
+    name: "Gallery Analyst", user_id: "gallery", is_vip: true, flagged: true,
+    enrichments: { entra_id: { department: "Support", office: "Perth", groups: [{ team: { name: "Incident response" } }] } },
+  };
+  const memo = { id: "memo", type: "note", created_at: now, description: "Evidence reviewed." };
+  const asset = { id: "asset", type: "system", created_at: now, hostname: "Workstation", is_critical: true };
+  await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse({
+    ...sampleCase, timeline_items: { actor, memo, asset },
+  })));
+  const nodes = {
+    actor: { id: "actor", item_id: "actor", position: { x: 84, y: 84 }, width: 448, height: 308 },
+    memo: { id: "memo", item_id: "memo", position: { x: 672, y: 84 } },
+  };
+  const edges: Record<string, unknown> = {};
+  await page.route("**/api/v1/cases/1/timeline-graph", route => {
+    if (route.request().method() === "PATCH") {
+      for (const op of route.request().postDataJSON().operations) {
+        if (op.type === "add_edge") edges[op.edge_id] = { ...op, id: op.edge_id };
+      }
+    }
+    return route.fulfill(jsonResponse({ entity_type: "case", entity_id: 1, revision: Object.keys(edges).length, graph: { nodes, edges } }));
+  });
+  await page.setViewportSize({ width: 1650, height: 950 });
+  await page.goto("/cases/CAS-0000001");
+  const timelineActor = page.getByRole("article", { name: "Internal Actor", exact: true });
+  await expect(timelineActor).toBeVisible();
+  const detail = page.getByRole("group", { name: "Timeline detail" });
+  const header = (card: Locator) => card.locator("[data-timeline-header]");
+  const background = (card: Locator) => card.evaluate(el => getComputedStyle(el).backgroundColor);
+  const neutral = page.getByRole("article", { name: "Note", exact: true });
+  const host = page.getByRole("article", { name: "System", exact: true });
+  const hatch = await timelineActor.evaluate(el => getComputedStyle(el.parentElement!).backgroundImage);
+  expect(hatch).toContain("repeating-linear-gradient");
+  await detail.getByRole("radio", { name: "Row" }).click();
+  const rowStamp = timelineActor.locator("time");
+  await expect(rowStamp.locator("[data-date]")).toBeVisible();
+  const timestamp = await rowStamp.textContent();
+  const vipTint = await background(timelineActor);
+  const criticalTint = await background(host);
+  expect(vipTint).not.toBe(criticalTint);
+  expect(vipTint).not.toBe(await background(neutral));
+  expect(criticalTint).not.toBe(await background(neutral));
+  await expect(host).toHaveCSS("background-image", "none");
+  await expect(host).toHaveCSS("border-left-color", await neutral.evaluate(el => getComputedStyle(el).borderLeftColor));
+  for (const size of ["Compact", "Full"]) {
+    await detail.getByRole("radio", { name: size, exact: true }).click();
+    await expect(header(timelineActor)).toHaveCSS("background-color", vipTint);
+    await expect(header(host)).toHaveCSS("background-color", criticalTint);
+    await expect(host).toHaveCSS("background-color", await background(neutral));
+    await expect(timelineActor).toHaveCSS("border-top-color", await neutral.evaluate(el => getComputedStyle(el).borderTopColor));
+  }
+  const record = timelineActor.getByText("Entra ID record", { exact: true });
+  await record.click();
+  await expect(timelineActor.getByText("Groups", { exact: true })).toBeVisible();
+  await expect(timelineActor.getByText("Incident response", { exact: true })).toHaveCount(0);
+  await record.click({ modifiers: ["Control"] });
+  await expect(timelineActor.getByText("Incident response", { exact: true })).toBeVisible();
+  await record.click();
+  await expect(timelineActor.getByText("Incident response", { exact: true })).toHaveCount(0);
+  const border = await neutral.evaluate(el => getComputedStyle(el).borderTopColor);
+  await page.getByRole("radio", { name: "Graph", exact: true }).click();
+
+  const picker = page.getByRole("group", { name: "Available timeline items" });
+  const mini = picker.locator('[data-timeline-card][data-size="row"][data-accent]');
+  await expectPlainIcon(mini.locator("[data-timeline-type-icon]"), "rgb(208, 255, 0)");
+  await expect(mini).toHaveCSS("background-color", criticalTint);
+  await expect(mini).toHaveCSS("border-bottom-color", border);
+  const pick = picker.getByRole("button", { name: /Workstation/ });
+  await pick.press("Enter");
+  await expect(pick).toHaveAttribute("aria-pressed", "true");
+  await expect(picker.getByRole("button")).toHaveCount(1);
+
+  const node = page.locator('.react-flow__node[data-id="actor"]');
+  const card = node.getByRole("article", { name: "Internal Actor" });
+  await expectPlainIcon(card.locator("[data-timeline-type-icon]"), "rgb(255, 0, 85)");
+  await expect(card).toHaveAttribute("data-size", "full");
+  await expect(card).toHaveCSS("border-top-color", border);
+  await expect(header(card)).toHaveCSS("background-color", vipTint);
+  await expect(card.locator("..")).toHaveCSS("background-image", hatch);
+  await expect(card.getByText("Perth", { exact: true }).first()).toBeVisible();
+  // At this width the edited author, timestamp and controls compete for space.
+  const menu = card.getByRole("button", { name: "Actions for Internal Actor" });
+  const checkMenuInset = async () => {
+    await expect(header(card).locator("time")).toHaveText(timestamp!);
+    await expect(header(card).locator("[data-date]")).toBeVisible();
+    const inset = await menu.evaluate(button => {
+      const bar = button.closest<HTMLElement>("[data-timeline-header]")!;
+      const bounds = bar.getBoundingClientRect();
+      // React Flow scales the canvas, while computed padding stays in CSS pixels.
+      const scale = bounds.width / bar.offsetWidth;
+      return (bounds.right - button.getBoundingClientRect().right) / scale - parseFloat(getComputedStyle(bar).paddingRight);
+    });
+    expect(Math.abs(inset)).toBeLessThan(1);
+  };
+  await checkMenuInset();
+  await card.getByRole("radio", { name: "Compact" }).click();
+  await expect(card).toHaveAttribute("data-size", "compact");
+  await expect(card).toHaveCSS("border-top-color", border);
+  await expect(header(card)).toHaveCSS("background-color", vipTint);
+  await expect(card.getByText("VIP", { exact: true }).first()).toBeVisible();
+  await expect(card.getByRole("button", { name: /Expand .* details/ })).toHaveCount(0);
+  await checkMenuInset();
+  await menu.click();
+  await expect(page.getByRole("menuitem", { name: "Unflag" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Remove from Graph" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  const source = node.locator('[data-handleid="east-source"]');
+  const target = page.locator('.react-flow__node[data-id="memo"] [data-handleid="west-source"]');
+  await source.dragTo(target);
+  await expect.poll(() => Object.values(edges)).toEqual([expect.objectContaining({ source: "actor", target: "memo" })]);
+});
+
+test("shared timeline filters narrow all views, preserve graph nodes and keep one task divider", async ({ page }) => {
+  await installProductionApiMocks(page);
+  await page.addInitScript(() => localStorage.setItem("intercept-ai-pane-collapsed", "true"));
+  await page.emulateMedia({ colorScheme: "dark" });
+  const task = { type: "task", created_at: now, created_by: "analyst", status: "TODO", priority: "MEDIUM",
+    assignee: "analyst", tags: ["lantern"], picerl_stage: "Identification" };
+  const timeline_items = {
+    first: { ...task, id: "first", task_id: 1, title: "Verify the service account", entity_description: "Check the service." },
+    second: { ...task, id: "second", task_id: 2, title: "Review inventory", due_date: "2024-02-05T13:00:00Z" },
+    third: { ...task, id: "third", task_id: 3, title: "Review schedule", picerl_stage: "Preparation" },
+    note: { type: "note", id: "note", created_at: now, description: "Review notes", replies: {
+      child: { type: "note", id: "child", created_at: now, description: "Reply evidence" },
+      sibling: { type: "note", id: "sibling", created_at: now, description: "Other reply" },
+    } },
+  };
+  await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse({ ...sampleCase, timeline_items })));
+  const first = { id: "first", item_id: "first", position: { x: 84, y: 84 } };
+  await page.route("**/api/v1/cases/1/timeline-graph", route => route.fulfill(jsonResponse({
+    entity_type: "case", entity_id: 1, revision: 1, graph: { nodes: { first }, edges: {} },
+  })));
+  await page.setViewportSize({ width: 2146, height: 1261 });
+  await page.goto("/cases/CAS-0000001");
+  const list = page.getByRole("list", { name: "Timeline items" });
+  await page.getByRole("group", { name: "Timeline detail" }).getByRole("radio", { name: "Full" }).click();
+  await expect(list.locator("#timeline-item-first dl")).toHaveCSS("border-bottom-width", "1px");
+  await expect(list.locator("#timeline-item-second dl")).toHaveCSS("border-bottom-width", "0px");
+  await expect(list.locator("#timeline-item-second [data-timeline-description]")).toHaveCSS("border-top-width", "1px");
+  const search = page.getByRole("searchbox", { name: "Search timeline items" });
+  await page.keyboard.press("/");
+  await expect(search).toBeFocused();
+  await search.fill("reply evidence");
+  await expect(list.locator("#timeline-item-child")).toBeVisible();
+  await expect(list.locator("#timeline-item-sibling")).toHaveCount(0);
+  await search.press("Escape");
+  const filters = page.getByRole("button", { name: /^Timeline filters/ });
+  const types = page.getByRole("group", { name: "Item type", exact: true });
+  const stages = page.getByRole("group", { name: "Task stage", exact: true });
+  const timelineTop = (await list.boundingBox())!.y;
+  await filters.click();
+  const filterPanel = page.getByRole("dialog", { name: "Timeline filters" });
+  await expect(filterPanel).toBeVisible();
+  expect((await list.boundingBox())!.y).toBeCloseTo(timelineTop, 0);
+  await types.getByRole("button", { name: "Note" }).click();
+  await expect(list.getByRole("article")).toHaveCount(3);
+  await types.getByRole("button", { name: "Task", exact: true }).click();
+  await expect(list.getByRole("article")).toHaveCount(6);
+  await stages.getByRole("button", { name: /Identification/ }).click();
+  await expect(types.getByRole("button", { name: "Task", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(types.getByRole("button", { name: "Note" })).toHaveAttribute("aria-pressed", "false");
+  await expect(list.getByRole("article")).toHaveCount(2);
+  await page.setViewportSize({ width: 1142, height: 1261 });
+  await expect.poll(async () => {
+    const [button, field] = await Promise.all([filters.boundingBox(), search.boundingBox()]);
+    return Math.abs(button!.y - field!.y);
+  }).toBeLessThan(10);
+  await page.setViewportSize({ width: 2146, height: 1261 });
+  await filters.click();
+  await page.getByRole("button", { name: /Edit task stage filter/ }).click();
+  await expect(types).toBeHidden();
+  await expect(stages).toBeVisible();
+  await stages.getByRole("button", { name: /Preparation/ }).click();
+  await expect(list.getByRole("article")).toHaveCount(3);
+  await search.fill("review");
+  await expect(filterPanel).toBeHidden();
+  await expect(list.getByRole("article")).toHaveCount(2);
+  await page.getByRole("button", { name: /Edit task stage filter/ }).click();
+  await stages.getByRole("button", { name: /Preparation/ }).click();
+  await page.keyboard.press("Escape");
+  await expect(stages).toBeHidden();
+  await expect(list.getByRole("article")).toHaveCount(1);
+  await expect(list).toContainText("Review inventory");
+  const switchView = (name: string) => page.getByRole("radio", { name, exact: true }).click();
+  await switchView("Graph");
+  await expect(search).toHaveCount(1);
+  await expect(search).toHaveValue("review");
+  const picker = page.getByRole("group", { name: "Available timeline items" });
+  await expect(picker.getByRole("button")).toHaveAccessibleName(/Review inventory/);
+  const placed = page.locator('.react-flow__node[data-id="first"]');
+  await expect(placed).toBeVisible();
+  await expect(placed.locator(".grayscale")).toHaveCount(1);
+  await switchView("Swimlane");
+  const board = page.getByLabel("PICERL swimlane");
+  await expect(board.getByRole("article")).toHaveCount(1);
+  await expect(board).toContainText("Review inventory");
+  await page.getByRole("button", { name: "Remove task stage filter" }).click();
+  await expect(board.getByRole("article")).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "Remove item type filter" })).toBeVisible();
+  await board.getByRole("button", { name: /Preparation/ }).click();
+  await switchView("Timeline");
+  await expect(list.getByRole("article")).toHaveCount(1);
+  await expect(list).toContainText("Review schedule");
+  await page.getByRole("button", { name: "Remove item type filter" }).click();
+  await expect(page.getByRole("button", { name: "Remove task stage filter" })).toBeHidden();
+  await expect(search).toHaveValue("review");
+  await filters.click();
+  await types.getByRole("button", { name: "Note" }).click();
+  await filterPanel.getByRole("button", { name: "Clear all", exact: true }).click();
+  await filterPanel.getByRole("button", { name: "Done" }).click();
+  await expect(filters).toBeFocused();
+  await expect(search).toHaveValue("");
+  await expect(list.getByRole("article")).toHaveCount(6);
+});
+
+test("graph picker shares timestamp metadata across item and node selections", async ({ page }) => {
+  await installProductionApiMocks(page);
+  await page.addInitScript(() => localStorage.setItem("intercept-ai-pane-collapsed", "true"));
+  const id = "b737c5c6627b45af8f899a60d9204ad2";
+  const note = { type: "note", id, created_by: "analyst", description: "Review the logs", created_at: now,
+    timestamp: "2025-12-25T22:21:22+10:00", audit: { edited: true, updated_at: "2026-01-02T00:00:00Z" } };
+  const host = { type: "system", id: "host", created_at: now, created_by: "showcase", hostname: "Workstation" };
+  await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse({
+    ...sampleCase, timeline_items: { [id]: note, host },
+  })));
+  const node = { id: "host", item_id: "host", position: { x: 84, y: 84 } };
+  await page.route("**/api/v1/cases/1/timeline-graph", route => route.fulfill(jsonResponse({
+    entity_type: "case", entity_id: 1, revision: 1, graph: { nodes: { host: node }, edges: {} },
+  })));
+  await page.setViewportSize({ width: 1650, height: 950 });
+  await page.goto("/cases/CAS-0000001");
+  await page.getByRole("radio", { name: "Graph", exact: true }).click();
+  const picker = page.getByRole("group", { name: "Available timeline items" });
+  await picker.getByRole("button", { name: /Review the logs/ }).click();
+  const details = page.getByRole("region", { name: "Selected item" });
+  await expect(details).toContainText("analyst (edited)");
+  await expect(details.getByRole("button", { name: /^Copy modified timestamp/ })).toBeVisible();
+  await expect(details.getByRole("button", { name: "Copy item ID " + id })).toBeVisible();
+  const grip = page.getByRole("separator", { name: "Resize timeline items pane" });
+  for (const width of [288, 220, 520]) {
+    await page.emulateMedia({ colorScheme: width === 288 ? "light" : "dark" });
+    const bounds = (await grip.boundingBox())!;
+    await page.mouse.move(bounds.x + 4, bounds.y + 60);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + 4 + width - (await picker.boundingBox())!.width, bounds.y + 60);
+    await page.mouse.up();
+    await expect(details).toHaveCSS("width", width + "px");
+    await page.evaluate(() => document.fonts.ready);
+    const eventValue = details.getByRole("button", { name: /^Copy event timestamp/ }).locator('[dir="ltr"]');
+    expect(await eventValue.evaluate(el => el.clientHeight / parseFloat(getComputedStyle(el).lineHeight))).toBeCloseTo(1, 1);
+    const icons = await details.locator("button svg").evaluateAll(elements => elements.map(el => el.getBoundingClientRect().right));
+    expect(icons).toHaveLength(4);
+    expect(new Set(icons).size).toBe(1);
+    expect(await details.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  }
+  await page.locator('.react-flow__node[data-id="host"] [data-timeline-header] strong').first().click();
+  await expect(details).toBeHidden();
+  const selected = page.getByRole("region", { name: "Selected node" });
+  await expect(selected.getByRole("button", { name: "Copy item ID host" })).toBeVisible();
+  await expect(selected).not.toContainText("Modified");
+});
+
+test("graph picker filters unplaced items and replies without removing canvas nodes", async ({ page }) => {
+  await installProductionApiMocks(page);
+  const item = { created_at: now, created_by: "analyst" };
+  const task = { ...item, type: "task", status: "TODO", priority: "MEDIUM" };
+  const timeline_items = {
+    host: { ...item, id: "host", type: "system", hostname: "Placed host", replies: {
+      reply: { ...item, id: "reply", parent_id: "host", type: "note", description: "Review the logs" },
+    } },
+    prep: { ...task, id: "prep", task_id: 1, title: "Plan review", picerl_stage: "Preparation", tags: ["lantern"] },
+    identify: { ...task, id: "identify", task_id: 2, title: "Collect evidence", picerl_stage: "Identification" },
+  };
+  await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse({ ...sampleCase, timeline_items })));
+  const host = { id: "host", item_id: "host", position: { x: 84, y: 84 } };
+  await page.route("**/api/v1/cases/1/timeline-graph", route => route.fulfill(jsonResponse({
+    entity_type: "case", entity_id: 1, revision: 1, graph: { nodes: { host }, edges: {} },
+  })));
+  await page.setViewportSize({ width: 2146, height: 1261 });
+  await page.goto("/cases/CAS-0000001");
+  await page.getByRole("radio", { name: "Graph", exact: true }).click();
+  const picker = page.getByRole("group", { name: "Available timeline items" });
+  const filters = page.getByRole("button", { name: /^Timeline filters/ });
+  const types = page.getByRole("group", { name: "Item type", exact: true });
+  const select = (name: string) => types.getByRole("button", { name, exact: true }).click();
+  const rows = picker.getByRole("button");
+  await expect(rows).toHaveCount(3);
+  const search = page.getByRole("searchbox", { name: "Search timeline items" });
+  const cards = picker.locator("[data-timeline-card]");
+  const divider = await cards.last().evaluate(el => getComputedStyle(el).borderTopColor);
+  await expect(cards.first()).not.toHaveCSS("border-bottom-color", divider);
+  await expect(cards.last()).toHaveCSS("border-bottom-color", divider);
+  await search.fill("review");
+  await expect(rows).toHaveCount(2);
+  await search.fill("  LANTERN   reviEw  ");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveAccessibleName(/Plan review/);
+  await expect(cards).toHaveCSS("border-bottom-color", divider);
+  await search.fill("TSK-0000002");
+  await expect(rows).toHaveAccessibleName(/Collect evidence/);
+  await filters.click();
+  await select("Note");
+  await expect(picker).toContainText("No matching timeline items");
+  await expect(page.locator('.react-flow__node[data-id="host"]')).toBeVisible();
+  await page.getByRole("button", { name: "Clear timeline search" }).click();
+  await expect(search).toBeFocused();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveAccessibleName(/Review the logs/);
+  await expect(page.getByText("1 available", { exact: true })).toBeVisible();
+  await rows.click();
+  await expect(page.getByText("Selected item", { exact: true })).toBeVisible();
+  await filters.click();
+  await select("System");
+  await expect(rows).toHaveCount(1);
+  await select("Note");
+  await expect(picker).toContainText("No available items match these filters");
+  await expect(page.getByText("Selected item", { exact: true })).toBeHidden();
+  await expect(page.locator('.react-flow__node[data-id="host"]')).toBeVisible();
+  await select("All Items");
+  await expect(rows).toHaveCount(3);
+  await select("Task");
+  await expect(rows).toHaveCount(2);
+  await page.getByRole("button", { name: /^1\. Identification/ }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveAccessibleName(/Collect evidence/);
+});
+
+test("dragging a new graph item previews the connection that will be saved on drop", async ({ page }) => {
+  await installProductionApiMocks(page);
+  const item = (id: string) => ({ id, type: "note", created_at: now, description: id });
+  await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse({
+    ...sampleCase, timeline_items: { first: item("first"), second: item("second") },
+  })));
+  const nodes: Record<string, unknown> = {};
+  const edges: Record<string, unknown> = {};
+  await page.route("**/api/v1/cases/1/timeline-graph", route => {
+    if (route.request().method() === "PATCH") {
+      for (const op of route.request().postDataJSON().operations) {
+        if (op.type === "add_node") nodes[op.node_id] = { id: op.node_id, item_id: op.item_id, position: op.position };
+        if (op.type === "add_edge") edges[op.edge_id] = { ...op, id: op.edge_id };
+      }
+    }
+    return route.fulfill(jsonResponse({
+      entity_type: "case", entity_id: 1, revision: Object.keys(nodes).length, graph: { nodes, edges },
+    }));
+  });
+  await page.setViewportSize({ width: 2100, height: 1050 });
+  await page.goto("/cases/CAS-0000001");
+  await page.getByRole("radio", { name: "Graph", exact: true }).click();
+  const picker = page.getByRole("group", { name: "Available timeline items" });
+  const canvas = (await page.locator(".react-flow__pane").boundingBox())!;
+  const preview = page.locator(".timeline-graph-proximity-preview");
+  const proximity = page.getByRole("button", { name: "Toggle proximity connect" });
+  const move = (x: number) => page.mouse.move(canvas.x + x, canvas.y + 340, { steps: 5 });
+  async function startDrag(name: RegExp) {
+    const row = picker.getByRole("button", { name });
+    await row.hover();
+    await page.mouse.down();
+    await move(740);
+    await expect(page.locator("[data-graph-drop-zone]")).toBeVisible();
+  }
+  const search = page.getByRole("searchbox", { name: "Search timeline items" });
+  await search.fill("first");
+  await expect(picker.getByRole("button")).toHaveCount(1);
+  await startDrag(/first/);
+  await page.mouse.move(canvas.x + 270, canvas.y + 270);
+  await page.mouse.up();
+  await expect(page.locator('.react-flow__node[data-id="node-first"]')).toBeVisible();
+  await expect(picker).toContainText("No matching timeline items");
+  await search.press("Escape");
+  await expect(search).toHaveValue("");
+  await expect(picker.getByRole("button")).toHaveAccessibleName(/second/);
+
+  await proximity.click();
+  await startDrag(/second/);
+  await expect(preview).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await proximity.click();
+  await startDrag(/second/);
+  await expect(preview).toBeVisible();
+  await expect(preview).toHaveCSS("stroke-dasharray", "6px, 5px");
+  await move(1130);
+  await expect(preview).toHaveCount(0);
+  await move(740);
+  await expect(preview).toBeVisible();
+  expect(Object.keys(edges)).toHaveLength(0);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(preview).toHaveCount(0);
+  expect(Object.keys(nodes)).toHaveLength(1);
+
+  await startDrag(/second/);
+  await expect(preview).toBeVisible();
+  const path = await preview.getAttribute("d");
+  await page.mouse.up();
+  await expect(preview).toHaveCount(0);
+  await expect.poll(() => Object.values(edges)).toEqual([expect.objectContaining({ source: "node-first", target: "node-second" })]);
+  await expect(page.locator(".react-flow__edge-path")).toHaveAttribute("d", path!);
+});
+
 test("dropped graph nodes fit their rendered preview up to the automatic height limit", async ({ page }) => {
   await installProductionApiMocks(page);
   const actor = {
@@ -2267,6 +3194,180 @@ test("fit to content restores a saved node's automatic dimensions and current de
   await expect.poll(size).toEqual(fitted);
 });
 
+for (const [locale, zone] of [["en-US", "local"], ["fr-FR", "utc"], ["ar-EG", "utc"]] as const) {
+  test.describe(`Timeline timestamps in ${locale} (${zone})`, () => {
+    test.use({ locale, timezoneId: "Australia/Brisbane" });
+    test("keep the day and time visible in every density and picker", async ({ page }) => {
+      await installProductionApiMocks(page);
+      await page.addInitScript(zone => {
+        localStorage.setItem("intercept.timezone-preference", zone);
+        localStorage.setItem("intercept-ai-pane-collapsed", "true");
+      }, zone);
+      // Different days in UTC and Brisbane.
+      const stamp = "2026-09-29T18:07:00.000Z";
+      const task = { id: "audit", type: "task", title: "Review logs", task_id: 1, created_at: stamp,
+        created_by: "analyst", picerl_stage: "Preparation", status: "TODO", priority: "MEDIUM" };
+      await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse({
+        ...sampleCase, timeline_items: { audit: task },
+      })));
+      await page.setViewportSize({ width: 2146, height: 950 });
+      await page.goto("/cases/CAS-0000001");
+      const expected = await page.evaluate(({ stamp, zone }) => {
+        const date = new Date(stamp);
+        const timeZone = zone === "utc" ? "UTC" : "Australia/Brisbane";
+        return [
+          date.toLocaleDateString(undefined, { timeZone, day: "numeric", month: "short" }),
+          date.toLocaleTimeString(undefined, { timeZone, hour: "2-digit", minute: "2-digit" }),
+        ];
+      }, { stamp, zone });
+      const header = page.locator("[data-timeline-header]");
+      const checkStamp = async () => {
+        await expect(header.locator("time")).toHaveAttribute("datetime", stamp);
+        await expect(header.locator("[data-date]")).toBeVisible();
+        await expect(header.locator("[data-time]")).toBeVisible();
+        await expect(header.locator("time span")).toHaveText(expected);
+        expect(await header.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      };
+      for (const size of ["Row", "Compact", "Full"]) {
+        await page.getByRole("group", { name: "Timeline detail" }).getByRole("radio", { name: size }).click();
+        await checkStamp();
+      }
+      await page.setViewportSize({ width: 360, height: 900 });
+      await checkStamp();
+      await page.setViewportSize({ width: 1500, height: 900 });
+      for (const mode of ["Swimlane", "Graph"]) {
+        await page.getByRole("radio", { name: mode, exact: true }).click();
+        await expect(page.getByLabel(mode === "Graph" ? "Available timeline items" : "PICERL swimlane")).toBeVisible();
+        await checkStamp();
+      }
+    });
+  });
+}
+
+test("Row threads share a single divider above and below nested replies", async ({ page }) => {
+  await installProductionApiMocks(page);
+  await page.addInitScript(() => localStorage.setItem("intercept-ai-pane-collapsed", "true"));
+  const common = { created_at: now, timestamp: now, created_by: "analyst" };
+  const actor = { ...common, type: "internal_actor", name: "Example analyst" };
+  const note = { ...common, type: "note", description: "Review complete" };
+  await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse({
+    ...sampleCase, timeline_items: {
+      parent: { ...actor, id: "parent", replies: {
+        reply: { ...note, id: "reply", parent_id: "parent", replies: {
+          nested: { ...note, id: "nested", parent_id: "reply", highlighted: true },
+        } },
+      } },
+      critical: { ...common, type: "system", id: "critical", hostname: "Critical host", is_critical: true },
+      vip: { ...actor, id: "vip", is_vip: true },
+      last: { ...note, id: "last" },
+    },
+  })));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/cases/CAS-0000001");
+  await page.getByRole("group", { name: "Timeline detail" }).getByRole("radio", { name: "Row" }).click();
+  const cards = page.getByRole("list", { name: "Timeline items", exact: true }).locator("[data-timeline-card]");
+  await expect(cards).toHaveCount(6);
+  const checkDividers = async () => {
+    const edges = await cards.evaluateAll(items => items.map(item => {
+      const box = item.getBoundingClientRect();
+      const style = getComputedStyle(item);
+      return {
+        start: box.top, end: box.bottom,
+        top: parseFloat(style.borderTopWidth), bottom: parseFloat(style.borderBottomWidth),
+        topColor: style.borderTopColor, sideColor: style.borderLeftColor,
+      };
+    }));
+    for (let i = 1; i < edges.length; i++) {
+      expect(edges[i].start).toBeCloseTo(edges[i - 1].end);
+      expect(edges[i - 1].bottom + edges[i].top).toBe(1);
+    }
+    for (const accent of edges.slice(3, 5)) {
+      expect(accent.topColor).toBe(edges[0].topColor);
+      expect(accent.sideColor).toBe(edges[0].sideColor);
+    }
+  };
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await checkDividers();
+    const reply = page.locator("#timeline-item-nested");
+    await reply.getByRole("button", { name: "Expand Note details" }).click();
+    await checkDividers();
+    await reply.getByRole("button", { name: "Collapse Note details" }).click();
+    await checkDividers();
+  }
+});
+
+test("compact metadata aligns Markdown and tags with the relative time in Row mode", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("intercept-ai-pane-collapsed", "true"));
+  await installProductionApiMocks(page);
+  await page.clock.setFixedTime(new Date(Date.parse(now) + 29 * 60_000));
+  await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse({
+    ...sampleCase, tags: ["lantern"],
+    description: "**Maintenance window** for `WS07`.\n\n- Review inventory",
+    timeline_items: { note: { id: "note", type: "note", created_at: now, description: "Note" } },
+  })));
+  await page.setViewportSize({ width: 1150, height: 940 });
+  await page.goto("/cases/CAS-0000001");
+  const panel = page.getByLabel("case timeline content");
+  const detail = page.getByRole("group", { name: "Timeline detail" });
+  const description = panel.getByRole("region", { name: "Description" });
+  const tags = panel.getByRole("group", { name: "Tags" });
+  const relative = panel.getByText("Updated 29 minutes ago");
+  const start = async (locator: Locator) => (await locator.boundingBox())!.x;
+  for (const size of ["Row", "Compact"]) {
+    await detail.getByRole("radio", { name: size, exact: true }).click();
+    await expect(description.getByRole("listitem")).toBeVisible();
+    await expect(description.locator("p")).toHaveCSS("display", "block");
+    await expect(description.locator("code")).toHaveCSS("font-family", /mono/i);
+    await expect(async () => {
+      const body = await start(description.locator("strong"));
+      expect(await start(tags.getByTitle("lantern", { exact: true }))).toBeCloseTo(body, 0);
+      if (size === "Row") expect(await start(relative)).toBeCloseTo(body, 0);
+    }).toPass({ timeout: 3000 });
+  }
+  await detail.getByRole("radio", { name: "Full", exact: true }).click();
+  await expect(panel.getByRole("heading", { name: sampleCase.title })).toBeInViewport();
+  await expect(panel.getByRole("button", { name: /^(Expand|Collapse) case details$/ })).toHaveCount(0);
+  await detail.getByRole("radio", { name: "Row", exact: true }).click();
+  await expect(panel.getByRole("button", { name: "Expand case details" })).toBeVisible();
+});
+
+test.describe("Timeline day boundaries", () => {
+  test.use({ locale: "en-US", timezoneId: "America/New_York" });
+  test("respect local midnight across daylight saving and the UTC preference", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("intercept-ai-pane-collapsed", "true"));
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.clock.setFixedTime(new Date("2026-03-09T04:15:00Z"));
+    await installProductionApiMocks(page);
+    const entry = (id: string, timestamp: string, description: string) => ({
+      id, type: "note", created_by: "showcase", created_at: timestamp, description,
+    });
+    await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse({
+      ...sampleCase, timeline_items: {
+        first: entry("first", "2026-03-08T04:45:00Z", "Inventory sync started."),
+        second: entry("second", "2026-03-08T05:15:00Z", "Inventory sync complete."),
+        third: entry("third", "2026-03-09T03:45:00Z", "Review the endpoint report."),
+        last: entry("last", "2026-03-09T04:10:00Z", "Maintenance confirmed."),
+      },
+    })));
+    await page.setViewportSize({ width: 1150, height: 1100 });
+    await page.goto("/cases/CAS-0000001");
+    const list = page.getByRole("list", { name: "Timeline items" });
+    const boundaries = list.getByRole("separator");
+    for (const size of ["Row", "Compact", "Full"]) {
+      await page.getByRole("group", { name: "Timeline detail" }).getByRole("radio", { name: size }).click();
+      await expect(boundaries).toHaveText(["2 days ago", "Yesterday", "Today"]);
+      await expect(list.getByRole("listitem")).toHaveCount(4);
+      const label = (await boundaries.first().boundingBox())!;
+      const frame = (await list.boundingBox())!;
+      expect(label.x + label.width / 2).toBeCloseTo(frame.x + frame.width / 2, 0);
+    }
+    await page.evaluate(() => localStorage.setItem("intercept.timezone-preference", "utc"));
+    await page.reload();
+    await expect(boundaries).toHaveText(["Yesterday", "Today"]);
+  });
+});
+
 test("the case timeline fits narrow screens with wide emails and attachments", async ({ page }) => {
   const longLine = "mailbody".repeat(25);
   const attachmentName = `${"attachment".repeat(16)}.pdf`;
@@ -2349,8 +3450,10 @@ test("the case timeline fits narrow screens with wide emails and attachments", a
   const rowDetail = detail.getByRole("radio", { name: "Row" });
   const flaggedItem = timeline.locator("#timeline-item-email");
   const highlightedItem = timeline.locator("#timeline-item-task");
-  const flagHatch = await flaggedItem.evaluate(item => getComputedStyle(item).backgroundImage);
-  const highlightHatch = await highlightedItem.evaluate(item => getComputedStyle(item).backgroundImage);
+  const flagSurface = flaggedItem.locator("[data-timeline-surface]").first();
+  const highlightSurface = highlightedItem.locator("[data-timeline-surface]").first();
+  const flagHatch = await flagSurface.evaluate(item => getComputedStyle(item).backgroundImage);
+  const highlightHatch = await highlightSurface.evaluate(item => getComputedStyle(item).backgroundImage);
   expect(flagHatch).toContain("repeating-linear-gradient");
   expect(highlightHatch).toContain("repeating-linear-gradient");
   expect(highlightHatch).not.toBe(flagHatch);
@@ -2361,124 +3464,95 @@ test("the case timeline fits narrow screens with wide emails and attachments", a
   const replyIds = ["first-reply", "nested-reply", "second-reply", "plain-reply"];
   const expectSharedAppearance = async () => {
     const lightReply = await page.locator("html").getAttribute("data-theme") === "light";
-    const railColor = await attachment.locator("[data-timeline-main-rail]").evaluate(rail => getComputedStyle(rail).backgroundColor);
     const guideColor = await flaggedItem.locator("[data-timeline-thread-stem]").first().evaluate(guide => getComputedStyle(guide).backgroundColor);
-    expect(railColor).toBe(lightReply ? "rgb(18, 25, 0)" : "rgb(84, 109, 7)");
     expect(guideColor).toBe(lightReply ? "rgb(67, 43, 168)" : "rgb(95, 64, 235)");
-    await expect(attachmentIcon).toHaveCSS("border-top-color", railColor);
-    await expect(attachmentIcon).toHaveCSS("background-color", "rgb(18, 25, 0)");
-    await expect(attachmentIcon.locator("svg")).toHaveCSS("color", "rgb(208, 255, 0)");
-    await expect(emailIcon).toHaveClass(/bevel-tr-lg/);
-    await expect(emailIcon).toHaveCSS("border-top-width", "1px");
-    await expect(emailIcon).toHaveCSS("border-top-color", guideColor);
-    await expect(emailIcon).toHaveCSS("background-color", "rgb(51, 0, 18)");
-    await expect(emailIcon.locator("svg")).toHaveCSS("color", "rgb(255, 0, 85)");
-    await expect(highlightedIcon).toHaveCSS("background-color", "rgb(0, 25, 25)");
-    await expect(highlightedIcon.locator("svg")).toHaveCSS("color", "rgb(0, 255, 217)");
-    await expect(highlightedIcon).toHaveCSS("border-top-color", "rgb(0, 114, 103)");
-    await expect(flaggedItem).toHaveCSS("background-image", flagHatch);
-    await expect(highlightedItem).toHaveCSS("background-image", highlightHatch);
-    for (const [id, hatch, glyphColor, fillColor, borderColor] of [
-      ["first-reply", flagHatch, "rgb(255, 0, 85)", "rgb(51, 0, 18)", "rgb(153, 2, 65)"],
-      ["nested-reply", highlightHatch, "rgb(0, 255, 217)", "rgb(0, 25, 25)", "rgb(0, 114, 103)"],
-      ["second-reply", flagHatch, "rgb(0, 255, 217)", "rgb(0, 25, 25)", "rgb(0, 114, 103)"],
-      ["plain-reply", "none", "rgb(129, 124, 253)", "rgb(23, 16, 50)", guideColor],
+    await expectPlainIcon(attachmentIcon, "rgb(208, 255, 0)");
+    await expectPlainIcon(emailIcon, "rgb(255, 0, 85)");
+    await expectPlainIcon(highlightedIcon, "rgb(0, 255, 217)");
+    await expect(flagSurface).toHaveCSS("background-image", flagHatch);
+    await expect(highlightSurface).toHaveCSS("background-image", highlightHatch);
+    for (const [id, hatch, glyphColor] of [
+      ["first-reply", flagHatch, "rgb(255, 0, 85)"],
+      ["nested-reply", highlightHatch, "rgb(0, 255, 217)"],
+      ["second-reply", flagHatch, "rgb(0, 255, 217)"],
+      ["plain-reply", "none", "rgb(129, 124, 253)"],
     ]) {
       const reply = timeline.locator(`#timeline-item-${id}`);
       const icon = reply.locator("[data-timeline-type-icon]");
       await expect(reply).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      await expect(reply).toHaveCSS("background-image", hatch);
+      await expect(reply.locator("[data-timeline-surface]")).toHaveCSS("background-image", hatch);
       await expect(reply.locator("[data-timeline-branch]")).toHaveCSS("background-color", guideColor);
-      await expect(icon).toHaveCSS("background-color", fillColor);
-      await expect(icon).toHaveCSS("border-top-width", "1px");
-      await expect(icon).toHaveCSS("border-top-color", borderColor);
-      await expect(icon.locator("svg")).toHaveCSS("color", glyphColor);
+      await expectPlainIcon(icon, glyphColor);
     }
   };
   const expectConnectedBranches = async () => {
     await expect(timeline.locator("[data-timeline-branch]")).toHaveCount(replyIds.length);
     await expect.poll(() => timeline.evaluate((root, replyIds) => {
       const parent = root.querySelector("#timeline-item-email")!;
-      const rail = parent.querySelector("[data-timeline-main-rail]")!.getBoundingClientRect();
+      const card = parent.querySelector("[data-timeline-card]")!.getBoundingClientRect();
       const start = parent.querySelector("[data-timeline-thread-stem]")!.getBoundingClientRect();
       const parentIcon = parent.querySelector("[data-timeline-type-icon]")!.getBoundingClientRect();
       const replies = replyIds.map(id => {
         const item = root.querySelector(`#timeline-item-${id}`)!;
         return {
+          frame: item.querySelector("[data-timeline-card]")!.getBoundingClientRect(),
           icon: item.querySelector("[data-timeline-type-icon]")!.getBoundingClientRect(),
           elbow: item.querySelector("[data-timeline-branch]")!.getBoundingClientRect(),
           stem: item.querySelector("[data-timeline-thread-stem]")!.getBoundingClientRect(),
         };
       });
       return Math.max(
-        Math.abs(start.left - (rail.left + rail.width / 2 + 6)),
-        Math.abs(rail.width - 1.5),
-        Math.abs(parentIcon.width - 28),
-        Math.abs((parentIcon.left + parentIcon.width / 2) - (rail.left + rail.width / 2)),
+        Math.abs(start.top - card.bottom),
+        Math.abs(parentIcon.width - 24),
         Math.abs(start.width - 1),
-        Math.abs(start.bottom - replies[0].stem.top),
-        ...replies.map(({ icon, elbow, stem }, index) => Math.max(
+        ...replies.map(({ icon, elbow, stem, frame }, index) => Math.max(
           Math.abs(stem.left - start.left),
           Math.abs(elbow.height - 1),
-          Math.abs(elbow.right - icon.left),
+          Math.abs(elbow.right - frame.left),
+          Math.abs(elbow.top - (icon.top + icon.height / 2)),
           Math.abs(icon.left - replies[0].icon.left),
           Math.abs(stem.bottom - (replies[index + 1]?.stem.top ?? elbow.bottom)),
         )),
       );
     }, replyIds)).toBeLessThanOrEqual(0.5);
   };
-  const groupSimilar = page.getByRole("radio", { name: "Group Similar Items", exact: true });
-  const sortControl = page.getByRole("button", { name: "Sort Oldest first", exact: true });
-  const groupStyle = await groupSimilar.evaluate(button => {
-    const frame = getComputedStyle(button.parentElement!);
-    const label = getComputedStyle(button.querySelector(":scope > span:not(:has(svg))")!);
-    return { borderColor: frame.borderTopColor, height: frame.height, fontSize: label.fontSize, fontWeight: label.fontWeight };
-  });
-  await expect(sortControl).toHaveCSS("border-top-color", groupStyle.borderColor);
-  await expect(sortControl).toHaveCSS("height", groupStyle.height);
-  const sortLabel = sortControl.locator(":scope > span:not(:has(svg))");
-  await expect(sortLabel).toHaveCSS("font-size", groupStyle.fontSize);
-  await expect(sortLabel).toHaveCSS("font-weight", groupStyle.fontWeight);
-  await groupSimilar.click();
-  const groupedCards = timeline.locator("#timeline-item-attachment [data-timeline-card], #timeline-item-second-attachment [data-timeline-card]");
-  const expectGroupedCardsToFill = async () => {
-    await expect(groupedCards).toHaveCount(2);
-    await expect.poll(() => groupedCards.evaluateAll(([first, second]) => {
+  await expect(page.getByRole("radio", { name: /Group Similar Items/i })).toHaveCount(0);
+  const attachmentCards = timeline.locator("#timeline-item-attachment [data-timeline-card], #timeline-item-second-attachment [data-timeline-card]");
+  const expectAttachmentsToFill = async () => {
+    await expect(attachmentCards).toHaveCount(2);
+    await expect.poll(() => attachmentCards.evaluateAll(([first, second]) => {
       const a = first.getBoundingClientRect();
       const b = second.getBoundingClientRect();
       const group = first.closest("[id^='timeline-item-']")!;
-      if (!group.contains(second)) return Infinity;
+      if (group.contains(second)) return Infinity;
       return Math.max(Math.abs(a.right - b.right), Math.abs(a.width - b.width), Math.abs(group.getBoundingClientRect().right - a.right));
     })).toBeLessThanOrEqual(0.5);
   };
-  await expectGroupedCardsToFill();
+  await expectAttachmentsToFill();
   await expectConnectedBranches();
   await expectSharedAppearance();
 
   await compactDetail.click();
   await expect(compactDetail).toBeChecked();
-  await expectGroupedCardsToFill();
+  await expectAttachmentsToFill();
   await expectConnectedBranches();
   await expectSharedAppearance();
   const emailFooter = timeline.locator("[data-timeline-card]")
     .filter({ has: page.getByText("Example email", { exact: true }) }).locator("[data-timeline-description]");
   await expect(emailFooter).toBeHidden();
+
   const footers = timeline.locator(":is(#timeline-item-task, #timeline-item-link) [data-timeline-description]");
   await expect(footers).toHaveCount(2);
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await expect.poll(() => footers.evaluateAll((sections) => Math.max(...sections.flatMap((section) => {
       const card = section.closest("[data-timeline-card]")!;
-      const border = getComputedStyle(card);
       const frame = card.getBoundingClientRect();
       const footer = section.getBoundingClientRect();
-      const tags = card.querySelector('[aria-label="Tags"]')!.getBoundingClientRect();
+      const tags = section.querySelector('[aria-label="Tags"]')!.getBoundingClientRect();
       return [
-        Math.abs(footer.height - 41), // 24 px control, 8 px padding on each side, 1 px divider.
-        Math.abs(footer.top - tags.bottom - parseFloat(border.paddingTop)),
-        Math.abs(footer.left - (frame.left + parseFloat(border.borderLeftWidth))),
-        Math.abs(footer.right - (frame.right - parseFloat(border.borderRightWidth))),
-        Math.abs(footer.bottom - (frame.bottom - parseFloat(border.borderBottomWidth))),
+        frame.left - footer.left, footer.right - frame.right, footer.bottom - frame.bottom,
+        footer.top - tags.top, tags.bottom - footer.bottom, section.scrollWidth - section.clientWidth,
       ];
     })))).toBeLessThanOrEqual(0.5);
   }
@@ -2488,29 +3562,24 @@ test("the case timeline fits narrow screens with wide emails and attachments", a
   await expect(rowDetail).toBeChecked();
   await expectConnectedBranches();
   await expectSharedAppearance();
-  const table = timeline.getByRole("table", { name: "Timeline items" });
-  const timeHeader = table.getByRole("columnheader", { name: "Time", exact: true });
-  const authorHeader = table.getByRole("columnheader", { name: "Author", exact: true });
-  const relativeTime = flaggedItem.getByRole("cell").nth(1).getByRole("button");
-  await expect(table.locator("#timeline-item-email [data-timeline-type-icon] + span")).toHaveText("Email");
-  await expect(timeHeader).toHaveCSS("width", "112px");
-  expect(await authorHeader.evaluate(cell => cell.getBoundingClientRect().width)).toBeCloseTo(120, 1);
-  await expect.poll(() => table.evaluate((node) => {
-    const parent = node.parentElement!;
-    return Math.abs(parent.clientWidth - node.getBoundingClientRect().width);
-  })).toBeLessThanOrEqual(0.5);
-  await flaggedItem.getByRole("cell").nth(2).click();
-  await expect(flaggedItem.getByRole("button", { name: "Collapse Email details" })).toBeVisible();
-  await expect.poll(() => table.locator("[data-timeline-card]").evaluate((card) => {
-    const cell = card.closest("td")!;
-    const style = getComputedStyle(cell);
-    return Math.abs(cell.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - card.getBoundingClientRect().width);
-  })).toBeLessThanOrEqual(1);
+  const list = timeline.getByRole("list", { name: "Timeline items", exact: true });
+  await expect(list).toHaveAttribute("data-detail", "row");
+  const email = flaggedItem.getByRole("article", { name: "Email", exact: true });
+  const stamp = email.getByRole("button", { name: "Show item metadata" });
+  const position = await stamp.boundingBox();
+  await email.locator("[data-evidence]").click();
+  await expect(email.getByRole("button", { name: "Collapse Email details" })).toBeVisible();
+  await expect(preformatted).toBeVisible();
+  await expect.poll(() => stamp.boundingBox().then(box => box?.y)).toBe(position?.y);
+  await expect.poll(() => email.evaluate(card =>
+    Math.abs(card.closest("ol")!.clientWidth - card.getBoundingClientRect().width)
+  )).toBeLessThanOrEqual(1);
+  await email.getByText("Email", { exact: true }).click();
+  await expect(email).toHaveAttribute("data-size", "row");
   await page.setViewportSize({ width: 390, height: 900 });
   await expect(emailIcon).toBeVisible();
-  await expect(timeHeader).toHaveCSS("width", "96px");
-  await expect(relativeTime).toHaveText("29 minutes ago");
-  expect(await relativeTime.evaluate(button => button.scrollWidth - button.clientWidth)).toBeLessThanOrEqual(1);
+  await expect(stamp).toHaveAttribute("title", /29 minutes ago/);
+  expect(await stamp.evaluate(button => button.scrollWidth - button.clientWidth)).toBeLessThanOrEqual(1);
   await expect.poll(() => timeline.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -2518,12 +3587,26 @@ test("the case timeline fits narrow screens with wide emails and attachments", a
 
   const controls = page.getByRole("button", { name: "Timeline controls" });
   await controls.click();
-  await sortControl.click();
+  await page.getByRole("button", { name: "Sort Oldest first", exact: true }).click();
   await page.getByRole("menuitem", { name: "Newest recorded first", exact: true }).click();
   await expect(page.getByRole("button", { name: "Sort Newest recorded first", exact: true })).toBeVisible();
   await compactDetail.click();
   await expect(compactDetail).toBeChecked();
-  await expect(table).toHaveCount(0);
+  await expect(list).toHaveAttribute("data-detail", "compact");
+
+  // The next Compact item owns the separator unless the preceding frame provides it.
+  const firstAttachment = attachmentCards.first();
+  const secondAttachment = attachmentCards.last();
+  const transparent = "rgba(0, 0, 0, 0)";
+  const divider = await firstAttachment.evaluate(card => getComputedStyle(card).borderTopColor);
+  expect(divider).not.toBe(transparent);
+  await expect(firstAttachment).toHaveCSS("border-bottom-color", transparent);
+  await expect(secondAttachment).toHaveCSS("border-top-color", divider);
+  await firstAttachment.getByRole("button", { name: "Expand Attachment details" }).click();
+  await expect(firstAttachment).toHaveCSS("border-bottom-color", divider);
+  await expect(secondAttachment).toHaveCSS("border-top-color", transparent);
+  await firstAttachment.getByRole("button", { name: "Collapse Attachment details" }).click();
+  await expect(secondAttachment).toHaveCSS("border-top-color", divider);
 });
 
 for (const { entity, path } of [
@@ -2846,6 +3929,7 @@ test("read-only alert tags can open universal search", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1000 });
   await page.goto("/alerts/ALT-0000001");
   const detail = page.getByLabel("alert timeline content");
+  await expect(detail.getByRole("textbox", { name: "Add tags" })).toHaveCount(0);
   await expect(detail.getByRole("button", { name: "Remove phishing" })).toHaveCount(0);
   await detail.getByRole("link", { name: "phishing", exact: true }).click({ timeout: 5000 });
 
@@ -3513,7 +4597,7 @@ test("Shared Filters stay with their queues when reordered and moved into naviga
   await expect(memberPage.getByRole("heading", { name: "Access Denied" })).toBeVisible();
 });
 
-test("case preview fits item types on one row and exposes overflow through More", async ({ page }) => {
+test("case preview shows all item types in a responsive filter grid", async ({ page }) => {
   await installProductionApiMocks(page);
   await page.addInitScript(() => localStorage.setItem("intercept-ai-pane-collapsed", "true"));
   const types = ["note", "alert", "case", "task", "link", "email", "ttp", "attachment",
@@ -3532,36 +4616,31 @@ test("case preview fits item types on one row and exposes overflow through More"
   await page.locator(`a[href="/cases/${sampleCase.human_id}"]`).click();
 
   const group = page.getByRole("group", { name: "Item type", exact: true });
-  const radios = group.getByRole("radio");
-  const more = group.getByRole("button", { name: "More item types" });
-  const menu = page.getByRole("menu", { name: "More item types" });
-  await expect(more).toBeVisible();
-  for (const width of [1921, 1600]) {
+  const choices = group.getByRole("button");
+  const toggle = page.getByRole("button", { name: /^Timeline filters/ });
+  await expect(group).toBeHidden();
+  await toggle.click();
+  const panel = page.getByRole("dialog", { name: "Timeline filters" });
+  await expect(panel).toBeVisible();
+  await page.emulateMedia({ colorScheme: "dark" });
+  for (const width of [1921, 1600, 3840]) {
     await page.setViewportSize({ width, height: 1253 });
-    await expect.poll(() => radios.evaluateAll(nodes => new Set(nodes.map(el => el.getBoundingClientRect().top)).size)).toBe(1);
-    await expect.poll(() => group.getByRole("radiogroup").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-    const visibleCount = await radios.count();
-    await more.click();
-    await expect(menu.getByRole("menuitem")).toHaveCount(types.length + 1 - visibleCount);
-    await page.keyboard.press("Escape");
-    await expect(more).toBeFocused();
+    await expect(choices).toHaveCount(types.length + 1);
+    await expect.poll(() => group.getByRole("toolbar").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await expect.poll(() => choices.evaluateAll(nodes => nodes.every(el => el.scrollWidth <= el.clientWidth + 1))).toBe(true);
   }
-  await more.press("Enter");
-  const option = menu.getByRole("menuitem").last();
-  const label = (await option.innerText()).trim();
-  await option.click();
-  const selected = group.getByRole("radio", { name: label, exact: true });
-  await expect(selected).toBeChecked();
-  await expect(menu).toBeHidden();
-  await page.setViewportSize({ width: 1921, height: 1253 });
-  await expect(selected).toBeChecked();
-  await group.getByRole("radio", { name: "All Items", exact: true }).click();
-  await expect(group.getByRole("radio", { name: "All Items", exact: true })).toBeChecked();
-  await more.click();
-  await page.setViewportSize({ width: 3840, height: 1253 });
-  await expect(menu).toBeHidden();
-  await expect(radios).toHaveCount(types.length + 1);
-  await expect(more).toBeHidden();
+  await group.getByRole("button", { name: "Note", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(toggle).toBeFocused();
+  await expect(group).toBeHidden();
+  await page.getByRole("button", { name: "Edit item type filter, Note" }).click();
+  await expect(group.getByRole("button", { name: "Note", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await toggle.click();
+  await expect(panel).toBeVisible();
+  await page.getByRole("button", { name: "Edit item type filter, Note" }).click();
+  await group.getByRole("button", { name: "All Items", exact: true }).click();
+  await expect(group).toBeHidden();
+  await expect(toggle).toHaveAccessibleName("Timeline filters");
 });
 
 test("item notes, header commands and tag overflow follow the card density", async ({ page }) => {
@@ -3589,34 +4668,36 @@ test("item notes, header commands and tag overflow follow the card density", asy
   const item = page.locator("#timeline-item-process");
   const density = page.getByRole("group", { name: "Timeline detail" });
   await density.getByRole("radio", { name: "Row" }).click();
-  await expect(item.getByText("Analyst narrative for this process.", { exact: true })).toBeVisible();
+  await expect(item.getByLabel("Item note")).toHaveCount(0);
+  await item.getByRole("button", { name: "Expand Process details" }).click();
+  await expect(item.getByLabel("Item note").locator("strong")).toHaveText("narrative");
+  await item.getByRole("button", { name: "Collapse Process details" }).click();
 
   const assertAttributionAlignment = async () => {
-    const headers = page.locator("[data-timeline-attribution]");
-    await expect(headers).toHaveCount(3);
-    await expect(page.locator("#timeline-item-reply [data-timeline-attribution]").getByText("(edited)").locator("..")).toContainText("third analyst");
-    await expect.poll(() => headers.evaluateAll(nodes => {
-      const columns = ["button[aria-label^='Copy item ID'] span", "[title^='Click to copy:'] > span", "[data-timeline-age]"];
-      return Math.max(...columns.map(selector => {
-        const positions = nodes.map(node => node.querySelector(selector)!.getBoundingClientRect().left);
-        return Math.max(...positions) - Math.min(...positions);
-      }));
+    const stamps = page.locator("[data-timeline-attribution] button");
+    await expect(stamps).toHaveCount(3);
+    await expect.poll(() => stamps.evaluateAll(nodes => {
+      const positions = nodes.map(node => node.getBoundingClientRect().right);
+      return Math.max(...positions) - Math.min(...positions);
     })).toBeLessThanOrEqual(1);
   };
-  for (const [mode, padding] of [["Compact", "12px"], ["Full", "16px"]]) {
+  for (const mode of ["Compact", "Full"]) {
     await density.getByRole("radio", { name: mode }).click();
-    await expect(item.locator("[data-timeline-item-body]")).toHaveCSS("padding-bottom", padding);
     await expect(item.getByLabel("Item note").locator("strong")).toHaveText("narrative");
     await assertAttributionAlignment();
     const actions = item.getByRole("group", { name: "Item actions" });
     await expect(actions.getByRole("button", { name: "Flag", exact: true })).toBeVisible();
-    await expect(actions.getByRole("button", { name: "More item actions" })).toBeHidden();
     for (const width of [850, 630, 468, 360, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await assertAttributionAlignment();
     }
-    await expect(actions.getByRole("button", { name: "Reply" })).toBeVisible();
-    await actions.getByRole("button", { name: "More item actions" }).click();
+    await page.locator("#timeline-item-reply").getByRole("button", { name: "Show item metadata" }).click();
+    const metadata = page.getByRole("dialog", { name: "Item metadata" });
+    await expect(metadata).toContainText("third analyst (edited)");
+    await expect(metadata.getByRole("button", { name: /Copy item ID/ })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await actions.getByRole("button", { name: "Actions for Process" }).click();
+    await expect(page.getByRole("menuitem", { name: "Reply", exact: true })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Edit", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     const tagRow = item.getByRole("group", { name: "Tags" });
@@ -3659,15 +4740,10 @@ test("Reply on thread focuses the inline editor after the last reply in every de
 
   for (const mode of ["Row", "Compact", "Full"]) {
     await density.getByRole("radio", { name: mode, exact: true }).click();
-    if (mode === "Full") await page.getByRole("radio", { name: "Group Similar Items", exact: true }).click();
     const openReply = async (itemId: string, label: string) => {
       const item = page.locator(`#timeline-item-${itemId}`);
-      if (mode === "Row") {
-        await item.getByRole("button", { name: "Actions for Note" }).click();
-        await page.getByRole("menuitem", { name: label, exact: true }).click();
-      } else {
-        await item.getByRole("button", { name: label, exact: true }).first().click();
-      }
+      await item.getByRole("button", { name: "Actions for Note" }).first().click();
+      await page.getByRole("menuitem", { name: label, exact: true }).click();
       await expect(input).toBeFocused();
       await expect(editor).toBeInViewport({ ratio: 1 });
       await expect(quick).toBeHidden();
@@ -3754,7 +4830,8 @@ test("analysts can add and edit a single AI agent event", async ({ page }) => {
   const id = Object.keys(items)[0];
   const card = page.locator(`#timeline-item-${id}`);
   await expect(card.getByText("custom_harness", { exact: true })).toBeVisible();
-  await card.getByRole("button", { name: "Edit", exact: true }).click();
+  await card.getByRole("button", { name: /^Actions for/ }).click();
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
   await expect(code).toHaveValue("0");
   await expect(page.getByRole("textbox", { name: "File path" })).toHaveValue("/reports/example.json");
   await page.getByRole("textbox", { name: "Note", exact: true }).fill("Reviewed by an analyst");
@@ -3835,8 +4912,10 @@ test("agent session import, transcript views, edit and JSON export", async ({ pa
   const density = page.getByRole("group", { name: "Timeline detail" });
   for (const size of ["Row", "Compact", "Full"]) {
     await density.getByRole("radio", { name: size, exact: true }).click();
+    if (size === "Row") await item.getByRole("button", { name: /^Expand .* details/ }).click();
     await expect(item).toContainText("Analyst verified the source log.");
-    await expect(item).toContainText("1 prompt · 1 tool call");
+    if (size === "Row") await item.getByRole("button", { name: /^Collapse .* details/ }).click();
+    await expect(item).toContainText("1 prompt · 1 call");
     await expect(item.getByRole("region", { name: "Session transcript" })).toHaveCount(size === "Full" ? 1 : 0);
     if (size === "Compact") {
       const opener = item.locator("[data-timeline-description]").getByRole("button", { name: "Fullscreen", exact: true });
@@ -3848,7 +4927,7 @@ test("agent session import, transcript views, edit and JSON export", async ({ pa
   }
   const transcript = item.getByRole("region", { name: "Session transcript" });
   await transcript.locator("summary").click();
-  await expect(transcript).toContainText("Showing first 6 of 7 entries");
+  await expect(transcript).toContainText("Transcript · 6 of 7 entries");
   await expect(transcript).toContainText("Retry: skipped…");
   await expect(transcript).not.toContainText("End of archive message.");
   await expect(transcript).not.toContainText("End of diagnostics");
@@ -3877,7 +4956,8 @@ test("agent session import, transcript views, edit and JSON export", async ({ pa
   const chunks = [];
   for await (const chunk of stream!) chunks.push(chunk);
   expect(JSON.parse(Buffer.concat(chunks).toString())).toEqual(session);
-  await item.getByRole("button", { name: "Edit", exact: true }).click();
+  await item.getByRole("button", { name: /^Actions for/ }).click();
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
   await expect(json).toHaveValue(JSON.stringify(session, null, 2));
   await expect(page.getByRole("radio", { name: "Single event" })).toHaveCount(0);
   await page.getByRole("textbox", { name: "Analyst note" }).fill("Review completed.");
@@ -3990,7 +5070,8 @@ test("filled alert controls choose their label and icon colour from the active f
   }, adminUser.id);
   await page.goto("/alerts/ALT-0000001");
   const action = page.getByRole("button", { name: "Escalate to Case", exact: true });
-  const selected = page.getByRole("radio", { name: "All Items", exact: true });
+  const filters = page.getByRole("button", { name: "Timeline filters", exact: true });
+  const selected = page.getByRole("button", { name: "All Items", exact: true });
   const badge = page.getByRole("navigation").getByText("55", { exact: true });
 
   async function checkContrast(control: Locator) {
@@ -4018,13 +5099,15 @@ test("filled alert controls choose their label and icon colour from the active f
     await page.mouse.move(0, 0);
     const fill = mode === "light" ? "rgb(173, 0, 108)" : "rgb(255, 101, 201)";
     await expect(action).toHaveCSS("background-color", fill);
+    await filters.click();
     await expect(selected).toBeEnabled();
     await expect(selected).toHaveCSS("background-color", fill);
     await expect(badge).toHaveCSS("background-color", mode === "light" ? "rgb(161, 46, 97)" : "rgb(255, 149, 185)");
     await checkContrast(badge);
-    await action.focus();
-    await checkContrast(action);
     await checkContrast(selected);
+    await action.focus();
+    await expect(selected).toBeHidden();
+    await checkContrast(action);
     await action.hover();
     await checkContrast(action);
     await page.mouse.down();

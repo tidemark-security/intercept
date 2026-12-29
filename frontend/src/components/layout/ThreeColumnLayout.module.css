@@ -1,3 +1,8 @@
+.layout > :global(.shadow-lg),
+.layout > [role="button"] > :global(.shadow-sm) {
+  box-shadow: none;
+}
+
 .split {
   --split-rail-width: 6px;
   --split-gap: 1rem;

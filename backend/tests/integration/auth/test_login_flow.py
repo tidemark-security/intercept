@@ -10,6 +10,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlmodel import select
 
+from app.core.authentication_activity import defer_session_activity, flush_deferred_authentication_activity
 from app.core.security import hash_opaque_token
 from app.models.enums import SessionRevokedReason, SettingType, UserRole, UserStatus
 from app.models.models import AppSetting, AuthSession, PasskeyCredential, UserAccount
@@ -170,6 +171,56 @@ async def test_parallel_shared_session_validation_is_read_only_and_deadlock_free
         stored_session = await read_db.get(AuthSession, session_id)
         assert stored_session is not None
         assert stored_session.last_seen_at > original_last_seen_at
+
+
+@pytest.mark.asyncio
+async def test_deferred_session_touch_does_not_block_authenticated_requests(
+    client: AsyncClient, session_maker: async_sessionmaker[AsyncSession], analyst_user_factory,
+) -> None:
+    user = analyst_user_factory()
+    async with session_maker() as db:
+        db.add(user)
+        await db.commit()
+    login = await client.post("/api/v1/auth/login", json={
+        "username": user.username, "password": DEFAULT_TEST_PASSWORD,
+    })
+    token = login.cookies["intercept_session"]
+    async with session_maker() as activity:
+        await auth_service.validate_session(activity, session_token=token, shared_lock=True)
+        await activity.commit()
+        assert await flush_deferred_authentication_activity(activity)
+        await activity.flush()
+        # Keep the timestamp update uncommitted while the next request arrives.
+        response = await asyncio.wait_for(
+            client.get("/api/v1/auth/session", cookies={"intercept_session": token}), timeout=2,
+        )
+        assert response.status_code == 200, response.text
+        await activity.commit()
+
+
+@pytest.mark.asyncio
+async def test_late_session_activity_cannot_rewind_or_revive_a_session(
+    session_maker: async_sessionmaker[AsyncSession], analyst_user_factory,
+) -> None:
+    now = datetime.now(timezone.utc)
+    user = analyst_user_factory()
+    session = AuthSession(
+        id=uuid4(), user_id=user.id, session_token_hash=hash_opaque_token("late-activity"),
+        issued_at=now - timedelta(minutes=10), last_seen_at=now, expires_at=now + timedelta(hours=1),
+    )
+    async with session_maker() as db:
+        db.add_all([user, session])
+        await db.commit()
+        defer_session_activity(db, session_id=session.id, observed_at=now - timedelta(minutes=1))
+        assert not await flush_deferred_authentication_activity(db)
+        session.revoked_at = now
+        session.revoked_reason = SessionRevokedReason.USER_LOGOUT
+        await db.commit()
+        defer_session_activity(db, session_id=session.id, observed_at=now + timedelta(seconds=1))
+        assert not await flush_deferred_authentication_activity(db)
+        await db.refresh(session)
+        assert session.last_seen_at == now
+        assert session.revoked_at == now
 
 
 @pytest.mark.asyncio

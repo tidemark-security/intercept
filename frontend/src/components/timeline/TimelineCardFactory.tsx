@@ -19,6 +19,7 @@ import React from 'react';
 import type { TimelineItem } from '@/types/timeline';
 import { getTimelineIcon } from '@/utils/timelineIcons';
 import { Badge } from '@/components/data-display/Badge';
+import content from './entry/Content.module.css';
 import type { CopyTarget } from '@/components/cards/BaseCard';
 import { LoaderCircle } from 'lucide-react';
 import { ResolvedLinkButtons } from './linkUtils';
@@ -136,7 +137,7 @@ export function processCharacteristics<T extends TimelineItem>(
 
       // Create badge for character flags
       badges.push(
-        <Badge key={key} variant="neutral" icon={characteristic.badgeIcon}>
+        <Badge key={key} className={content.label} variant="neutral" icon={characteristic.badgeIcon}>
           {characteristic.badgeText}
         </Badge>
       );

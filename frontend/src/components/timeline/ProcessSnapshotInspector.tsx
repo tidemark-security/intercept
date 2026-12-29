@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from 'react';
-import { Badge, Button, IconButton } from '@tidemark-security/ux';
-import { Check, Copy, X } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { ProcessCommandLine } from './ProcessCommandLine';
+import { Badge, IconButton } from '@tidemark-security/ux';
+import { X } from 'lucide-react';
 import type { ProcessTreeNode } from '@/types/generated/models/ProcessTreeNode';
 import { formatAbsoluteTime } from '@/utils/dateFormatters';
 
@@ -42,20 +43,9 @@ export function ProcessSnapshotInspector({
   parent?: ProcessTreeNode;
   onClose: () => void;
 }) {
-  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
   const startedAt = formatAbsoluteTime(process.started_at, PROCESS_TREE_UTC_FORMAT, 'utc');
   const hasSignals = process.is_signed != null || Boolean(process.signer) ||
     process.network_connections != null || process.file_writes != null;
-
-  async function copyCommandLine() {
-    if (!process.command_line) return;
-    try {
-      await navigator.clipboard.writeText(process.command_line);
-      setCopyState('copied');
-    } catch {
-      setCopyState('error');
-    }
-  }
 
   return (
     <section aria-label="Process details" className="flex flex-col gap-3 p-3">
@@ -65,25 +55,7 @@ export function ProcessSnapshotInspector({
       </div>
       <ProcessIndicators process={process} />
       {process.verdict_reason && <p className="break-words text-body font-body">{process.verdict_reason}</p>}
-      {process.command_line && (
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center justify-between gap-2">
-            <h4 className="text-caption-bold font-caption-bold text-subtext-color">Command line</h4>
-            <Button
-              type="button" size="small" variant="neutral-tertiary"
-              icon={copyState === 'copied' ? <Check /> : <Copy />}
-              onClick={copyCommandLine}
-              aria-label="Copy command line"
-            >
-              {copyState === 'copied' ? 'Copied' : 'Copy'}
-            </Button>
-          </div>
-          <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all border border-neutral-border bg-default-background p-2 text-monospace-body font-monospace-body">{process.command_line}</pre>
-          <span role="status" className={copyState === 'error' ? 'text-caption font-caption text-default-font' : 'sr-only'}>
-            {copyState === 'copied' ? 'Command line copied.' : copyState === 'error' ? 'Could not copy the command line.' : ''}
-          </span>
-        </div>
-      )}
+      {process.command_line && <ProcessCommandLine command={process.command_line} />}
 
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
         <DetailField label="PID">{process.process_id}</DetailField>

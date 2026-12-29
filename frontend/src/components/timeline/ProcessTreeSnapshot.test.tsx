@@ -124,7 +124,7 @@ describe('ProcessTreeSnapshot', () => {
     expect(within(screen.getByRole('treegrid', { name: 'Process tree' })).getByText(workerCommand)).toBeVisible();
   });
 
-  it('maximizes to the alert source and keeps the full command line copyable with previews off', async () => {
+  it('maximizes to the alert source and shows the full command without a copy shortcut', async () => {
     const user = setup();
     const copy = vi.spyOn(navigator.clipboard, 'writeText');
     await user.click(screen.getByRole('button', { name: 'Maximize process tree' }));
@@ -137,9 +137,9 @@ describe('ProcessTreeSnapshot', () => {
     await user.click(worker);
     const workerDetails = within(dialog.getByRole('region', { name: 'Process details' }));
     expect(workerDetails.getByText(workerCommand)).toBeVisible();
-    await user.click(workerDetails.getByRole('button', { name: 'Copy command line' }));
-    expect(copy).toHaveBeenCalledWith(workerCommand);
-    expect(screen.getByText('Command line copied.')).toBeInTheDocument();
+    expect(workerDetails.queryByRole('button', { name: /copy command/i })).toBeNull();
+    await user.click(workerDetails.getByText(workerCommand));
+    expect(copy).not.toHaveBeenCalled();
     await user.click(workerDetails.getByRole('button', { name: 'Close process details' }));
     expect(dialog.getByText('Select a process to view its details.')).toBeVisible();
     expect(worker).toHaveFocus();

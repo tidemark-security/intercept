@@ -1,0 +1,103 @@
+/* Keep the state on the same trailing edge as other timeline labels. */
+.identity {
+  @apply flex min-w-0 items-center gap-2;
+}
+.identity strong {
+  @apply min-w-0 flex-1 text-body-bold font-body-bold;
+  overflow-wrap: anywhere;
+}
+.identity > :not(strong) { flex-shrink: 0; }
+.identity .state { margin-inline-start: auto; }
+.identity .state > span { flex-basis: auto; }
+/* State measures available space. Reserve room for the full label again after
+   a narrow row has switched to an abbreviation. */
+.identity .long { width: 6.75rem; }
+.identity .closed { width: 11rem; }
+.identity .reference {
+  @apply inline-flex max-w-full items-center gap-1 whitespace-nowrap font-mono text-caption underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-focus-border;
+}
+.identity .reference > span:first-child { @apply truncate; }
+.identity .reference svg { @apply shrink-0; }
+.identity .completed { @apply bg-neutral-100; }
+.identity .completed > :is(svg, span) { @apply text-subtext-color; }
+.identity.row strong { @apply truncate; }
+.identity.compact strong { @apply line-clamp-2; }
+@container evidence (max-width: 34rem) {
+  .identity.row .state { width: 4.875rem; }
+  .identity.row .reference > span:last-child { display: none; }
+}
+@container evidence (max-width: 28rem) {
+  .identity:not(.row) { flex-wrap: wrap; }
+  .identity:not(.row) strong { flex-basis: calc(100% - 5rem); }
+}
+@container evidence (max-width: 20rem) {
+  .identity.row { @apply gap-1; }
+  .identity.row .reference > span:first-child { @apply sr-only; }
+  .identity.row .reference > span:last-child { display: inline-flex; }
+}
+@container evidence (max-width: 14rem) {
+  .identity.row .state { display: none; }
+}
+@container swimlane (max-width: 25rem) {
+  .identity.row .reference > span:first-child { @apply sr-only; }
+  .identity.row .reference > span:last-child { display: inline-flex; }
+}
+@container swimlane (max-width: 15rem) {
+  .identity.row { @apply flex-wrap gap-x-1 gap-y-1; }
+  .identity.row strong { @apply order-first basis-full whitespace-normal line-clamp-2; }
+  .identity.row .state { display: flex; min-width: 0; flex: 1 1 0%; }
+  .identity.compact strong { @apply order-first basis-full line-clamp-3; }
+  .identity.compact .state { min-width: 0; flex: 1 1 5rem; }
+}
+.date { @apply text-caption tabular-nums; }
+.context {
+  @apply inline-flex min-w-0 max-w-full items-center gap-1 text-caption text-subtext-color;
+}
+.context svg { @apply shrink-0; }
+.outcome {
+  @apply inline-flex shrink-0 items-center gap-1 text-caption text-subtext-color;
+}
+.issue { @apply text-caption-bold font-caption-bold text-error-400; }
+:global(:root[data-theme="light"]) .issue { @apply text-error-800; }
+.activity { @apply flex min-w-0 items-center gap-2; }
+.activity > :first-child { max-width: 32%; }
+.activity > code { @apply flex-1; }
+.operation { @apply inline-flex shrink-0 items-center gap-1 text-caption-bold font-caption-bold; }
+@container evidence (max-width: 24rem) {
+  .activity.row > :first-child { display: none; }
+  .activity.row .outcome > span:last-child { @apply sr-only; }
+  .activity.row .outcome.issue > span:last-child { @apply not-sr-only; }
+}
+@container evidence (max-width: 18rem) {
+  .activity.row .operation svg { display: none; }
+}
+.transcript {
+  @apply min-w-0 divide-y border;
+  overflow-wrap: anywhere;
+  border-color: var(--timeline-divider, theme("colors.neutral-border"));
+}
+.transcript > li { @apply min-w-0; border-color: inherit; }
+.entry {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, 20%) minmax(0, 1fr) auto;
+  @apply min-w-0 items-baseline gap-x-3 gap-y-1 px-2 py-1.5;
+}
+.entry > :first-child { @apply min-w-0 text-caption-bold font-caption-bold; }
+.entry time { @apply max-w-28 truncate font-mono text-caption text-subtext-color; }
+.tool {
+  @apply cursor-pointer list-none bg-neutral-50 hover:bg-neutral-100 focus-visible:outline focus-visible:outline-focus-border;
+}
+.tool::-webkit-details-marker { display: none; }
+.tool > :first-child { @apply flex items-center gap-1; }
+.tool svg { @apply shrink-0; }
+details[open] > .tool > :first-child svg { transform: rotate(90deg); }
+.output { @apply grid min-w-0 gap-1 border-t p-2 text-caption; border-color: var(--timeline-divider, theme("colors.neutral-border")); }
+.output pre, .command {
+  @apply min-w-0 cursor-text select-text whitespace-pre-wrap bg-neutral-50 p-2 font-mono text-caption;
+  overflow-wrap: anywhere;
+}
+@container evidence (max-width: 29rem) {
+  .entry { grid-template-columns: minmax(0, 1fr) auto; }
+  .entry > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .entry time { grid-column: 2; grid-row: 1; }
+}

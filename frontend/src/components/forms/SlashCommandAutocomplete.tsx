@@ -46,7 +46,7 @@ export function SlashCommandAutocomplete({
 
   return (
     <div 
-      className="absolute bottom-full left-0 z-[var(--z-popover)] mb-2 flex w-full max-w-md flex-col items-start rounded-md border border-solid border-neutral-200 bg-neutral-50 px-1 py-1 shadow-neutral-200-shadow-medium"
+      className="absolute bottom-full left-0 z-[var(--z-popover)] mb-2 flex w-full max-w-md flex-col items-start rounded-md border border-solid border-neutral-border bg-neutral-50 px-1 py-1 shadow-overlay"
       role="listbox"
       aria-label="Slash command suggestions"
     >

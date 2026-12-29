@@ -289,7 +289,6 @@ async def _authenticate_from_request(
         if request.method.upper() in {"GET", "HEAD"}
         else API_WRITE_SCOPE
     )
-    shared_auth_lock = shared_auth_lock or request.method.upper() in {"GET", "HEAD"}
 
     # Try API key authentication first
     cached_api_key_result = request.scope.get(API_KEY_AUTH_RESULT_SCOPE_KEY)
@@ -527,23 +526,24 @@ async def require_authenticated_user(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> UserAccount:
+    """Read the principal even when the endpoint writes application data.
+
+    HTTP methods determine API key scopes, not whether a request changes the
+    account. Concurrent business operations may share the same credential.
     """
-    Dependency that validates the current user is authenticated.
-    
-    Supports both API key and session cookie authentication.
-    
-    Raises:
-        HTTPException: 401 if not authenticated
-    """
-    return await _require_authenticated_user(request, db)
+    return await _require_authenticated_user(request, db, shared_auth_lock=True)
 
 
-async def require_shared_authentication(
+# Keep existing explicit shared dependencies on the same FastAPI cache key.
+require_shared_authentication = require_authenticated_user
+
+
+async def require_authenticated_user_for_update(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> UserAccount:
-    """Authenticate a request that coordinates its own credential writes."""
-    return await _require_authenticated_user(request, db, shared_auth_lock=True)
+    """For routes that update or explicitly lock the authenticated account."""
+    return await _require_authenticated_user(request, db, shared_auth_lock=False)
 
 
 async def _require_authenticated_user(

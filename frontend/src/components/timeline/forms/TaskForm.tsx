@@ -209,7 +209,7 @@ export function AddTaskForm({ initialData }: AddTaskFormProps) {
           onAssignToMe={() => setFormState({ ...formState, assignee: user?.username || "" })}
           onAssignToUser={(username) => setFormState({ ...formState, assignee: username })}
           className="w-full"
-          dropdownClassName="shadow-none w-[var(--radix-dropdown-menu-trigger-width)]"
+          dropdownClassName="w-[var(--radix-dropdown-menu-trigger-width)]"
         />
       </div>
 

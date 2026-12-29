@@ -4,7 +4,6 @@ import React from "react";
 import * as RadixTooltip from "@radix-ui/react-tooltip";
 
 import { usePortalContainer } from "@/contexts/PortalContainerContext";
-import { useTheme } from "@/contexts/ThemeContext";
 import { cn } from "@/utils/cn";
 
 export const TooltipProvider = RadixTooltip.Provider;
@@ -22,16 +21,13 @@ interface TooltipContentProps
 export const TooltipContent = React.forwardRef<HTMLDivElement, TooltipContentProps>(
   function TooltipContent({ children, className, sideOffset = 4, ...otherProps }, ref) {
     const portalContainer = usePortalContainer();
-    const { resolvedTheme } = useTheme();
-    const isDarkTheme = resolvedTheme === "dark";
     const isPlainContent = typeof children === "string" || typeof children === "number";
 
     return (
       <RadixTooltip.Portal container={portalContainer}>
         <RadixTooltip.Content
           className={cn(
-            "z-[var(--z-tooltip)] flex flex-col items-start gap-2 rounded-md border border-solid border-neutral-900 px-2 py-1 shadow-sm",
-            isDarkTheme ? "bg-neutral-800" : "bg-neutral-100",
+            "z-[var(--z-tooltip)] flex flex-col items-start gap-2 rounded-md border border-solid border-neutral-border bg-neutral-50 px-2 py-1 text-default-font shadow-overlay",
             "data-[state=delayed-open]:animate-in data-[state=instant-open]:animate-in data-[state=closed]:animate-out",
             "data-[state=closed]:fade-out-0 data-[state=delayed-open]:fade-in-0 data-[state=instant-open]:fade-in-0",
             "data-[state=closed]:zoom-out-95 data-[state=delayed-open]:zoom-in-95 data-[state=instant-open]:zoom-in-95",
@@ -44,7 +40,7 @@ export const TooltipContent = React.forwardRef<HTMLDivElement, TooltipContentPro
           {...otherProps}
         >
           {isPlainContent ? (
-            <span className="text-caption font-caption text-black">{children}</span>
+            <span className="text-caption font-caption">{children}</span>
           ) : children}
         </RadixTooltip.Content>
       </RadixTooltip.Portal>
@@ -61,22 +57,19 @@ const TooltipStyled = React.forwardRef<HTMLDivElement, TooltipStyledProps>(funct
   { children, className, ...otherProps },
   ref,
 ) {
-  const { resolvedTheme } = useTheme();
-  const isDarkTheme = resolvedTheme === "dark";
   const isPlainContent = typeof children === "string" || typeof children === "number";
 
   return (
     <div
       className={cn(
-        "z-[var(--z-tooltip)] flex flex-col items-start gap-2 rounded-md border border-solid border-neutral-900 px-2 py-1 shadow-sm",
-        isDarkTheme ? "bg-neutral-800" : "bg-neutral-100",
+        "z-[var(--z-tooltip)] flex flex-col items-start gap-2 rounded-md border border-solid border-neutral-border bg-neutral-50 px-2 py-1 text-default-font shadow-overlay",
         className,
       )}
       ref={ref}
       {...otherProps}
     >
       {isPlainContent ? (
-        <span className="text-caption font-caption text-black">{children}</span>
+        <span className="text-caption font-caption">{children}</span>
       ) : children}
     </div>
   );

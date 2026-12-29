@@ -6,6 +6,8 @@
 .table {
   table-layout: fixed;
   border-collapse: collapse;
+  /* The collapsed border paints over the last pixel of inset row decoration. */
+  --row-bottom-inset: -2px;
 }
 
 .table th:nth-child(1) { width: 11rem; }
@@ -52,7 +54,7 @@
 
 /* Keep the type, time and actions on one line above a full-width summary. */
 @container (max-width: 56rem) {
-  .table, .table tbody { display: block; width: 100%; }
+  .table, .table tbody { display: block; width: 100%; --row-bottom-inset: -1px; }
   .table thead { @apply sr-only; }
   .item {
     display: grid;

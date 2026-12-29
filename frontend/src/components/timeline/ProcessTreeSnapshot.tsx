@@ -199,7 +199,7 @@ function ProcessTreePreview({
             <div className="flex flex-col gap-1" role="group" aria-label="Process tree">
               {rows.slice(0, 3).map(({ process, depth }) => (
                 <button key={process.id} type="button" aria-haspopup="dialog"
-                  className={process.is_alert_source ? styles.signal : styles.tech}
+                  className={process.is_alert_source ? styles.alertSource : styles.tech}
                   onClick={event => openViewer(event.currentTarget, process.id)}>
                   <span className={styles.node} style={{ marginInlineStart: depth * 14 }}>
                     {depth > 0 && <span className={styles.branch} />}

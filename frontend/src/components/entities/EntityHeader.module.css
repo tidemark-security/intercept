@@ -1,3 +1,20 @@
+.indicators {
+  @apply flex flex-none items-center gap-1;
+}
+
+/* Keep both indicators square and aligned with the ID's font size. */
+.indicators .status,
+.indicators .priority {
+  height: 1em;
+  width: 1em;
+  padding-inline: 0;
+}
+
+.status > span,
+.priority > svg {
+  display: none;
+}
+
 .inlineActions[data-measuring] {
   display: flex;
   position: absolute;

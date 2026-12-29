@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 
 import type { TimelineItem } from '@/types/timeline';
 import { Badge } from '@/components/data-display/Badge';
+import content from './entry/Content.module.css';
 import { Priority } from '@/components/misc/Priority';
 import { State } from '@/components/misc/State';
 import {
@@ -49,7 +50,7 @@ function getEntityIcon(entityType?: string) {
   }
 }
 
-function getEntityHref(entityType?: string, humanId?: string) {
+export function getEntityHref(entityType?: string, humanId?: string) {
   if (!humanId) {
     return undefined;
   }
@@ -99,7 +100,7 @@ export function CrossCaseObservableEnrichmentBlock({ item }: { item: TimelineIte
 
   return (
     <EnrichmentBlockSection icon={<GitBranch className="h-4 w-4" />} title="Observable Correlation">
-      <div className="flex flex-col gap-3">
+      <div className="flex min-w-0 flex-col gap-1">
         {correlations.map((correlation, correlationIndex) => {
           const correlationObservableType = getString(correlation.observable_type);
           const correlationObservableValue = getString(correlation.observable_value);
@@ -111,64 +112,62 @@ export function CrossCaseObservableEnrichmentBlock({ item }: { item: TimelineIte
           return (
             <div
               key={`${correlationObservableType || 'observable'}-${correlationObservableValue || correlationIndex}`}
-              className="flex flex-col gap-3 rounded-md border border-neutral-border bg-default-background p-3"
+              className="flex min-w-0 flex-col gap-1 py-0.5"
             >
               <div className="flex flex-wrap items-center gap-2">
-                {correlationObservableType && <Badge variant="neutral">{correlationObservableType}</Badge>}
-                {correlationObservableValue && <Badge variant="neutral">{correlationObservableValue}</Badge>}
-                <Badge variant="neutral">{correlationCount} {correlationCount === 1 ? 'match' : 'matches'}</Badge>
-                {lookbackDays ? <Badge variant="neutral">{lookbackDays}d lookback</Badge> : null}
-                <a className="inline-flex items-center gap-1 text-caption-bold font-caption-bold text-default-font underline underline-offset-2 transition-colors hover:text-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring" href={searchHref}>
+                {correlationObservableType && <span className="text-caption text-subtext-color">{correlationObservableType}</span>}
+                {correlationObservableValue && <span className="break-all font-mono text-caption">{correlationObservableValue}</span>}
+                <Badge className={content.label} variant="neutral">{correlationCount} {correlationCount === 1 ? 'match' : 'matches'}</Badge>
+                {lookbackDays ? <span className="text-caption text-subtext-color">{lookbackDays}d lookback</span> : null}
+                <a className="ml-auto inline-flex items-center gap-1 text-caption-bold font-caption-bold text-default-font underline underline-offset-2 transition-colors hover:text-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring" href={searchHref}>
                   <Search className="h-3.5 w-3.5" />
                   Live search
                 </a>
               </div>
 
-              {correlationMatches.length > 0 ? (
-                <div className="flex flex-col gap-2">
-                  {correlationMatches.slice(0, 5).map((entry) => {
-              const humanId = getString(entry.human_id) || 'Timeline';
-              const entityType = getString(entry.entity_type);
-              const title = getString(entry.title);
-              const status = getString(entry.status);
-              const priority = getString(entry.priority);
-              const updatedAt = getString(entry.updated_at);
-              const href = getEntityHref(entityType, humanId);
-              const icon = getEntityIcon(entityType);
-              const state = getStateValue(entityType, status);
-              const cardContent = (
-                <>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {icon}
-                    <span className="text-caption-bold font-caption-bold text-default-font">{humanId}</span>
-                    {state ? <State state={state} variant="small" /> : null}
-                    {priority ? <Priority priority={priorityToUIPriority(priority as PriorityType)} size="mini" /> : null}
-                  </div>
-                  {title && <div className="mt-1 line-clamp-1 text-body font-body text-default-font">{title}</div>}
-                  {updatedAt && <div className="mt-1 text-caption font-caption text-subtext-color">Updated {new Date(updatedAt).toLocaleString()}</div>}
-                </>
-              );
-
-              return href ? (
-                <Link
-                  key={`${humanId}-${title || ''}`}
-                  to={href}
-                  className="rounded-md bg-neutral-200 px-2.5 py-2 transition-colors hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  {cardContent}
-                </Link>
-              ) : (
-                <div key={`${humanId}-${title || ''}`} className="rounded-md bg-neutral-200 px-2.5 py-2">
-                  {cardContent}
-                </div>
-              );
-                  })}
-                </div>
-              ) : null}
+              <CorrelationMatches matches={correlationMatches} />
             </div>
           );
         })}
       </div>
     </EnrichmentBlockSection>
+  );
+}
+
+export function CorrelationMatches({ matches }: { matches: Record<string, unknown>[] }) {
+  if (!matches.length) return null;
+  return (
+    <div className="ml-1 flex min-w-0 flex-col gap-1 border-l border-solid border-neutral-border pl-2">
+      {matches.slice(0, 5).map((entry) => {
+        const humanId = getString(entry.human_id) || 'Timeline';
+        const entityType = getString(entry.entity_type);
+        const title = getString(entry.title);
+        const status = getString(entry.status);
+        const priority = getString(entry.priority);
+        const updatedAt = getString(entry.updated_at);
+        const href = getEntityHref(entityType, humanId);
+        const icon = getEntityIcon(entityType);
+        const state = getStateValue(entityType, status);
+        const cardContent = (
+          <>
+            {icon}
+            <span className="font-mono text-caption">{humanId}</span>
+            {title && <span className="min-w-0 flex-1 basis-36 truncate" data-match-title title={title}>{title}</span>}
+            {updatedAt && <span className="text-caption text-subtext-color" data-match-time>Updated {new Date(updatedAt).toLocaleString()}</span>}
+            {(state || priority) && <span className="ml-auto inline-flex items-center gap-1">
+              {state && <State state={state} variant="small" />}
+              {priority && <Priority priority={priorityToUIPriority(priority as PriorityType)} size="mini" />}
+            </span>}
+          </>
+        );
+        const className = 'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1 py-0.5';
+        const key = `${humanId}-${title || ''}`;
+        return href ? (
+          <Link key={key} to={href} className={className + ' hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-focus-ring'}>
+            {cardContent}
+          </Link>
+        ) : <div key={key} className={className}>{cardContent}</div>;
+      })}
+    </div>
   );
 }

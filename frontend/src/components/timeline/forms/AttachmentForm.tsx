@@ -100,7 +100,7 @@ export function AddAttachmentForm({ initialData, pendingFiles, onPendingFilesCon
   const { limits } = useAttachmentLimits();
 
   // File upload hook
-  const { uploadFile, progress } = useFileUpload({
+  const { uploadFile, progress, reset } = useFileUpload({
     alertId,
     caseId,
     taskId,
@@ -219,6 +219,7 @@ export function AddAttachmentForm({ initialData, pendingFiles, onPendingFilesCon
   }, [editMode, currentUploadIndex]);
 
   const handleClear = () => {
+    reset();
     setFormState(initialFormState);
     setFiles([]);
     setCurrentUploadIndex(null);
@@ -247,8 +248,15 @@ export function AddAttachmentForm({ initialData, pendingFiles, onPendingFilesCon
       return;
     }
 
-    // Start uploading from first file
-    setCurrentUploadIndex(0);
+    // Retry only the failed file, then continue the remainder of the batch.
+    const next = files.findIndex(entry => entry.status !== 'complete');
+    if (next === -1) return;
+    if (files[next].status === 'error') {
+      setFiles(prev => prev.map((entry, index) =>
+        index === next ? { ...entry, status: 'pending', error: undefined, progress: undefined } : entry
+      ));
+    }
+    setCurrentUploadIndex(next);
   };
 
   const handleFileSelect = (selectedFiles: FileList | null) => {
@@ -287,11 +295,12 @@ export function AddAttachmentForm({ initialData, pendingFiles, onPendingFilesCon
   };
 
   const isUploadingFiles = currentUploadIndex !== null;
+  const retrying = files.some(entry => entry.status === 'error');
   const submitLabel = editMode
     ? "Update Attachment"
     : isUploadingFiles
       ? `Uploading ${currentUploadIndex! + 1}/${files.length}...`
-      : `Upload ${files.length} File${files.length !== 1 ? 's' : ''}`;
+      : retrying ? "Retry upload" : `Upload ${files.length} File${files.length !== 1 ? 's' : ''}`;
   const submitDisabled = editMode
     ? updateAttachmentMutation.isPending
     : files.length === 0 || isUploadingFiles;
@@ -303,7 +312,10 @@ export function AddAttachmentForm({ initialData, pendingFiles, onPendingFilesCon
       title={editMode ? "Edit Attachment" : "Upload Attachment"}
       editMode={editMode}
       onSubmit={handleSubmit}
-      onCancel={onCancel}
+      onCancel={onCancel && (() => {
+        reset();
+        onCancel();
+      })}
       onClear={editMode ? undefined : handleClear}
       submitLabel={submitLabel}
       submitDisabled={submitDisabled}

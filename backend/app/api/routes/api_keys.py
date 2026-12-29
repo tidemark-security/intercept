@@ -13,6 +13,7 @@ from app.api.error_schemas import ValidationErrorResponse
 from app.api.request_metadata import build_audit_context
 from app.api.routes.admin_auth import (
     require_authenticated_user,
+    require_authenticated_user_for_update,
     require_api_key_admin_scope,
     require_shared_authentication,
 )
@@ -71,7 +72,7 @@ async def create_api_key(
     request: Request,
     body: CreateApiKeyRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: UserAccount = Depends(require_authenticated_user),
+    current_user: UserAccount = Depends(require_authenticated_user_for_update),
 ):
     """
     Create a new API key.

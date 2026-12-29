@@ -62,10 +62,8 @@ export function DashboardCard({
     <Link to={link} className="group">
       <div
         className={cn(
-          "relative h-full cursor-pointer rounded-lg border border-solid bg-default-background transition-all overflow-hidden",
-          isDarkTheme
-            ? "border-neutral-border hover:shadow-lg hover:border-brand-primary"
-            : "border-neutral-border hover:shadow-black-shadow-large hover:border-black"
+          "relative h-full cursor-pointer rounded-lg border border-solid bg-default-background transition-colors overflow-hidden",
+          "border-neutral-border hover:border-focus-border group-focus-visible:border-focus-border"
         )}
       >
         {/* Priority stripes background with gradient fade */}

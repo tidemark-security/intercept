@@ -247,7 +247,7 @@ module.exports = {
         default: "2px 2px 0px 0px rgb(var(--color-default-shadow))",
         md: "3px 3px 0px 0px rgb(var(--color-default-shadow))",
         lg: "5px 5px 0px 0px rgb(var(--color-default-shadow))",
-        overlay: "5px 5px 0px 0px rgb(var(--color-default-shadow))",
+        overlay: "3px 3px 0px 0px rgb(var(--color-default-shadow))",
         "accent-1-shadow-small": "2px 2px 0px 0px rgb(var(--color-accent-1-primary, 0 255 217))",
         "accent-1-shadow-medium": "3px 3px 0px 0px rgb(var(--color-accent-1-primary, 0 255 217))",
         "accent-1-shadow-large": "5px 5px 0px 0px rgb(var(--color-accent-1-primary, 0 255 217))",

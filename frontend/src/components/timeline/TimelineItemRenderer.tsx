@@ -22,6 +22,7 @@ import { AIAgentSessionCard } from './AIAgentSessionCard';
 import { AIAgentActivityCard } from '@/components/timeline/AIAgentActivityCard';
 import { TimelineDescriptionBlock } from '@/components/timeline/TimelineDescriptionBlock';
 import { GoogleWorkspaceEnrichmentBlock } from '@/components/timeline/GoogleWorkspaceEnrichmentBlock';
+import { NetworkTrafficTable } from './NetworkTrafficTable';
 import { MaxMindEnrichmentBlock } from '@/components/timeline/MaxMindEnrichmentBlock';
 import { ServiceNowEnrichmentBlock } from '@/components/timeline/ServiceNowEnrichmentBlock';
 import { CrossCaseObservableEnrichmentBlock } from '@/components/timeline/CrossCaseObservableEnrichmentBlock';
@@ -34,8 +35,6 @@ import type { TimelineItem } from '@/types/timeline';
 import type { AlertRead } from '@/types/generated/models/AlertRead';
 import type { AlertStatus } from '@/types/generated/models/AlertStatus';
 import type { TaskRead } from '@/types/generated/models/TaskRead';
-import type { TaskStatus } from '@/types/generated/models/TaskStatus';
-import type { TimelineActivityKind } from '@/types/generated/models/TimelineActivityKind';
 import type { CaseRead } from '@/types/generated/models/CaseRead';
 import type { CaseStatus } from '@/types/generated/models/CaseStatus';
 import {
@@ -43,7 +42,7 @@ import {
   getTimelineItemAction,
   getTimelineItemLabel,
 } from '@/utils/timelineMapping';
-import { isAIAgentSessionItem, isAIAgentItem, isAlertItem, isDeletedItem, isNoteItem, isTaskItem } from '@/types/timeline';
+import { isAIAgentSessionItem, isAIAgentItem, isAlertItem, isDeletedItem, isNetworkTrafficItem, isNoteItem, isTaskItem } from '@/types/timeline';
 import type { CaseItem } from '@/types/generated/models/CaseItem';
 import { convertNumericToAlertId, convertNumericToHumanId } from '@/utils/caseHelpers';
 import { useEnqueueItemEnrichment } from '@/hooks/useEnqueueItemEnrichment';
@@ -51,11 +50,8 @@ import { cn } from '@/utils/cn';
 
 import { IconButton } from '@/components/buttons/IconButton';
 
-import {
-  ArrowRight, ArrowRightLeft, Bot, CircleCheck, ClipboardCheck, CopyX, Link2, ListChecks,
-  LoaderCircle, LockKeyhole, RefreshCw,
-  UserRound, ZoomIn, ZoomOut, type LucideIcon,
-} from 'lucide-react';
+import { ArrowRight, LoaderCircle, RefreshCw, ChevronDown, ChevronUp } from 'lucide-react';
+import { getLinkedEntityDescription, getLinkedEntityUpdatedAt, getLinkedTaskData, getNoteActivity, getTimelineTags, normalizeTaskStatus } from './timelineItemMetadata';
 import { Tooltip } from '@/components/overlays/Tooltip';
 import {
   isTimelineItemEnrichmentActive,
@@ -94,21 +90,32 @@ function itemTimestamp(item: TimelineItem, sortBy?: 'created_at' | 'timestamp') 
 }
 
 function ExpandableCompactItem({ storageKey, children }: {
-  storageKey: string;
-  children: (variant: 'compact' | 'full', toggle: React.ReactNode) => React.ReactNode;
+  storageKey: string | null;
+  children: (variant: 'compact' | 'full', toggle: React.ReactNode, onExpand: () => void) => React.ReactNode;
 }) {
   const [variant, setVariant] = React.useState(() => readTimelineDetail(storageKey, ['compact', 'full'], 'compact'));
   const expanded = variant === 'full';
   const label = expanded ? 'Collapse item details' : 'Expand item details';
+  const restoreFocus = React.useRef(false);
+  const toggle = () => {
+    const next = expanded ? 'compact' : 'full';
+    setVariant(next);
+    storeTimelineDetail(storageKey, next);
+  };
   return children(variant, <IconButton
     size="small" variant="neutral-tertiary" aria-label={label} title={label} aria-expanded={expanded}
-    icon={expanded ? <ZoomOut /> : <ZoomIn />}
-    onClick={() => {
-      const next = expanded ? 'compact' : 'full';
-      setVariant(next);
-      storeTimelineDetail(storageKey, next);
+    icon={expanded ? <ChevronUp /> : <ChevronDown />}
+    ref={button => {
+      if (button && restoreFocus.current) {
+        button.focus({ preventScroll: true });
+        restoreFocus.current = false;
+      }
     }}
-  />);
+    onClick={event => {
+      restoreFocus.current = event.detail === 0;
+      toggle();
+    }}
+  />, toggle);
 }
 
 /**
@@ -130,16 +137,6 @@ function getItemDetailHref(item: TimelineItem): string | null {
     }
   }
   return null;
-}
-
-function hasText(value: string | null | undefined): value is string {
-  return !!value && value.trim().length > 0;
-}
-
-function getTimelineTags(item: TimelineItem): string[] {
-  const tags = (item as TimelineItem & { tags?: string[] | null }).tags;
-
-  return Array.isArray(tags) ? tags : [];
 }
 
 function getLinkedEntityTags(item: TimelineItem): string[] {
@@ -167,33 +164,6 @@ function mergeTags(...tagGroups: string[][]): string[] {
   return merged;
 }
 
-const NOTE_ACTIVITIES: Record<TimelineActivityKind, { label: string; icon: LucideIcon }> = {
-  status_changed: { label: 'Status changed', icon: ArrowRightLeft },
-  closed_as_duplicate: { label: 'Closed as duplicate', icon: CopyX },
-  assignee_changed: { label: 'Assignee changed', icon: UserRound },
-  linked_to_case: { label: 'Linked to case', icon: Link2 },
-  alert_resolved: { label: 'Alert resolved', icon: CircleCheck },
-  closed_with_case: { label: 'Closed with case', icon: LockKeyhole },
-  runbook_applied: { label: 'Runbook applied', icon: ListChecks },
-  recommendation_applied: { label: 'Recommendation applied', icon: ClipboardCheck },
-  automation_started: { label: 'Automation started', icon: Bot },
-  automation_completed: { label: 'Automation completed', icon: Bot },
-  automation_failed: { label: 'Automation failed', icon: Bot },
-};
-
-function getNoteActivity(item: TimelineItem) {
-  const kind = isNoteItem(item) ? item.activity_kind : null;
-  if (kind && Object.prototype.hasOwnProperty.call(NOTE_ACTIVITIES, kind)) {
-    return NOTE_ACTIVITIES[kind];
-  }
-}
-
-function getLinkedEntityDescription(item: TimelineItem): string | undefined {
-  const entityDescription = (item as TimelineItem & { entity_description?: string | null }).entity_description;
-
-  return hasText(entityDescription) ? entityDescription : undefined;
-}
-
 function withEnrichmentBlocks(
   item: TimelineItem,
   bodyChildren: React.ReactNode,
@@ -202,9 +172,11 @@ function withEnrichmentBlocks(
   return (
     <>
       {bodyChildren}
-      <CrossCaseObservableEnrichmentBlock item={item} />
+      {isNetworkTrafficItem(item) ? <NetworkTrafficTable item={item} /> : <>
+        <CrossCaseObservableEnrichmentBlock item={item} />
+        <MaxMindEnrichmentBlock item={item} />
+      </>}
       <GoogleWorkspaceEnrichmentBlock item={item} />
-      <MaxMindEnrichmentBlock item={item} />
       <ServiceNowEnrichmentBlock item={item} />
       {footerChildren}
     </>
@@ -221,10 +193,6 @@ function getDeletedItemTimestamp(item: TimelineItem): string | null {
   }
 
   return item.original_timestamp || item.original_created_at || item.deleted_at || null;
-}
-
-function normalizeTaskStatus(status: unknown): TaskStatus {
-  return status === 'IN_PROGRESS' || status === 'DONE' ? status : 'TODO';
 }
 
 function clearCardLines(
@@ -270,35 +238,6 @@ function getSourceEntityDisplayLabel(item: TimelineItem): 'Alert' | 'Task' | 'Ca
     return 'Task';
   }
   return 'Case';
-}
-
-function getLinkedEntityUpdatedAt(item: TimelineItem): string | null {
-  return (item as TimelineItem & { updated_at?: string | null }).updated_at || item.created_at || null;
-}
-
-function getLinkedTaskData(item: TimelineItem): TaskRead | null {
-  if (!isTaskItem(item)) return null;
-
-  const task = item as typeof item & { case_id?: number | null; source_timeline_items?: TaskRead['timeline_items'] };
-  return {
-    id: item.task_id || 0,
-    human_id: item.task_human_id || '',
-    title: item.title || item.task_human_id || 'Task',
-    description: getLinkedEntityDescription(item) ?? item.description ?? null,
-    priority: item.priority ?? undefined,
-    status: normalizeTaskStatus(item.status),
-    created_at: item.created_at || '',
-    updated_at: getLinkedEntityUpdatedAt(item) || '',
-    assignee: item.assignee ?? null,
-    due_date: item.due_date ?? null,
-    created_by: item.created_by || 'System',
-    case_id: task.case_id ?? null,
-    linked_at: null,
-    timeline_items: task.source_timeline_items ?? null,
-    tags: getTimelineTags(item),
-    picerl_stage: item.picerl_stage ?? null,
-    source_runbook: item.source_runbook ?? null,
-  };
 }
 
 function renderRefreshEnrichmentAction(
@@ -350,11 +289,8 @@ function renderRefreshEnrichmentAction(
  * Props for TimelineItemRenderer component
  */
 export interface TimelineItemRendererProps {
-  /** Timeline item to render (primary item when multiple items are grouped) */
+  /** Timeline item to render */
   item: TimelineItem;
-  
-  /** All items in this group (for collapsed/grouped rendering). If provided, multiple cards will be rendered. */
-  items?: TimelineItem[];
   
   /** Index of this item in the parent array */
   index: number;
@@ -388,8 +324,7 @@ export interface TimelineItemRendererProps {
   /** Handler for deleting a timeline item */
   onDelete?: (itemId: string) => void;
   
-  /** Handler for batch deleting multiple timeline items (used for grouped items) */
-  onDeleteBatch?: (itemIds: string[]) => void;
+
   
   /** Handler for replying to a timeline item */
   onReply?: (itemId: string) => void;
@@ -402,6 +337,10 @@ export interface TimelineItemRendererProps {
 
   /** Hide timeline rail/icon chrome for compact embedded previews. */
   compactPreview?: boolean;
+
+  /** Compare copies with local marks and expansion, without duplicating the timeline anchor. */
+  isolatedPreview?: boolean;
+  resolveLinkTemplates?: boolean;
 
   /** Suppress nested reply rendering for embedded previews that only show the selected item. */
   hideReplies?: boolean;
@@ -426,7 +365,6 @@ export interface TimelineItemRendererProps {
  * - Determines appropriate icon, action, timestamp based on item type
  * - Renders all item descriptions as markdown (consistent with notes)
  * - For non-note items, displays cards below the markdown description
- * - Supports grouped items: when multiple items share timestamp/description, renders multiple cards
  * - Recursively renders nested replies
  * - Handles read-only vs editable states
  * - Manages reply enablement (only on top-level notes and last reply)
@@ -450,22 +388,10 @@ export interface TimelineItemRendererProps {
  *   />
  * ))}
  * 
- * // Grouped items rendering
- * {groupedItems.map((group, index) => (
- *   <TimelineItemRenderer
- *     key={group.item.id}
- *     item={group.item}
- *     items={group.items}
- *     index={group.index}
- *     total={timelineItems.length}
- *     entityId={alertId}
- *   />
- * ))}
  * ```
  */
 export function TimelineItemRenderer({
   item,
-  items,
   index,
   total,
   entityId,
@@ -475,12 +401,13 @@ export function TimelineItemRenderer({
   onEdit,
   onEditLinkedTask,
   onDelete,
-  onDeleteBatch,
   onReply,
   replyEditor,
   replyOnThread = false,
   sortBy = 'created_at',
   compactPreview = false,
+  isolatedPreview = false,
+  resolveLinkTemplates = true,
   hideReplies = false,
   variant: rendererVariant,
   bodyOnly = false,
@@ -497,9 +424,6 @@ export function TimelineItemRenderer({
   const action = itemAction(item);
   const username = timelineItemAuthor(item);
 
-  // Use items prop if provided (grouped items), otherwise single item
-  const itemsToRender = items && items.length > 1 ? items : [item];
-  const isGrouped = itemsToRender.length > 1;
   const enqueueItemEnrichment = useEnqueueItemEnrichment(
     entityType ?? 'alert',
     entityId,
@@ -594,17 +518,14 @@ export function TimelineItemRenderer({
     return withEnrichmentBlocks(currentItem, content, renderLinkedEntityFooter(currentItem, actionButtons));
   };
   
-  const threads = hideReplies ? [] : itemsToRender.map(groupItem =>
-    getTimelineThread(groupItem, { entityId, entityType, linkedEntityCollapseState, includeLinkedSource: !compactPreview, expandLinkedSource: !isCompact }).slice(1));
-  const hasVisibleChildren = threads.some(thread => thread.length > 0);
-  const showGroupThreads = isGrouped && hasVisibleChildren;
-
-  // Collect all item IDs for group-level actions
-  const groupItemIds = isGrouped ? itemsToRender.filter(i => i.created_by && !isLinkedTimelineType(i.type) && !isDeletedItem(i)).flatMap(i => i.id ? [i.id] : []) : [];
+  const thread = hideReplies ? [] : getTimelineThread(item, {
+    entityId, entityType, linkedEntityCollapseState, includeLinkedSource: !compactPreview, expandLinkedSource: !isCompact,
+  }).slice(1);
+  const hasVisibleChildren = thread.length > 0;
 
   const renderCardContent = (
     timelineCurrentItem: TimelineItem, cardIndex: number, source: TimelineThreadEntry | undefined,
-    cardVariant: 'compact' | 'full', detailToggle?: React.ReactNode,
+    cardVariant: 'compact' | 'full', detailToggle?: React.ReactNode, onExpand?: () => void,
   ): React.ReactNode => {
     const compactCard = cardVariant === 'compact';
     const multiline = standaloneCompact && compactCard;
@@ -613,23 +534,30 @@ export function TimelineItemRenderer({
     const id = timelineCurrentItem.id;
     const itemKey = id || `item-${cardIndex}`;
     const canReply = bodyOnly || !hideReplies;
-    const hasLaterReplies = replyOnThread || (source ? !source.last : !!threads[cardIndex]?.length);
+    const hasLaterReplies = replyOnThread || (source ? !source.last : hasVisibleChildren);
+    const isCurrentItemLinked = isLinkedTimelineType(timelineCurrentItem.type);
+    const editable = !!id && !!timelineCurrentItem.created_by && !source?.source && !isCurrentItemLinked && !isDeletedItem(timelineCurrentItem);
+    const canMark = id && (isolatedPreview || editable);
+    const marks = {
+      flagged: !!timelineCurrentItem.flagged,
+      highlighted: !!timelineCurrentItem.highlighted,
+      onFlag: canMark && onFlag ? () => onFlag(id) : undefined,
+      onHighlight: canMark && onHighlight ? () => onHighlight(id) : undefined,
+    };
     if (isDeletedItem(timelineCurrentItem)) {
       const parentId = timelineCurrentItem.parent_id;
       const continueThread = canReply && (source?.reply || bodyOnly) && !source?.source && parentId && onReply
         ? () => onReply(parentId) : undefined;
       const deletedActions = !compactPreview &&
-        <TimelineItemActions onReply={continueThread} replyOnThread={hasLaterReplies} detailToggle={detailToggle} />;
+        <TimelineItemActions {...marks} onReply={continueThread} replyOnThread={hasLaterReplies} detailToggle={detailToggle} />;
       if (multiline) return <CompactCard key={itemKey} item={timelineCurrentItem}
-        timestamp={itemTimestamp(timelineCurrentItem, sortBy)} actions={deletedActions}>
+        onExpand={onExpand} timestamp={itemTimestamp(timelineCurrentItem, sortBy)} actions={deletedActions}>
         <strong>{getTimelineItemLabel(timelineCurrentItem.original_type)} removed</strong>
         <span className="text-subtext-color">Removed by {timelineItemAuthor(timelineCurrentItem)}</span>
       </CompactCard>;
       return <DeletedTimelineItem key={itemKey} item={timelineCurrentItem} variant={cardVariant} actions={deletedActions} />;
     }
 
-    const isCurrentItemLinked = isLinkedTimelineType(timelineCurrentItem.type);
-    const editable = !!id && !!timelineCurrentItem.created_by && !source?.source && !isCurrentItemLinked;
     const linkedTaskData = getLinkedTaskData(timelineCurrentItem);
     let editItem: (() => void) | undefined;
     if (!source?.source && linkedTaskData && linkedTaskData.id > 0 && onEditLinkedTask) {
@@ -639,11 +567,9 @@ export function TimelineItemRenderer({
     }
     const actions = !compactPreview && <TimelineItemActions
       detailToggle={detailToggle}
-      flagged={!!timelineCurrentItem.flagged} highlighted={!!timelineCurrentItem.highlighted}
+      {...marks}
       replyOnThread={hasLaterReplies}
       onReply={editable && canReply && onReply ? () => onReply(id) : undefined}
-      onFlag={editable && onFlag ? () => onFlag(id) : undefined}
-      onHighlight={editable && onHighlight ? () => onHighlight(id) : undefined}
       onEdit={editItem}
       onDelete={editable && onDelete ? () => onDelete(id) : undefined}
     />;
@@ -653,9 +579,10 @@ export function TimelineItemRenderer({
       {isEnrichmentActive && <LoaderCircle size={16} className="animate-spin text-subtext-color" aria-label="Enrichment in progress" />}
       {actions}
     </>;
-    const renderCompact: RenderCompact | undefined = multiline ? (summary, footer) =>
-      <CompactCard key={itemKey} item={timelineCurrentItem} label={getNoteActivity(timelineCurrentItem)?.label}
-        timestamp={itemTimestamp(timelineCurrentItem, sortBy)} actions={headerActions} footer={footer}>
+    const renderCompact: RenderCompact | undefined = multiline ? (summary, footer, config) =>
+      <CompactCard key={itemKey} item={timelineCurrentItem} config={config} label={getNoteActivity(timelineCurrentItem)?.label}
+        identifier={linkedIdentifier(timelineCurrentItem)}
+        onExpand={onExpand} timestamp={itemTimestamp(timelineCurrentItem, sortBy)} actions={headerActions} footer={footer}>
         {summary}
       </CompactCard> : undefined;
 
@@ -688,7 +615,7 @@ export function TimelineItemRenderer({
       alertId: cardEntityId,
       entityType: cardEntityType,
       actionButtons: nativeActions,
-      resolveLinkTemplates: true,
+      resolveLinkTemplates,
     });
 
     const { children: cardChildren, actionButtons: cardActionButtons, _item, rowSummary, ...baseCardProps } = cardConfig;
@@ -700,8 +627,9 @@ export function TimelineItemRenderer({
         : isAlertItem(timelineCurrentItem) ? alertStatusToUIState(timelineCurrentItem.status ?? 'NEW')
         : caseStatusToUIState(timelineCurrentItem.status ?? 'NEW');
       if (renderCompact) return renderCompact(
-        <EntitySummary item={timelineCurrentItem} state={state} identifier={linkedIdentifier(timelineCurrentItem)} />,
+        <EntitySummary item={timelineCurrentItem} state={state} />,
         renderLinkedEntityFooter(timelineCurrentItem, cardActionButtons),
+        cardConfig,
       );
       baseCardProps.line2 = <span className="flex flex-wrap items-center gap-1">
         {status && <State state={state} />}
@@ -722,7 +650,7 @@ export function TimelineItemRenderer({
     const cardBody = note ? null : cardChildren;
 
     if (renderCompact) return renderCompact(
-      <><CompactSummary item={timelineCurrentItem} config={cardConfig} />{cardBody}</>, footer,
+      <><CompactSummary item={timelineCurrentItem} config={cardConfig} />{cardBody}</>, footer, cardConfig,
     );
 
     const children = isCurrentItemLinked
@@ -746,13 +674,13 @@ export function TimelineItemRenderer({
     const owner = entry?.sourceOwner;
     const sourceScope = owner ? `.source.${owner.entityType}.${owner.entityId}` : '';
     const key = `intercept.timeline-item-detail.${entityType ?? 'alert'}.${entityId}${sourceScope}.${currentItem.id}`;
-    return <ExpandableCompactItem key={key} storageKey={key}>
-      {(variant, toggle) => <>
+    return <ExpandableCompactItem key={key} storageKey={isolatedPreview ? null : key}>
+      {(variant, toggle, onExpand) => <>
         {variant === 'full' && <ActivityAttribution username={timelineItemAuthor(currentItem)}
           action={itemAction(currentItem)}
           displayItemId={currentItem.id} timestampValue={itemTimestamp(currentItem, sortBy)}
           flagged={currentItem.flagged} highlighted={currentItem.highlighted} edited={currentItem.audit?.edited === true} />}
-        {renderCardContent(currentItem, cardIndex, entry, variant, toggle)}
+        {renderCardContent(currentItem, cardIndex, entry, variant, toggle, onExpand)}
       </>}
     </ExpandableCompactItem>;
   };
@@ -814,41 +742,20 @@ export function TimelineItemRenderer({
         isCompact ? "gap-3" : "gap-4",
         compactPreview && !bodyOnly && "min-h-full flex-1",
       )}>
-        {itemsToRender.map((currentItem, index) => {
-          const card = renderCard(currentItem, index);
-          const groupEditor = isGrouped && replyEditor?.parentId === currentItem.id ? replyEditor?.content : null;
-          if (!groupEditor && !showGroupThreads && (!index || !currentItem.id)) return card;
-          const thread = threads[index] ?? [];
-          return (
-            <div
-              key={currentItem.id || index}
-              id={index > 0 && currentItem.id ? `timeline-item-${currentItem.id}` : undefined}
-              className="relative w-full min-w-0"
-            >
-              {thread.length > 0 && !compactPreview ? (
-                <div className="relative">
-                  <TimelineThreadGuide segment="start" className={threadStyles.groupStart} />
-                  {card}
-                </div>
-              ) : card}
-              {showGroupThreads && renderThread(thread)}
-              {groupEditor && <div className="pl-8">{groupEditor}</div>}
-            </div>
-          );
-        })}
+        {renderCard(item, 0)}
       </div>
     );
   }
 
   if (bodyOnly) return <>{contents}</>;
-  const replies = showGroupThreads ? null : renderThread(threads[0] ?? []);
-  const editor = !isGrouped && replyEditor?.parentId === item.id ? replyEditor?.content : null;
+  const replies = renderThread(thread);
+  const editor = replyEditor?.parentId === item.id ? replyEditor?.content : null;
 
 
   return (
     <ActivityItem
       key={item.id}
-      id={`timeline-item-${item.id}`}
+      id={isolatedPreview ? undefined : `timeline-item-${item.id}`}
       username={username}
       icon={<ActivityIcon />}
       flagged={item.flagged}
@@ -867,11 +774,6 @@ export function TimelineItemRenderer({
       contents={contents}
       replies={editor ? <>{replies}<div className="w-full pl-8">{editor}</div></> : replies}
       threadStart={replies && !compactPreview && <TimelineThreadGuide segment="start" className={threadStyles.cardStart} />}
-      attributionActions={isGrouped && groupItemIds.length > 0 ? <TimelineItemActions group
-        onFlag={onFlag && (() => groupItemIds.forEach(onFlag))}
-        onHighlight={onHighlight && (() => groupItemIds.forEach(onHighlight))}
-        onDelete={onDeleteBatch && (() => onDeleteBatch(groupItemIds))}
-      /> : undefined}
     />
   );
 }

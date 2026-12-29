@@ -809,7 +809,7 @@
         },
         {
           "id": "neutral-border",
-          "dark": "#414141",
+          "dark": "#2C2C2C",
           "light": "#D4D4D4"
         },
         {
@@ -892,8 +892,8 @@
       "tokens": [
         {
           "id": "default-shadow",
-          "dark": "#D0FF00",
-          "light": "#0A0A0A"
+          "dark": "#404040",
+          "light": "#E5E5E5"
         },
         {
           "id": "scrollbar-thumb",

@@ -55,7 +55,7 @@ export function AlertCard({ alertId, data, fallbackData, showTags = true }: Aler
 
   if (!displayData?.title) {
     return (
-      <div className="flex w-full flex-col items-start gap-4 rounded-md border border-solid border-neutral-border px-6 py-6 shadow-md bg-neutral-50">
+      <div className="flex w-full flex-col items-start gap-4 rounded-md border border-solid border-neutral-border px-6 py-6 bg-neutral-50">
         <span className="text-body font-body text-subtext-color">
           {error ? 'Error loading alert details' : 'Alert not found'}
         </span>

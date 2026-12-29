@@ -337,18 +337,6 @@ function CaseDetailPage() {
     });
   };
 
-  const handleDeleteBatch = (itemIds: string[]) => {
-    if (caseDetail?.status === 'NEW' && itemIds.length > 0) {
-      updateCaseMutation.mutate({ status: 'IN_PROGRESS' });
-    }
-
-    itemIds.forEach((itemId) => {
-      deleteTimelineItemMutation.mutate({
-        itemId,
-      });
-    });
-  };
-
   // Quick Terminal handlers
   const handleQuickTerminalSubmit = async (noteText: string, parentItemId?: string): Promise<void> => {
     if (caseDetail?.status === 'NEW') {
@@ -508,7 +496,6 @@ function CaseDetailPage() {
               onEditItem={handleEditItem}
               onEditLinkedTask={handleEditLinkedTask}
               onDeleteItem={handleDeleteItem}
-              onDeleteBatch={handleDeleteBatch}
               onAssignToMe={isAuditor ? undefined : handleAssignToMeWithStatusUpdate}
               onAssignToUser={isAuditor ? undefined : handleAssignToUserWithStatusUpdate}
               onUnassign={isAuditor ? undefined : handleUnassignWithStatusUpdate}

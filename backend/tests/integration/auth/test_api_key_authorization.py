@@ -588,16 +588,21 @@ async def test_write_only_api_key_can_mutate_but_cannot_read(
         await session.commit()
 
     headers = {"Authorization": f"Bearer {raw_key}"}
-    create_response = await client.post(
-        "/api/v1/context-entries",
-        headers=headers,
-        json={
-            "body": "Created through a write-scoped API key",
-            "expires_at": (
-                datetime.now(timezone.utc) + timedelta(days=30)
-            ).isoformat(),
-        },
-    )
+    # A separate request recording usage must not exclude a business write.
+    async with session_maker() as activity:
+        await activity.execute(
+            update(ApiKey).where(ApiKey.user_id == owner.id).values(last_used_at=datetime.now(timezone.utc))
+        )
+        create_response = await client.post(
+            "/api/v1/context-entries",
+            headers=headers,
+            json={
+                "body": "Created through a write-scoped API key",
+                "expires_at": (
+                    datetime.now(timezone.utc) + timedelta(days=30)
+                ).isoformat(),
+            },
+        )
     list_response = await client.get("/api/v1/context-entries", headers=headers)
 
     assert create_response.status_code == 201

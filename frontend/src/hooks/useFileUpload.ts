@@ -14,15 +14,29 @@
  * - File validation (size, type)
  */
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertsService } from '@/types/generated/services/AlertsService';
 import { CasesService } from '@/types/generated/services/CasesService';
 import { TasksService } from '@/types/generated/services/TasksService';
 import type { PresignedUploadRequest, UploadStatus } from '@/types/generated';
+import { ApiError } from '@/types/generated/core/ApiError';
+import { getApiErrorMessage } from '@/services/apiRequestError';
 import { queryKeys } from './queryKeys';
 import { useAttachmentLimits } from './useAttachmentLimits';
 import { magikaLabelToMime } from '@/utils/magikaMimeMap';
+
+// The authorization gate rejects these requests before running the endpoint.
+// Never retry an ambiguous POST or replay the storage PUT.
+function authenticationBusy(error: unknown) {
+  return error instanceof ApiError && error.status === 503 &&
+    error.body?.detail === 'Authentication state is busy; retry the request';
+}
+
+const uploadRetry = {
+  retry: (attempt: number, error: unknown) => attempt < 3 && authenticationBusy(error),
+  retryDelay: (attempt: number) => 1000 * 2 ** attempt,
+};
 
 type MagikaBrowser = {
   identifyBytes: (data: Uint8Array) => Promise<{ prediction?: { output?: { label?: string } } }>;
@@ -115,8 +129,14 @@ export function useFileUpload({
     itemId: null,
   });
 
+  // If all completion attempts were refused, Retry should confirm the bytes
+  // already in storage. Scope this to the selected file and its owning entity.
+  const staged = useRef<{ file: File; owner: string; itemId: string } | null>(null);
+  const owner = alertId ? `alert:${alertId}` : caseId ? `case:${caseId}` : `task:${taskId}`;
+
   // Mutation to get presigned upload URL
   const getUploadUrlMutation = useMutation({
+    ...uploadRetry,
     mutationFn: async (request: PresignedUploadRequest) => {
       if (alertId) {
         return AlertsService.generateUploadUrlApiV1AlertsAlertIdTimelineAttachmentsUploadUrlPost({
@@ -140,6 +160,7 @@ export function useFileUpload({
 
   // Mutation to update upload status
   const updateStatusMutation = useMutation({
+    ...uploadRetry,
     mutationFn: async ({ itemId, status }: {
       itemId: string; 
       status: UploadStatus;
@@ -165,7 +186,12 @@ export function useFileUpload({
       }
       throw new Error('One of alertId, caseId, or taskId must be provided');
     },
-    // Cache update is handled manually in the upload flow to ensure synchronous update
+    onSuccess: (entity) => {
+      // Replace the in-progress card on both success and failure.
+      const queryKey = alertId ? queryKeys.alert.detailBase(alertId)
+        : caseId ? queryKeys.case.detailBase(caseId) : queryKeys.task.detailBase(taskId!);
+      queryClient.setQueriesData({ queryKey }, entity);
+    },
   });
 
   /**
@@ -272,65 +298,60 @@ export function useFileUpload({
     });
 
     try {
-      const detectedMimeType = await detectMimeType(file);
+      if (staged.current?.file === file && staged.current.owner === owner) {
+        currentItemId = staged.current.itemId;
+      } else {
+        const detectedMimeType = await detectMimeType(file);
 
-      // Validate file
-      const validationError = validateFile(file, detectedMimeType);
-      if (validationError) {
-        throw new Error(validationError);
-      }
+        // Validate file
+        const validationError = validateFile(file, detectedMimeType);
+        if (validationError) {
+          throw new Error(validationError);
+        }
 
-      // Step 1: Get presigned upload URL
-      const uploadResponse = await getUploadUrlMutation.mutateAsync({
-        filename: file.name,
-        file_size: file.size,
-        mime_type: detectedMimeType,
-        ...metadata,
-      });
+        // Step 1: Get presigned upload URL
+        const uploadResponse = await getUploadUrlMutation.mutateAsync({
+          filename: file.name,
+          file_size: file.size,
+          mime_type: detectedMimeType,
+          ...metadata,
+        });
 
-      currentItemId = uploadResponse.item_id;
+        currentItemId = uploadResponse.item_id;
 
-      setUploadState(prev => ({
-        ...prev,
-        itemId: uploadResponse.item_id,
-      }));
-
-      // Step 2: Upload file to storage
-      await uploadToStorage(file, uploadResponse.upload_url, detectedMimeType, (progress) => {
         setUploadState(prev => ({
           ...prev,
-          progress,
+          itemId: uploadResponse.item_id,
         }));
-      });
 
-      // Step 3: Confirm upload completion
-      const updatedEntity = await updateStatusMutation.mutateAsync({
-        itemId: uploadResponse.item_id,
-        status: 'COMPLETE' as UploadStatus,
-      });
-
-      // Ensure cache is updated immediately with the correct query key
-      if (alertId) {
-        queryClient.setQueryData(queryKeys.alert.detailBase(alertId), updatedEntity);
-      } else if (caseId) {
-        // Use partial key matching for cases (they may have options like includeLinkedTimelines)
-        queryClient.setQueriesData({ queryKey: queryKeys.case.detailBase(caseId), exact: false }, updatedEntity);
-      } else if (taskId) {
-        queryClient.setQueriesData({ queryKey: queryKeys.task.detailBase(taskId), exact: false }, updatedEntity);
+        // Step 2: Upload file to storage
+        await uploadToStorage(file, uploadResponse.upload_url, detectedMimeType, (progress) => {
+          setUploadState(prev => ({
+            ...prev,
+            progress,
+          }));
+        });
+        staged.current = { file, owner, itemId: currentItemId };
       }
+
+      await updateStatusMutation.mutateAsync({ itemId: currentItemId, status: 'COMPLETE' });
+      staged.current = null;
 
       // Success!
       setUploadState({
         progress: { percentage: 100, loaded: file.size, total: file.size },
         isUploading: false,
         error: null,
-        itemId: uploadResponse.item_id,
+        itemId: currentItemId,
       });
 
-      onSuccess?.(uploadResponse.item_id);
+      onSuccess?.(currentItemId);
 
     } catch (error) {
-      const err = error instanceof Error ? error : new Error('Upload failed');
+      const canResume = currentItemId && staged.current?.itemId === currentItemId && authenticationBusy(error);
+      const err = new Error(canResume
+        ? 'File transferred. Retry to finish saving it to the timeline.'
+        : getApiErrorMessage(error, 'Upload failed'));
       
       setUploadState(prev => ({
         ...prev,
@@ -338,12 +359,12 @@ export function useFileUpload({
         error: err,
       }));
 
-      // If we have an item ID, mark it as failed
-      if (currentItemId) {
+      if (currentItemId && !canResume) {
+        staged.current = null;
         try {
           await updateStatusMutation.mutateAsync({
             itemId: currentItemId,
-            status: 'FAILED' as UploadStatus,
+            status: 'FAILED',
           });
         } catch (statusError) {
           console.error('Failed to update status to failed:', statusError);
@@ -353,28 +374,32 @@ export function useFileUpload({
       onError?.(err);
     }
   }, [
-    alertId,
-    caseId,
-    taskId,
     validateFile,
     getUploadUrlMutation,
     updateStatusMutation,
     onSuccess,
     onError,
-    queryClient,
+    owner,
   ]);
 
   /**
    * Reset upload state
    */
   const reset = useCallback(() => {
+    const pending = staged.current;
+    if (pending?.owner === owner && uploadState.error && !uploadState.isUploading) {
+      // The user dismissed a resumable confirmation. Close that same item
+      // instead of leaving it marked Uploading after the form is gone.
+      updateStatusMutation.mutate({ itemId: pending.itemId, status: 'FAILED' });
+    }
+    staged.current = null;
     setUploadState({
       progress: null,
       isUploading: false,
       error: null,
       itemId: null,
     });
-  }, []);
+  }, [owner, updateStatusMutation, uploadState.error, uploadState.isUploading]);
 
   return {
     uploadFile,

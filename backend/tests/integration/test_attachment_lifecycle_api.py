@@ -14,6 +14,7 @@ import pytest
 from httpx import AsyncClient
 
 from app.models.models import Alert, Case, Task
+from app.services.auth_service import auth_service
 from app.services.storage_service import ObjectMetadata, storage_service
 from tests.fixtures.auth import DEFAULT_TEST_PASSWORD
 
@@ -208,6 +209,31 @@ async def _start_upload(attachments: _AttachmentClient) -> str:
     )
     assert response.status_code == 200, response.text
     return response.json()["item_id"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entity_type", list(ENTITIES))
+async def test_upload_and_link_resolution_share_authentication_with_an_open_read(
+    client: AsyncClient, session_maker: Any, analyst_user_factory, monkeypatch: pytest.MonkeyPatch,
+    entity_type: str,
+) -> None:
+    _FakeStorage().install(monkeypatch)
+    attachments = await _setup(client, session_maker, analyst_user_factory, entity_type)
+    async with session_maker() as reader:
+        await auth_service.validate_session(
+            reader, session_token=attachments.cookies["intercept_session"], shared_lock=True,
+        )
+        links = await client.post(
+            "/api/v1/link-templates/resolve",
+            json={"item": {"type": "attachment"}, "entity_type": entity_type},
+            cookies=attachments.cookies,
+        )
+        assert links.status_code == 200, links.text
+        item_id = await _start_upload(attachments)
+        response = await attachments.set_status(item_id, "COMPLETE")
+        assert response.status_code == 200, response.text
+        stored = await attachments.stored_item(item_id)
+        assert stored is not None and stored["file_hash"] == FILE_HASH
 
 
 @pytest.mark.asyncio

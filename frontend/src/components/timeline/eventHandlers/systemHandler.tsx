@@ -1,3 +1,4 @@
+import { AddressEnrichment } from '../AddressEnrichment';
 /**
  * System Item Handler
  * 
@@ -99,6 +100,9 @@ export function handleSystemItem(
 
   if (options.variant === 'row') {
     return {
+      system: color,
+      accentIcon,
+      accentText,
       rowSummary: [item.hostname, item.ip_address, accentText].filter(Boolean).join(' · ') || 'Unknown System',
       rowContent: (
         <>
@@ -106,6 +110,7 @@ export function handleSystemItem(
           <span className={styles.primary}>{item.hostname || item.ip_address || 'Unknown System'}</span>
           {item.hostname && item.ip_address && <span className={styles.mono}>{item.ip_address}</span>}
           {item.system_type && <span className={styles.secondary}>{getSystemTypeLabel(item.system_type)}</span>}
+          <AddressEnrichment row item={item} value={item.ip_address} />
           {characterFlags && <div className={styles.flags}>{characterFlags}</div>}
         </>
       ),

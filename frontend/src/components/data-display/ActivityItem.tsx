@@ -2,6 +2,7 @@
 "use client";
 
 import React from "react";
+import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import styles from "./ActivityItem.module.css";
 import { cn } from "@/utils/cn";
 import { useTheme } from "@/contexts/ThemeContext";
@@ -37,7 +38,6 @@ interface ActivityItemRootProps extends React.HTMLAttributes<HTMLDivElement> {
   flagged?: boolean;
   highlighted?: boolean;
   end?: boolean;
-  attributionActions?: React.ReactNode;
   className?: string;
 }
 
@@ -45,23 +45,7 @@ export function CopyableItemId({ displayItemId, className }: { displayItemId: st
   const { resolvedTheme } = useTheme();
   const isDarkTheme = resolvedTheme === "dark";
 
-  const [isItemIdCopied, setIsItemIdCopied] = React.useState(false);
-
-  // Handle copying item ID to clipboard
-  const handleCopyItemId = React.useCallback((e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (displayItemId) {
-      navigator.clipboard.writeText(displayItemId)
-        .then(() => {
-          setIsItemIdCopied(true);
-          // Reset after 2 seconds
-          setTimeout(() => setIsItemIdCopied(false), 2000);
-        })
-        .catch(err => {
-          console.error('Failed to copy item ID:', err);
-        });
-    }
-  }, [displayItemId]);
+  const { handleCopy: handleCopyItemId, copied: isItemIdCopied } = useCopyFeedback(displayItemId);
 
   return (
     <button type="button"
@@ -141,7 +125,6 @@ const ActivityItemRoot = React.forwardRef<
     flagged = false,
     highlighted = false,
     end = false,
-    attributionActions,
     className,
     ...otherProps
   }: ActivityItemRootProps,
@@ -184,7 +167,6 @@ const ActivityItemRoot = React.forwardRef<
               timestamp={timestamp} timestampValue={timestampValue} createdAtValue={createdAtValue}
               sortBy={sortBy} edited={edited} flagged={flagged} highlighted={highlighted} />
           ) : null}
-          {attributionActions}
           {contents ? (
             <div data-timeline-item-body className={cn(
               "flex w-full flex-col items-start",

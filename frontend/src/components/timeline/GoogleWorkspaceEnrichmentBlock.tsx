@@ -72,7 +72,7 @@ export function GoogleWorkspaceEnrichmentBlock({ item }: { item: TimelineItem })
 
   return (
     <EnrichmentBlockSection icon={<Users className="h-4 w-4" />} title="Google Workspace Enrichment">
-      <div className="grid gap-2 md:grid-cols-2">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] gap-x-4 gap-y-1">
         {displayName && (
           <EnrichmentInfoRow
             icon={<BadgeCheck className="h-3.5 w-3.5" />}

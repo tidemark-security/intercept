@@ -10,7 +10,7 @@
   position: absolute;
   inset-block: var(--floating-pane-gutter);
   min-width: 0;
-  transition: transform 180ms ease-out, box-shadow 180ms ease-out;
+  transition: transform 180ms ease-out;
 }
 
 .leftLayer {
@@ -23,7 +23,7 @@
 .centerLayer {
   inset-inline: calc(var(--floating-pane-gutter) + var(--floating-pane-peek)) var(--floating-pane-gutter);
   z-index: 1;
-  box-shadow: -8px 0 24px rgb(0 0 0 / 0.45), 0 0 0 1px rgb(var(--color-neutral-border));
+  outline: 1px solid rgb(var(--color-neutral-border));
   transform-origin: right center;
   animation: reveal-center 180ms ease-out;
 }
@@ -31,12 +31,12 @@
 .leftInFront .leftLayer {
   z-index: 2;
   transform: none;
-  box-shadow: 8px 0 24px rgb(0 0 0 / 0.45), 0 0 0 1px rgb(var(--color-neutral-border));
+  outline: 1px solid rgb(var(--color-neutral-border));
 }
 
 .leftInFront .centerLayer {
   transform: translateX(4px) scale(0.98);
-  box-shadow: none;
+  outline: none;
 }
 
 .placeholder .centerLayer {

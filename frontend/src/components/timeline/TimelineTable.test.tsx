@@ -205,6 +205,23 @@ describe('inline timeline summaries', () => {
     expect(rows[2].cells[2]).not.toHaveTextContent('Confidence');
   });
 
+  it('shows enrichment status and summaries without overriding completed tasks', () => {
+    const rows = show([
+      { type: 'system', hostname: 'Device', enrichments: { servicenow: { asset_tag: 'LT-0417' } } },
+      { type: 'internal_actor', user_id: 'mchen', enrichments: { servicenow: { display_name: 'Mara Chen', department: 'IT' } } },
+      { type: 'observable', enrichment_status: 'failed' },
+      { type: 'observable', enrichment_status: 'in_progress' },
+      { type: 'task', task_id: 12, status: 'DONE', due_date: '2020-01-01T00:00:00Z' },
+    ]);
+    expect(rows[0]).toHaveTextContent('Asset LT-0417');
+    expect(rows[1]).toHaveTextContent('Mara Chen');
+    expect(rows[1]).toHaveTextContent('IT');
+    expect(within(rows[2]).getByLabelText('Enrichment failed')).toBeVisible();
+    expect(within(rows[3]).getByLabelText('Enrichment in progress')).toBeVisible();
+    expect(rows[4]).toHaveTextContent('Completed');
+    expect(rows[4]).not.toHaveTextContent('Overdue');
+  });
+
   it('uses supplied flags and only available enrichment fields', () => {
     const rows = show([
       { type: 'system', hostname: 'LAPTOP', is_critical: true, is_internet_facing: true },

@@ -36,7 +36,7 @@ export function isTaskItem(item: TimelineItem): item is TimelineItem & TaskItem 
 const TASK_CHARACTERISTICS: Record<string, ItemCharacteristic> = {
   is_completed: {
     priority: 1,
-    color: 'success',
+    color: 'default',
     accentText: 'Completed',
     accentIcon: <Check />,
     badgeIcon: <Check />,
@@ -119,8 +119,18 @@ export function handleTaskItem(
   const identifier = taskId || 'Task';
   const status = item.status ? formatTaskStatusLabel(item.status) : undefined;
   const priority = item.priority ? PRIORITY_LABELS[item.priority] : undefined;
+  // Calculate task characteristics and process them
+  const itemWithCharacteristics = { ...item, ...getTaskCharacteristics(item) };
+  const { color, accentText, accentIcon, characterFlags } = processCharacteristics(
+    itemWithCharacteristics,
+    { characteristics: TASK_CHARACTERISTICS }
+  );
+
   if (options.variant === 'row') {
     return {
+      system: color,
+      accentIcon,
+      accentText,
       rowSummary: [identifier, item.title, status, priority].filter(Boolean).join(' · '),
       rowContent: (
         <EntityRow
@@ -141,13 +151,6 @@ export function handleTaskItem(
 
   const Icon = getTimelineIcon('task');
   const IconComponent = Icon ? <Icon /> : undefined;
-
-  // Calculate task characteristics and process them
-  const itemWithCharacteristics = { ...item, ...getTaskCharacteristics(item) };
-  const { color, accentText, accentIcon, characterFlags } = processCharacteristics(
-    itemWithCharacteristics,
-    { characteristics: TASK_CHARACTERISTICS }
-  );
 
   if (options.variant === 'compact') {
     return {

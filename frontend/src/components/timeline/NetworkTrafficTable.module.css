@@ -1,0 +1,31 @@
+.table {
+  @apply w-full table-fixed border-collapse border border-solid border-neutral-border text-caption;
+  overflow-wrap: anywhere;
+}
+.table th > div { @apply px-2; }
+.plain td { @apply px-2 py-2; }
+.plain td:last-child { @apply text-right; }
+.endpoint td { @apply px-2 py-2 align-middle; }
+.endpoint td:first-child { @apply pl-1; }
+.endpoint:has(button[aria-expanded]) { @apply cursor-pointer hover:bg-neutral-50; }
+.table th[data-align="end"] > div { @apply justify-end; }
+.field { @apply flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1; }
+.label { display: none; }
+.address { @apply flex min-w-0 items-center gap-1; }
+.address > div { @apply min-w-0; }
+.address button[aria-expanded] { @apply inline-flex h-6 w-5 shrink-0 items-center justify-center hover:bg-neutral-200; }
+.matches { @apply flex flex-wrap items-center justify-end gap-2 text-right; }
+.children td { @apply pb-2 pl-2 pr-2; }
+.children td > div { @apply border-neutral-400 pl-4; }
+@container timeline-card (max-width: 42rem) {
+  .table:has(.endpoint), .table:has(.endpoint) tbody, .children, .children td { @apply block w-full; }
+  .table:has(.endpoint) thead { @apply sr-only; }
+  .endpoint { @apply grid grid-cols-[minmax(0,1fr)_auto] items-center gap-y-1 py-2; }
+  .endpoint td { @apply col-span-2 min-w-0 py-0; }
+  .endpoint td:first-child { @apply col-span-1; }
+  .endpoint td:has(.matches) { grid-area: 1 / 2; }
+  .endpoint:not(:has(.matches)) td:first-child { grid-column: 1 / -1; }
+  .endpoint td:empty { display: none; }
+  .endpoint td:not(:first-child):not(:has(.matches)) { padding-inline-start: 1.75rem; }
+  .label { @apply inline text-subtext-color; }
+}

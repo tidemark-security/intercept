@@ -61,7 +61,7 @@ export function SharedIconPicker({ value, onChange, className }: {
             align="start"
             sideOffset={4}
             collisionPadding={8}
-            className="z-[var(--z-popover)] flex max-h-[var(--radix-popover-content-available-height)] w-[var(--radix-popover-trigger-width)] flex-col rounded-md border border-solid border-neutral-border bg-default-background shadow-lg"
+            className="z-[var(--z-popover)] flex max-h-[var(--radix-popover-content-available-height)] w-[var(--radix-popover-trigger-width)] flex-col rounded-md border border-solid border-neutral-border bg-neutral-50 shadow-overlay"
           >
             <div className="shrink-0 p-2">
               <TextField className="h-auto w-full">

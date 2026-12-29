@@ -1,0 +1,25 @@
+.metadata {
+  container: metadata / inline-size;
+  @apply min-w-0 p-1.5 text-caption text-default-font;
+}
+.panel {
+  max-width: calc(100vw - 1.5rem);
+  max-height: var(--radix-popover-content-available-height);
+  @apply w-96 overflow-y-auto border border-neutral-border bg-neutral-50 shadow-overlay;
+}
+.field {
+  grid-template-columns: 3.5rem minmax(0, 1fr) 1rem;
+  @apply grid w-full min-w-0 items-start gap-x-2 px-2 py-1.5 text-left hover:bg-neutral-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-border;
+}
+.support { grid-column: 2; }
+@container metadata (max-width: 22.5rem) {
+  .field { grid-template-columns: minmax(0, 1fr) 1rem; }
+  .field > :first-child { grid-column: 1 / -1; }
+  .support { grid-column: 1; }
+}
+/* At the graph picker's minimum width, give the ISO value the whole row. */
+@container metadata (max-width: 14rem) {
+  .field > :first-child { grid-column: 1; }
+  .field > svg { grid-area: 1 / 2; }
+  .field > [dir="ltr"] { grid-column: 1 / -1; }
+}

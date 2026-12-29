@@ -5,9 +5,7 @@ import * as Popover from "@radix-ui/react-popover";
 import {
   Check,
   CheckSquare,
-  ChevronDown,
   FileText,
-  ListFilter,
   Minus,
   Plus,
   Search,
@@ -17,7 +15,7 @@ import {
 } from "lucide-react";
 
 import { Button } from "@tidemark-security/ux";
-import { SortDropdown, ToolbarButton, type SortOption } from "@/components/toolbar";
+import { FilterButton, SortDropdown, ToolbarButton, type SortOption } from "@/components/toolbar";
 import { AssigneeSelector } from "@/components/forms/AssigneeSelector";
 import { PrioritySelector } from "@/components/forms/PrioritySelector";
 import { DateRangePicker } from "@/components/forms/DateRangePicker";
@@ -630,23 +628,7 @@ export function EntityFilterToolbar({
         <Popover.Anchor asChild>
           <div className="flex w-full items-center justify-between gap-2">
             <Popover.Trigger asChild>
-              <Button
-                ref={filtersTrigger}
-                aria-label={filterCount ? `Filters, ${filterCount} active` : "Filters"}
-                icon={<ListFilter />}
-                iconRight={<ChevronDown />}
-                variant="brand-secondary"
-                className="shrink-0"
-              >
-                <span className="flex items-center gap-2">
-                  Filters
-                  {filterCount > 0 && (
-                    <span aria-hidden="true" className="inline-flex min-w-4 items-center justify-center rounded-full bg-brand-primary px-1 text-caption-bold font-caption-bold text-black">
-                      {filterCount}
-                    </span>
-                  )}
-                </span>
-              </Button>
+              <FilterButton ref={filtersTrigger} count={filterCount} className="shrink-0" />
             </Popover.Trigger>
             {onSearchChange && (
               <QueueSearchField
@@ -677,7 +659,7 @@ export function EntityFilterToolbar({
                 setTagMenuOpen(false);
               }
             }}
-            className="z-[var(--z-popover)] w-[var(--radix-popover-trigger-width)] max-w-[22rem] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto rounded-md border border-neutral-border bg-neutral-50 p-1 shadow-neutral-200-shadow-medium"
+            className="z-[var(--z-popover)] w-[var(--radix-popover-trigger-width)] max-w-[22rem] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto rounded-md border border-neutral-border bg-neutral-50 p-1 shadow-overlay"
           >
             {filterFields}
             {savedFilterQueue && currentUserId && filters && onFilterChange && (

@@ -12,13 +12,15 @@
 }
 
 .typeIcon { @apply relative z-[1] shrink-0; }
-.typeIcon svg { font-size: var(--timeline-glyph-size); }
+.typeIcon svg {
+  font-size: var(--timeline-glyph-size);
+  color: var(--timeline-icon-glyph, theme("colors.brand-primary"));
+}
 .tile {
   border: 1px solid var(--timeline-icon-border, var(--timeline-rail-color));
   background-color: var(--timeline-icon-fill, theme("colors.brand.1100"));
 }
 
-.tile svg { color: var(--timeline-icon-glyph, theme("colors.brand-primary")); }
 .tile.parentIcon { border-color: var(--timeline-guide-color); }
 
 .threadIcon {

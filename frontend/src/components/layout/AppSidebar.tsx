@@ -163,7 +163,7 @@ function SidebarItemTooltip({ label, mobile, children }: {
       <Tooltip.Root>
         <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
         <Tooltip.Content side={mobile ? "top" : "right"} align="center" sideOffset={4} className="z-[9999]">
-          <div className="text-caption font-caption text-black">{label}</div>
+          <div className="text-caption font-caption text-default-font">{label}</div>
         </Tooltip.Content>
       </Tooltip.Root>
     </Tooltip.Provider>
@@ -449,7 +449,7 @@ function SidebarPreferences({ inOverflow = false }: { inOverflow?: boolean }) {
           <DropdownMenu.SubContent
             sideOffset={4}
             collisionPadding={8}
-            className="z-[var(--z-popover)] min-w-48 rounded-md border border-neutral-border bg-neutral-50 p-1 shadow-neutral-200-shadow-medium"
+            className="z-[var(--z-popover)] min-w-48 rounded-md border border-neutral-border bg-neutral-50 p-1 shadow-overlay"
           >
             {settings.map(({ label, value, options, onChange }) => (
               <DropdownMenu.Group key={label} aria-label={label}>

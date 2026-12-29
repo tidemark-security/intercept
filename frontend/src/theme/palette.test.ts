@@ -14,6 +14,16 @@ describe("palette resolution", () => {
     });
   });
 
+  it.each(["dark", "light"] as const)("uses the %s panel shadow unless explicitly customised", mode => {
+    for (const preset of presets) {
+      const draft = initialDraft(preset);
+      const palette = resolvePalette("tokens", mode, draft);
+      expect(palette["default-shadow"]).toBe(palette["neutral-200"]);
+      draft[mode] = { "default-shadow": "#345678" };
+      expect(resolvePalette("tokens", mode, draft)["default-shadow"]).toBe("#345678");
+    }
+  });
+
   it("keeps each named preset consistent across the editors before edits", () => {
     for (const preset of presets.slice(1)) {
       const draft = initialDraft(preset);

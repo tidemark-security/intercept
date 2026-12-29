@@ -1,0 +1,73 @@
+.filters {
+  container: filters / inline-size;
+  @apply w-full min-w-0;
+}
+.toolbar { @apply flex min-w-0 flex-wrap items-center gap-2; }
+.toolbar > * { @apply min-w-0; }
+.chip {
+  @apply inline-flex h-8 items-stretch border border-solid border-brand-primary text-caption-bold;
+}
+.chip button {
+  @apply inline-flex items-center gap-1 px-2 text-default-font hover:bg-neutral-100;
+}
+.chip button + button { @apply px-1.5; }
+.chip button[aria-expanded=true] { @apply bg-neutral-100; }
+.filters button:focus-visible, .popover button:focus-visible {
+  @apply outline outline-2 -outline-offset-2 outline-focus-border;
+}
+.popover {
+  container: filters / inline-size;
+  @apply overflow-y-auto overscroll-contain rounded-md border border-neutral-border bg-neutral-50 shadow-overlay;
+  z-index: var(--z-popover);
+  width: min(var(--radix-popover-trigger-width), var(--radix-popover-content-available-width));
+  max-height: var(--radix-popover-content-available-height);
+}
+.panel { @apply min-w-0 px-3; }
+.filters > .panel { @apply mt-2 bg-neutral-500/5; }
+.section {
+  @apply grid min-w-0 items-start gap-1 py-2;
+}
+.section + .section { @apply border-t border-neutral-border; }
+.label { @apply px-2 text-caption-bold font-caption-bold uppercase text-subtext-color; }
+.section > .options {
+  @apply grid min-w-0 bg-transparent p-0;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
+}
+.options > button {
+  @apply h-auto min-h-8 min-w-0 justify-start text-left;
+}
+.options > button > span:last-child { @apply min-w-0 whitespace-normal; }
+.stages > button[aria-pressed=true] {
+  @apply border-b-2 border-b-brand-primary bg-transparent;
+}
+.stages > button[aria-pressed=true] > span {
+  @apply font-caption-bold text-default-font;
+  text-decoration-line: none !important;
+}
+@container filters (min-width: 56rem) {
+  .section { grid-template-columns: 6.5rem minmax(0, 1fr); }
+  .label { @apply flex min-h-8 items-center px-1; }
+}
+@container filters (min-width: 79rem) {
+  .section > .options { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+}
+
+.search { @apply relative ml-auto w-full min-w-0; }
+.toolbar .search { @apply max-w-md; flex: 1 1 11rem; }
+.chips { @apply flex flex-wrap items-center gap-2; }
+.modes { @apply max-w-full; container: view-modes / inline-size; width: 20rem; }
+
+/* Keep view, sort and search together as side panes narrow the content. */
+@container filters (max-width: 75rem) {
+  .toolbar:has(.chips) .modes { width: 6.75rem; }
+}
+@container filters (max-width: 56rem) {
+  .modes { width: 6.75rem; }
+}
+@container view-modes (max-width: 10rem) {
+  .modes button { @apply flex-1 gap-0; }
+  .modes button > span:last-child { @apply sr-only; }
+}
+@container filters (max-width: 61rem) {
+  .toolbar .chips { order: 1; }
+}

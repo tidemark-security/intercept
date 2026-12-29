@@ -218,7 +218,7 @@ export const CommandInput = forwardRef<CommandInputRef, CommandInputProps>(
         const activeIsEditable = isEditableElement(document.activeElement);
         const isSuppressed = suppressGlobalSlashFocus || hasOpenDialog();
 
-        if (isComposing || targetIsEditable || activeIsEditable || isSuppressed) {
+        if (event.defaultPrevented || isComposing || targetIsEditable || activeIsEditable || isSuppressed) {
           return;
         }
 
@@ -342,7 +342,7 @@ export const CommandInput = forwardRef<CommandInputRef, CommandInputProps>(
           <div
             className={`flex items-start gap-2 px-3 py-2 border border-solid border-neutral-border bg-default-background rounded-md transition-all focus-within:border-focus-border focus-within:ring-1 focus-within:ring-focus-border ${
               floatOnExpand ? "absolute inset-x-0 bottom-0" : "relative"
-            } ${shouldFloat ? "z-10 shadow-lg" : ""}`}
+            } ${shouldFloat ? "z-10" : ""}`}
             style={{
               minHeight: "40px",
             }}

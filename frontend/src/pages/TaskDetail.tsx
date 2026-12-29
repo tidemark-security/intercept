@@ -259,14 +259,6 @@ function TaskDetailPage() {
     });
   };
 
-  const handleDeleteBatch = (itemIds: string[]) => {
-    itemIds.forEach((itemId) => {
-      deleteTimelineItemMutation.mutate({
-        itemId,
-      });
-    });
-  };
-
   // Quick Terminal handlers
   const handleQuickTerminalSubmit = async (noteText: string, parentItemId?: string): Promise<void> => {
     const result = await quickTerminalMutation.mutateAsync({ noteText, parentItemId });
@@ -398,7 +390,6 @@ function TaskDetailPage() {
               onHighlightItem={handleHighlightItem}
               onEditItem={handleEditItem}
               onDeleteItem={handleDeleteItem}
-              onDeleteBatch={handleDeleteBatch}
               onAssignToMe={isAuditor ? undefined : handleAssignToMe}
               onAssignToUser={isAuditor ? undefined : handleAssignToUser}
               onUnassign={isAuditor ? undefined : handleUnassign}

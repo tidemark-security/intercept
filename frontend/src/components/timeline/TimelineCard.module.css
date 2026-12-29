@@ -23,8 +23,14 @@
 
 .taggedFooter { display: contents; }
 .compact .taggedFooter {
-  @apply flex w-full min-w-0 flex-col;
-  gap: var(--timeline-card-padding-block);
+  @apply flex w-full min-w-0 flex-wrap items-center gap-2;
+}
+.compact .taggedFooter > :first-child { flex: 1 1 6rem; }
+.compact .taggedFooter > .footer[data-timeline-description] {
+  width: auto;
+  max-width: 100%;
+  margin-inline-start: auto;
+  justify-content: flex-end;
 }
 
 .footer {
@@ -44,3 +50,31 @@
 }
 
 .card > [data-card-body] { display: contents; }
+
+.error { --characteristic: theme("colors.error.600"); }
+.warning { --characteristic: theme("colors.warning.600"); }
+.success { --characteristic: theme("colors.success.600"); }
+
+.compact:is(.error, .warning, .success) {
+  outline: 1px solid var(--characteristic);
+  outline-offset: -1px;
+}
+
+/* Let the table's neutral divider show through between consecutive accents.
+   An expanded detail row breaks the group and restores the outer edges. */
+tr:is(.error, .warning, .success) {
+  --top-edge: var(--characteristic);
+  --bottom-edge: var(--characteristic);
+  box-shadow: inset 1px 0 var(--characteristic), inset -1px 0 var(--characteristic),
+    inset 0 1px var(--top-edge), inset 0 var(--row-bottom-inset, -1px) var(--bottom-edge);
+}
+tr:is(.error, .warning, .success):has(+ tr:is(.error, .warning, .success)) {
+  --bottom-edge: transparent;
+}
+tr:is(.error, .warning, .success) + tr:is(.error, .warning, .success) {
+  --top-edge: transparent;
+}
+
+@container timeline-card (max-width: 32rem) {
+  .card [data-match-title], .card [data-match-time] { order: 1; flex-basis: 100%; }
+}

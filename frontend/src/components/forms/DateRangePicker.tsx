@@ -104,7 +104,7 @@ export function DateRangePicker({
           align="start"
           sideOffset={4}
           collisionPadding={8}
-          className="z-[var(--z-popover)] max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-md border border-neutral-border bg-neutral-50 shadow-neutral-200-shadow-medium"
+          className="z-[var(--z-popover)] max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-md border border-neutral-border bg-neutral-50 shadow-overlay"
         >
           <Accordion
             trigger={<span className={accordionHeader}>Presets<Accordion.Chevron /></span>}

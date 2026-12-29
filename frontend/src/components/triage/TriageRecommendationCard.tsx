@@ -193,7 +193,7 @@ function TriagePreviewBadge({ label, heading, variant = 'neutral', children }: {
         align="start"
         sideOffset={6}
         collisionPadding={8}
-        className="w-max max-w-[min(26rem,var(--radix-tooltip-content-available-width))] max-h-[min(18rem,var(--radix-tooltip-content-available-height))] overflow-y-auto border-neutral-border bg-default-background px-3 py-2 text-default-font"
+        className="w-max max-w-[min(26rem,var(--radix-tooltip-content-available-width))] max-h-[min(18rem,var(--radix-tooltip-content-available-height))] overflow-y-auto px-3 py-2"
       >
         <span className="text-caption-bold font-caption-bold">{heading}</span>
         {children}

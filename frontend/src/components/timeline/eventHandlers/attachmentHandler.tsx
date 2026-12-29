@@ -76,8 +76,8 @@ export function handleAttachmentItem(
       rowContent: (
         <>
           <FileIcon className={styles.accent} />
-          <span className={styles.primary}>{filename}</span>
-          <span className={styles.leader} />
+          <span className={styles.primary} title={filename}>{filename}</span>
+          <span className={styles.space} />
           {uploadStatus
             ? <Badge variant={item.upload_status === 'FAILED' ? 'error' : 'neutral'}>{uploadStatus}</Badge>
             : <span className={styles.secondary}>{sizeDisplay}</span>}

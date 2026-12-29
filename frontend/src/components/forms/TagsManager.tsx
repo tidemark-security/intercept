@@ -53,6 +53,8 @@ export function TagsManager({
     <Tag
       key={tag}
       tagText={tag}
+      className="max-w-full"
+      title={tag}
       showDelete={!readonly}
       onDelete={readonly ? undefined : () => handleRemoveTag(tag)}
       p="0"
@@ -64,12 +66,14 @@ export function TagsManager({
       <div className={`flex w-full flex-wrap items-center gap-1.5 ${className || ''}`}>
         {tags.map(renderTag)}
         {!readonly ? (
-          <div className="group/input relative grid items-center justify-start">
-            <span className="invisible pointer-events-none col-start-1 row-start-1 whitespace-pre px-0.5 text-body font-body opacity-0">
+          <div className="group/input relative grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] items-center">
+            <span className="invisible pointer-events-none col-start-1 row-start-1 overflow-hidden whitespace-pre px-0.5 text-body font-body opacity-0">
               {inputValue || effectivePlaceholder}
             </span>
             <input
-              className="col-start-1 row-start-1 h-6 w-full min-w-[4ch] border-b border-transparent bg-transparent px-0.5 text-body font-body text-default-font outline-none transition-all placeholder:text-subtext-color hover:placeholder:text-neutral-300 focus:border-brand-primary focus:placeholder:text-neutral-200"
+              aria-label="Add tags"
+              size={1}
+              className="col-start-1 row-start-1 h-6 w-full min-w-[4ch] border-b border-transparent bg-transparent px-0.5 text-body font-body text-default-font outline-none transition-all placeholder:text-subtext-color hover:placeholder:text-default-font focus:border-focus-border focus:placeholder:text-default-font"
               placeholder={effectivePlaceholder}
               value={inputValue}
               onChange={(event) => setInputValue(event.target.value)}

@@ -1,0 +1,33 @@
+.nodeCard {
+  @apply h-full cursor-grab active:cursor-grabbing;
+}
+/* Align the visible menu dots with the body inset. The button adds its own padding. */
+.nodeCard [data-timeline-header] { @apply min-h-14 py-3 pl-4 pr-2; }
+.nodeCard [data-timeline-attribution] button,
+.nodeCard [role="group"] button { @apply cursor-pointer; }
+.nodeCard [data-graph-body] { @apply cursor-auto select-text; }
+.nodeCard [data-graph-body] > div { @apply shrink-0 px-4 pb-4; }
+@container timeline-card (max-width: 24rem) {
+  .nodeCard [data-timeline-header] { @apply min-h-12 py-2 pl-3 pr-1; }
+  .nodeCard [data-graph-body] > div { @apply px-3 pb-3; }
+}
+.nodeCard [data-graph-controls] button[aria-checked="true"] { color: var(--on-brand-primary); }
+
+.pickerItem {
+  @apply relative min-w-0 shrink-0;
+}
+.pickerItem [data-timeline-card] {
+  border-inline-color: transparent;
+}
+.pickerItem:not(:last-child) [data-timeline-card] {
+  border-bottom-color: transparent;
+}
+.pickerItem:first-child [data-timeline-card] {
+  border-top-color: transparent;
+}
+.pick {
+  @apply absolute inset-0 z-[2] w-full cursor-grab touch-pan-y select-none hover:bg-neutral-500/10 active:cursor-grabbing;
+}
+.pick:focus-visible, .pick[aria-pressed="true"] {
+  @apply outline outline-2 -outline-offset-2 outline-focus-border;
+}

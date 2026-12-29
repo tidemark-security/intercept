@@ -278,7 +278,7 @@ function hex(rgb: number[]) {
 
 const profileRoles: Record<string, string> = {
   "default-background": "neutral-100", "default-font": "neutral-900", "subtext-color": "neutral-700",
-  "neutral-border": "neutral-300", "brand-secondary": "neutral-50", "default-shadow": "black",
+  "neutral-border": "neutral-300", "brand-secondary": "neutral-50",
   "scrollbar-thumb": "neutral-600", p0: "black",
 };
 
@@ -359,6 +359,8 @@ export function resolvePalette(method: Method, mode: Mode, draft: Draft): Colour
       resolved[id] = stock;
     }
   }
+  // Follow the final neutral shade, including Intercept's stock substitutions.
+  if (!Object.hasOwn(overrides, "default-shadow")) resolved["default-shadow"] = resolved["neutral-200"];
   return resolved;
 }
 

@@ -3,6 +3,23 @@ import { isAlertItem, isDeletedItem, isTaskItem } from '@/types/timeline';
 import { getTimelineItems } from '@/utils/timelineHelpers';
 import { getLinkedEntityCollapseKey, type LinkedEntityCollapseState } from './linkedEntityCollapse';
 
+const INTERACTIVE_SELECTOR = [
+  'a[href], button, input, select, textarea, label, summary',
+  '[contenteditable]:not([contenteditable="false"]), [tabindex]',
+  '[role="button"], [role="link"], [role="menuitem"], [role="tooltip"]',
+].join(', ');
+
+// The disclosure button is the keyboard target. Surface clicks are a shortcut,
+// and must not intercept text selection, nested controls or portal events.
+export function isTimelineSurfaceClick(event: React.MouseEvent<HTMLElement>) {
+  const { currentTarget, target } = event;
+  if (event.defaultPrevented || !(target instanceof Element) || !currentTarget.contains(target)) return false;
+  const control = target.closest(INTERACTIVE_SELECTOR);
+  if (control && currentTarget.contains(control)) return false;
+  const selection = currentTarget.ownerDocument.getSelection();
+  return !selection || selection.isCollapsed || !currentTarget.contains(selection.anchorNode);
+}
+
 export const timelineDetails = ['row', 'compact', 'full'] as const;
 export type TimelineDetail = typeof timelineDetails[number];
 

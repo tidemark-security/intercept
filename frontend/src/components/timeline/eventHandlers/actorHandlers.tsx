@@ -141,6 +141,7 @@ function getInternalActorEnrichments(item: InternalActorItem): {
   googleWorkspace: EnrichmentRecord | null;
   entraId: EnrichmentRecord | null;
   ldap: EnrichmentRecord | null;
+  serviceNow: EnrichmentRecord | null;
 } {
   const enrichments = asRecord((item as InternalActorItem & { enrichments?: unknown }).enrichments);
 
@@ -148,6 +149,7 @@ function getInternalActorEnrichments(item: InternalActorItem): {
     googleWorkspace: asRecord(enrichments?.google_workspace),
     entraId: asRecord(enrichments?.entra_id),
     ldap: asRecord(enrichments?.ldap),
+    serviceNow: asRecord(enrichments?.servicenow),
   };
 }
 
@@ -191,7 +193,9 @@ export function handleInternalActorItem(
     throw new Error('Item is not an InternalActorItem');
   }
 
-  const { googleWorkspace, entraId, ldap } = getInternalActorEnrichments(item);
+  const { googleWorkspace, entraId, ldap, serviceNow: serviceNowPayload } = getInternalActorEnrichments(item);
+  // The full-size card already renders a dedicated ServiceNow panel.
+  const serviceNow = options.variant === 'compact' || options.variant === 'row' ? serviceNowPayload : null;
 
   const userIdentifier = firstString(
     item.user_id,
@@ -201,6 +205,8 @@ export function handleInternalActorItem(
     googleWorkspace?.primary_email,
     ldap?.sam_account_name,
     ldap?.upn,
+    serviceNow?.user_name,
+    serviceNow?.email,
     item.contact_email
   );
   const displayName = firstString(
@@ -208,9 +214,10 @@ export function handleInternalActorItem(
     googleWorkspace?.display_name,
     entraId?.display_name,
     ldap?.display_name,
+    serviceNow?.display_name,
     userIdentifier
   );
-  const jobTitle = firstString(item.title, googleWorkspace?.job_title, entraId?.job_title, ldap?.job_title);
+  const jobTitle = firstString(item.title, googleWorkspace?.job_title, entraId?.job_title, ldap?.job_title, serviceNow?.job_title);
   const departmentOrOrg = firstString(
     item.org,
     entraId?.department,
@@ -218,6 +225,8 @@ export function handleInternalActorItem(
     googleWorkspace?.organization,
     ldap?.department,
     ldap?.company,
+    serviceNow?.department,
+    serviceNow?.company,
     googleWorkspace?.org_unit_path
   );
   const title = displayName || 'Internal Actor';
@@ -242,16 +251,20 @@ export function handleInternalActorItem(
     }),
   });
 
+  const department = firstString(entraId?.department, googleWorkspace?.department, ldap?.department, serviceNow?.department);
   if (options.variant === 'row') {
-    const department = firstString(entraId?.department, googleWorkspace?.department, ldap?.department);
     return {
+      system: color,
+      accentIcon,
+      accentText,
       rowSummary: [title, departmentOrOrg].filter(Boolean).join(' · '),
       rowContent: (
         <>
-          {departmentOrOrg && <><Building /><span className={styles.cut}>{departmentOrOrg}</span><ArrowRight /></>}
-          {department && department !== departmentOrOrg && <><span className={styles.cut}>{department}</span><ArrowRight /></>}
           <UserRound className={styles.accent} />
-          <span className={styles.primary}>{title}</span>
+          <span className={styles.primary} title={title}>{title}</span>
+          {departmentOrOrg && <><Building /><span className={styles.cut} title={departmentOrOrg}>{departmentOrOrg}</span></>}
+          {department && department !== departmentOrOrg && <><ArrowRight /><span className={styles.cut} title={department}>{department}</span></>}
+          {jobTitle && <span className={styles.actorRole} title={jobTitle}>{jobTitle}</span>}
           {characterFlags && <div className={styles.flags}>{characterFlags}</div>}
         </>
       ),
@@ -267,7 +280,14 @@ export function handleInternalActorItem(
       ...(options.multiline && {
         characterFlags,
         line3: departmentOrOrg,
-        line4: item.org && firstString(entraId?.department, googleWorkspace?.department, ldap?.department),
+        line4: department !== departmentOrOrg ? department : undefined,
+        line2: jobTitle,
+        metadataItems: [
+          { key: 'manager', label: 'Manager', value: manager },
+          { key: 'office', label: 'Office', value: officeLocation },
+          { key: 'unit', label: 'Org unit', value: firstString(googleWorkspace?.org_unit_path) },
+          { key: 'email', label: 'Email', value: firstString(googleWorkspace?.primary_email, serviceNow?.email, entraId?.email, ldap?.email) },
+        ].filter(({ value }) => value && value !== title && value !== userIdentifier && value !== departmentOrOrg),
       }),
       accentText,
       accentIcon,
@@ -334,8 +354,8 @@ export function handleExternalActorItem(
       rowContent: (
         <>
           {initials && <span className={styles.monogram} aria-hidden="true">{initials}</span>}
-          <span className={styles.primary}>{item.org || title}</span>
-          {item.org && item.name && <span className={styles.divided}>{item.name}</span>}
+          <span className={styles.primary}>{item.name || item.org || title}</span>
+          {item.org && item.name && <span className={styles.divided}>{item.org}</span>}
           {contact && (item.org || item.name) && <span className={styles.trailing}>{contact}</span>}
         </>
       ),

@@ -9,18 +9,17 @@ import { Priority } from "@/components/misc/Priority";
 import { State } from "@/components/misc/State";
 import { TagsManager } from "@/components/forms/TagsManager";
 import { Button } from "@/components/buttons/Button";
+import { TimestampPopover } from "@/components/data-display/TimestampPopover";
 import { CopyableTimestamp } from "@/components/data-display/CopyableTimestamp";
-import MarkdownContent from "@/components/data-display/MarkdownContent";
+import type { TimelineDetail } from "@/components/timeline/timelineDetail";
+import { formatRelativeTime } from "@/utils/dateFormatters";
 import { useTheme } from "@/contexts/ThemeContext";
-import { alertStatusToUIState, caseStatusToUIState, taskStatusToUIState, priorityToUIPriority } from "@/utils/statusHelpers";
+import { entityStatusToUIState, priorityToUIPriority } from "@/utils/statusHelpers";
 import { getTaskDueStatus, type TaskDueStatus } from "@/utils/taskDueStatus";
 
 import type { AlertRead } from "@/types/generated/models/AlertRead";
 import type { CaseRead } from "@/types/generated/models/CaseRead";
 import type { TaskRead } from "@/types/generated/models/TaskRead";
-import type { AlertStatus } from "@/types/generated/models/AlertStatus";
-import type { CaseStatus } from "@/types/generated/models/CaseStatus";
-import type { TaskStatus } from "@/types/generated/models/TaskStatus";
 import { cn } from "@/utils/cn";
 import { convertNumericToHumanId } from "@/utils/caseHelpers";
 
@@ -39,6 +38,7 @@ interface EntityMetadataCardProps {
   beforeDescription?: React.ReactNode;
   showTags?: boolean;
   variant?: EntityMetadataCardVariant;
+  density?: TimelineDetail;
 }
 
 function MetaField({
@@ -141,6 +141,7 @@ export function EntityMetadataCard({
   beforeDescription,
   showTags = true,
   variant,
+  density = "compact",
 }: EntityMetadataCardProps) {
   const navigate = useNavigate();
   const { resolvedTheme } = useTheme();
@@ -196,15 +197,6 @@ export function EntityMetadataCard({
   const caseEntity = entityType === "case" ? (entity as CaseRead) : null;
   const taskEntity = isTask ? (entity as TaskRead) : null;
 
-  let statusValue: React.ComponentProps<typeof State>["state"];
-  if (isAlert) {
-    statusValue = alertStatusToUIState(entity.status as AlertStatus) as React.ComponentProps<typeof State>["state"];
-  } else if (isTask) {
-    statusValue = taskStatusToUIState(entity.status as TaskStatus) as React.ComponentProps<typeof State>["state"];
-  } else {
-    statusValue = caseStatusToUIState(entity.status as CaseStatus) as React.ComponentProps<typeof State>["state"];
-  }
-
   const createdByValue = caseEntity?.created_by || taskEntity?.created_by;
   const sourceValue = alertEntity?.source;
   const taskDueStatus = getTaskDueStatus(taskEntity?.due_date, taskEntity?.status);
@@ -216,7 +208,7 @@ export function EntityMetadataCard({
       : 'Due';
   const relatedCaseId = alertEntity?.case_id || taskEntity?.case_id;
   const relatedCaseHref = relatedCaseId ? `/cases/${convertNumericToHumanId(relatedCaseId)}` : null;
-  const shouldRenderStandaloneTagRow = showTags && (currentTags.length > 0 || !!onUpdateTags);
+  const shouldShowTags = showTags && (currentTags.length > 0 || !!onUpdateTags);
   const parentCaseAction = showTags && relatedCaseHref ? (
     <div className="ml-auto flex items-center gap-2">
       <Button
@@ -230,14 +222,34 @@ export function EntityMetadataCard({
     </div>
   ) : null;
 
+  const tagContent = shouldShowTags ? (
+    <TagsManager
+      tags={currentTags}
+      onTagsChange={onUpdateTags ?? (() => {})}
+      inline
+      readonly={!onUpdateTags}
+      placeholder="+ Add tags"
+      className={cn("min-w-0", !onUpdateTags && "opacity-60")}
+    />
+  ) : null;
+
   if (isCompactVariant) {
+    const timestamp = entity.updated_at || entity.created_at;
     return (
-      <div className={rootClassName}>
-        <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <State state={statusValue} className="min-h-5 flex-none" />
-          {entity.priority ? (
-            <Priority priority={priorityToUIPriority(entity.priority)} className="min-h-5 flex-none" />
-          ) : null}
+      <div className={cn(rootClassName, styles.summary)} data-density={density}>
+        <div className={styles.summaryHeader}>
+          {timestamp && (
+            <div className={styles.date}>
+              <TimestampPopover value={timestamp} label={`${entityType} timestamps`} showYear
+                timestamps={[
+                  { label: "Updated", value: entity.updated_at, relative: true },
+                  { label: "Created", value: entity.created_at !== entity.updated_at ? entity.created_at : null, relative: !entity.updated_at },
+                ]} />
+              <span className="text-caption text-subtext-color">
+                {entity.updated_at ? "Updated" : "Created"} {formatRelativeTime(timestamp)}
+              </span>
+            </div>
+          )}
           {entity.assignee ? (
             <span className="flex h-6 min-w-0 max-w-44 flex-none items-center justify-center gap-1 rounded-md border border-solid border-neutral-border bg-neutral-50 px-2">
               <User className="h-3.5 w-3.5 flex-none text-neutral-700" />
@@ -246,24 +258,21 @@ export function EntityMetadataCard({
               </span>
             </span>
           ) : null}
-          {entity.updated_at || entity.created_at ? (
-            <CopyableTimestamp
-              value={entity.updated_at || entity.created_at}
-              showFull={false}
-              variant="default-right"
-              className="min-w-0 max-w-full flex-wrap"
-              textClassName="text-subtext-color"
-            />
-          ) : null}
+          {parentCaseAction}
         </div>
 
-        {description ? (
-          <div className="w-full min-w-0 border-t border-solid border-neutral-border/70 pt-2">
-            <MarkdownContent
-              content={description}
-              className="line-clamp-2 text-caption font-caption leading-5 text-subtext-color [overflow-wrap:anywhere] [&_*]:text-inherit [&_p]:!my-0 [&_p]:inline"
-            />
+        {tagContent && (
+          <div role="group" aria-label="Tags" className={cn("flex min-w-0 flex-col", styles.preview)}>
+            <h3 className="flex items-center gap-2 text-heading-3 font-heading-3 text-default-font">
+              <Tags aria-hidden="true" className="h-4 w-4 shrink-0" />
+              Tags
+            </h3>
+            {tagContent}
           </div>
+        )}
+        {beforeDescription}
+        {description?.trim() ? (
+          <EntityDescription description={description} className={styles.preview} />
         ) : null}
       </div>
     );
@@ -290,17 +299,6 @@ export function EntityMetadataCard({
       </span>
     </MetaField>
   );
-  const tagContent = shouldRenderStandaloneTagRow ? (
-    <TagsManager
-      tags={currentTags}
-      onTagsChange={onUpdateTags || (() => { })}
-      label="Tags"
-      inline={true}
-      readonly={!onUpdateTags}
-      placeholder={onUpdateTags ? "+ Add tags" : (currentTags.length > 0 ? " " : "No tags")}
-      className={!onUpdateTags ? "opacity-60" : ""}
-    />
-  ) : null;
   const descriptionSection = description?.trim() ? (
     <EntityDescription
       description={description}
@@ -321,7 +319,7 @@ export function EntityMetadataCard({
         <div className="flex min-w-0 flex-col">
           {assigneeField}
           <MetaField label="Status" icon={<Activity className="h-3.5 w-3.5" />}>
-            <State state={statusValue} className="min-h-6 w-full" />
+            <State state={entityStatusToUIState(entityType, entity.status)} className="min-h-6 w-full" />
           </MetaField>
 
           <MetaField label="Priority" icon={<Flag className="h-3.5 w-3.5" />}>
@@ -360,9 +358,9 @@ export function EntityMetadataCard({
           {(tagContent || parentCaseAction) && (
             <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
               {tagContent && (
-                <div className="flex min-w-0 flex-1 items-center gap-2" aria-label="Tags">
-                  <Tags className="h-3.5 w-3.5 flex-none text-subtext-color" aria-hidden="true" />
-                  <span className="font-monospace-body text-[10px] uppercase text-subtext-color">Tags</span>
+                <div role="group" aria-label="Tags" className="flex min-w-0 max-w-full flex-1 items-start gap-2">
+                  <Tags className="mt-1 h-4 w-4 flex-none text-subtext-color" aria-hidden="true" />
+                  <span className="font-monospace-body text-[10px] uppercase leading-6 text-subtext-color">Tags</span>
                   {tagContent}
                 </div>
               )}

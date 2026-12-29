@@ -13,8 +13,9 @@ export function timelineItemStatusClass({ flagged, highlighted }: TimelineItemSt
   return cn(highlighted && styles.highlighted, flagged && styles.flagged);
 }
 
-export function TimelineTypeIcon({ icon, flagged, highlighted, reply, parent }: TimelineItemStatus & {
+export function TimelineTypeIcon({ icon, flagged, highlighted, reply, parent, plain = false }: TimelineItemStatus & {
   icon: ReactNode;
+  plain?: boolean;
   reply?: boolean;
   parent?: boolean;
 }) {
@@ -23,12 +24,12 @@ export function TimelineTypeIcon({ icon, flagged, highlighted, reply, parent }: 
       aria-hidden="true"
       data-timeline-type-icon
       size="small"
-      bevel
+      bevel={!plain}
       icon={icon}
       className={cn(
         'h-[var(--timeline-icon-size)] w-[var(--timeline-icon-size)]',
         styles.typeIcon,
-        styles.tile,
+        !plain && styles.tile,
         (reply || parent) && styles.threadIcon,
         flagged && styles.flaggedIcon,
         highlighted && styles.highlightedIcon,

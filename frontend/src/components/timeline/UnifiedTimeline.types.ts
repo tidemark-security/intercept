@@ -77,8 +77,7 @@ export interface UnifiedTimelineProps {
   /** Handler for deleting a timeline item */
   onDeleteItem?: (itemId: string) => void;
   
-  /** Handler for batch deleting multiple timeline items (used for grouped items) */
-  onDeleteBatch?: (itemIds: string[]) => void;
+
   
   // Entity assignment handlers
   

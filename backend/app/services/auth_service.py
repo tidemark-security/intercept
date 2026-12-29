@@ -810,11 +810,14 @@ class AuthService:
         if user is None:
             raise AuthenticationConcurrencyError()
 
+        # Revocation takes the account lock above first. KEY SHARE also
+        # conflicts with explicit session FOR UPDATE / deletion, but permits
+        # the deferred, non-key last_seen_at update from another request.
         session = await db.get(
             AuthSession,
             session_id,
             populate_existing=True,
-            with_for_update=lock_options,
+            with_for_update={**lock_options, "key_share": shared_lock},
         )
         if session is None:
             raise AuthenticationConcurrencyError()

@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from webauthn.helpers.exceptions import WebAuthnException
 
-from app.api.routes.admin_auth import require_authenticated_user
+from app.api.routes.admin_auth import require_authenticated_user_for_update
 from app.api.error_schemas import ValidationErrorResponse, ValidationField
 from app.api.route_utils import (
     generate_csrf_token,
@@ -735,7 +735,7 @@ async def get_session(
 @router.put("/preferences/timeline-density", operation_id="setDefaultTimelineDensity", status_code=204)
 async def set_default_timeline_density(
     preference: TimelineDensityPreference,
-    user: UserAccount = Depends(require_authenticated_user),
+    user: UserAccount = Depends(require_authenticated_user_for_update),
     db: AsyncSession = Depends(get_db),
 ):
     user.default_timeline_density = preference.default_timeline_density

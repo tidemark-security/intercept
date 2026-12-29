@@ -128,6 +128,7 @@ class CSRFMiddleware:
                     required_scopes={API_WRITE_SCOPE},
                     context=audit_context,
                     skip_locked=True,
+                    shared_lock=True,
                 )
                 await db.commit()
         except (

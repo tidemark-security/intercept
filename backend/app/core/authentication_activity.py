@@ -89,27 +89,11 @@ async def flush_deferred_authentication_activity(db: AsyncSession) -> bool:
     pending: dict[type[SQLModel], dict[UUID, datetime]] = db.info.pop(_DEFERRED_ACTIVITY, {})
     changed = False
 
-    for session_id, observed_at in pending.pop(AuthSession, {}).items():
-        result = await db.execute(
-            select(AuthSession)
-            .where(AuthSession.id == session_id)
-            .with_for_update(skip_locked=True)
-        )
-        session = result.scalar_one_or_none()
-        if (
-            session is not None
-            and session.revoked_at is None
-            and session.expires_at > observed_at
-            and session.last_seen_at < observed_at
-        ):
-            session.last_seen_at = observed_at
-            changed = True
-
     # A single conditional UPDATE uses the current database value even when
     # an older observation finishes last or the session cached an older row.
     for model, touches in pending.items():
         table = model.__table__
-        timestamp = table.c.last_seen_at if model is MCPOAuthClient else table.c.last_used_at
+        timestamp = table.c.last_seen_at if model in (AuthSession, MCPOAuthClient) else table.c.last_used_at
         for row_id, observed_at in touches.items():
             available = select(table.c.id).where(
                 table.c.id == row_id,
@@ -118,7 +102,7 @@ async def flush_deferred_authentication_activity(db: AsyncSession) -> bool:
             )
             if "expires_at" in table.c:
                 available = available.where(table.c.expires_at > observed_at)
-            # FOR NO KEY UPDATE is compatible with a tool's FOR KEY SHARE.
+            # Compatible with FOR KEY SHARE during session, API key and tool validation.
             available = available.with_for_update(key_share=True, skip_locked=True)
             result = await db.execute(
                 update(table).where(table.c.id.in_(available)).values({timestamp: observed_at})

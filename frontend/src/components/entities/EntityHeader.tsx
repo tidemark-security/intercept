@@ -1,7 +1,5 @@
 "use client";
 
-import type { TimelineDetail } from '@/components/timeline/timelineDetail';
-
 import React, { RefObject } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { usePortalContainer } from "@/contexts/PortalContainerContext";
@@ -15,13 +13,12 @@ import { LinkButton } from "@/components/timeline/LinkButton";
 import { DropdownMenu, DropdownMenuRoot, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuSeparator } from "@/components/overlays/DropdownMenu";
 import { AssigneeSelector } from "@/components/forms/AssigneeSelector";
 import { QueueSearchText } from "@/components/search/QueueSearchHighlight";
-import { TimelineFilter } from "@/components/timeline/TimelineFilter";
-import { AdaptiveToggleLabel } from "@/components/timeline/AdaptiveToggleLabel";
+import { TimelineFilter, TimelineSearch, type TimelineFilterProps } from "@/components/timeline/TimelineFilter";
 import { CaseClosureModal } from "@/components/entities/CaseClosureModal";
 import { AlertStatusIcon } from "@/components/entities/AlertStatusIcon";
 import { TriageRejectionDialog } from "@/components/triage/TriageRejectionDialog";
 import { getDispositionDismissalStatus } from "@/components/triage/dismissalStatus";
-import { Avatar, IconWrapper, ToggleGroup, Tooltip } from "@tidemark-security/ux";
+import { Avatar, IconWrapper, Priority, State, ToggleGroup, Tooltip } from "@tidemark-security/ux";
 import styles from "./EntityHeader.module.css";
 
 import type { AlertStatus } from "@/types/generated/models/AlertStatus";
@@ -31,11 +28,9 @@ import type { RejectionCategory } from "@/types/generated/models/RejectionCatego
 import type { TaskStatus } from "@/types/generated/models/TaskStatus";
 import type { TriageRecommendationRead } from "@/types/generated/models/TriageRecommendationRead";
 import type { Priority as PriorityType } from "@/types/generated/models/Priority";
-import type { TimelineItem } from "@/types/timeline";
-import type { PICERLStage } from "@/types/caseRunbooks";
 import type { GeneratedLink } from "@/utils/linkTemplates";
-import { alertStatusToUIState, type UIState } from "@/utils/statusHelpers";
-import { CLOSED_ALERT_STATUS_OPTIONS } from "@/utils/statusLabels";
+import { alertStatusToUIState, entityStatusToUIState, priorityToUIPriority, type UIState } from "@/utils/statusHelpers";
+import { CLOSED_ALERT_STATUS_OPTIONS, formatEntityStatusLabel, PRIORITY_LABELS } from "@/utils/statusLabels";
 import type { LinkedAlertResolutionUpdate } from "@/hooks/useResolveLinkedAlerts";
 
 import { ArrowRight, Check, ChevronDown, ChevronLeft, Columns3, Edit2, Link, Link2Off, List, Network, SlidersHorizontal, Sparkles, User, X } from 'lucide-react';
@@ -46,7 +41,6 @@ export type EntityStatus = AlertStatus | CaseStatus | TaskStatus;
 export type EntityType = 'alert' | 'case' | 'task';
 export type TimelineViewMode = 'timeline' | 'graph' | 'swimlane';
 
-const TIMELINE_MODE_ITEM_CLASS_NAME = "min-w-0 flex-1 justify-center [&>span]:min-w-0 [&>span]:text-left";
 const HEADER_ACTION_COLLAPSE_ORDER = {
   link: 1,
   close: 2,
@@ -54,13 +48,7 @@ const HEADER_ACTION_COLLAPSE_ORDER = {
   primary: 4,
 } as const;
 
-function getSharedLabelIndex(keys: readonly string[], labelIndexes: Record<string, number>): number {
-  return keys.reduce((sharedIndex, key) => Math.max(sharedIndex, labelIndexes[key] ?? 0), 0);
-}
-
-// Timeline filter types
-export type SortOption = 'created_at' | 'timestamp';
-export type SortDirection = 'asc' | 'desc';
+export type { SortOption, SortDirection } from "@/components/timeline/TimelineFilter";
 
 interface LinkedCaseAlert {
   id: number;
@@ -120,20 +108,7 @@ interface EntityHeaderRootProps
   graphViewDisabled?: boolean;
   swimlaneViewDisabled?: boolean;
   // Timeline filter props
-  showTimelineFilter?: boolean;
-  timelineItems?: TimelineItem[];
-  selectedType?: string;
-  onTypeChange?: (type: string | undefined) => void;
-  sortBy?: SortOption;
-  sortDirection?: SortDirection;
-  onSortChange?: (sortBy: SortOption, direction: SortDirection) => void;
-  groupSimilar?: boolean;
-  onGroupSimilarChange?: (enabled: boolean) => void;
-  picerlStages?: PICERLStage[];
-  selectedPICERLStage?: PICERLStage;
-  onPICERLStageChange?: (stage: PICERLStage | undefined) => void;
-  timelineDetail?: TimelineDetail;
-  onTimelineDetailChange?: (detail: TimelineDetail) => void;
+  timelineFilter?: Omit<TimelineFilterProps, 'leadingContent' | 'inPopover'>;
   // Mobile back button
   showBackButton?: boolean;
   onBackClick?: () => void;
@@ -158,7 +133,7 @@ const EntityHeaderRoot = React.forwardRef<
     entityType = 'alert',
     status,
     assignee,
-    priority: _priority,
+    priority,
     caseId,
     currentUser,
     users = [],
@@ -186,20 +161,7 @@ const EntityHeaderRoot = React.forwardRef<
     onTimelineViewModeChange,
     graphViewDisabled = false,
     swimlaneViewDisabled = false,
-    showTimelineFilter = false,
-    timelineItems = [],
-    selectedType,
-    onTypeChange,
-    sortBy = 'timestamp',
-    sortDirection = 'asc',
-    onSortChange,
-    groupSimilar = false,
-    onGroupSimilarChange,
-    picerlStages = [],
-    selectedPICERLStage,
-    onPICERLStageChange,
-    timelineDetail,
-    onTimelineDetailChange,
+    timelineFilter,
     showBackButton = false,
     onBackClick,
     scrollContainerRef: _scrollContainerRef,
@@ -223,6 +185,8 @@ const EntityHeaderRoot = React.forwardRef<
   const isReadOnly = mode === 'readonly';
   const isEditable = mode === 'editable';
   const isCompactHeader = isMobile || isTablet;
+  const statusLabel = status && `Status: ${formatEntityStatusLabel(entityType, status)}`;
+  const priorityLabel = priority ? `Priority: ${PRIORITY_LABELS[priority]}` : undefined;
   const otherViewers = getOtherViewers(presenceViewers, currentUser);
   const hasOtherViewers = otherViewers.length > 0;
   const viewerLimit = isMobile ? 1 : isTablet ? 2 : 3;
@@ -264,7 +228,7 @@ const EntityHeaderRoot = React.forwardRef<
       const gap = Number.parseFloat(columnGap) || 0;
       // On compact headers, reserve room for the title and the separate filter menu.
       // The title allowance also fits the back button on mobile.
-      const titleMinWidth = isCompactHeader ? 168 : Number.parseFloat(getComputedStyle(title).minWidth) || 0;
+      const titleMinWidth = isCompactHeader ? 264 : Number.parseFloat(getComputedStyle(title).minWidth) || 0;
       const controls = timelineControlsRef.current;
       const controlsReserve = controls ? controls.offsetWidth + gap : 0;
       const viewerReserve = viewers ? viewers.offsetWidth + gap : 0;
@@ -348,24 +312,6 @@ const EntityHeaderRoot = React.forwardRef<
   const showAssignmentControls = Boolean(onAssignToMe || onAssignToUser || onUnassign);
 
   const shouldShowTimelineViewToggle = showTimelineViewToggle && Boolean(onTimelineViewModeChange);
-  const timelineModeLabelKeys = React.useMemo(() => ['timeline', 'graph', 'swimlane'], []);
-  const [timelineModeLabelIndexes, setTimelineModeLabelIndexes] = React.useState<Record<string, number>>({});
-  const timelineModeLabelIndex = getSharedLabelIndex(timelineModeLabelKeys, timelineModeLabelIndexes);
-  const updateTimelineModeLabelIndex = React.useCallback((key: string, labelIndex: number) => {
-    setTimelineModeLabelIndexes((current) => (
-      current[key] === labelIndex ? current : { ...current, [key]: labelIndex }
-    ));
-  }, []);
-
-  React.useEffect(() => {
-    const resetAdaptiveLabelIndexes = () => {
-      setTimelineModeLabelIndexes({});
-    };
-
-    window.addEventListener('resize', resetAdaptiveLabelIndexes);
-    return () => window.removeEventListener('resize', resetAdaptiveLabelIndexes);
-  }, []);
-
   // Determine button labels based on entity type
   const closeButtonLabel = isTask
     ? "Close Task"
@@ -420,7 +366,7 @@ const EntityHeaderRoot = React.forwardRef<
         value={timelineViewMode}
         variant="compact-button"
         className={cn(
-          "max-w-full border border-neutral-border",
+          "max-w-full border border-neutral-border p-px",
           variant === "compact" ? "w-full" : "w-80",
         )}
         onValueChange={(value: string) => {
@@ -440,17 +386,10 @@ const EntityHeaderRoot = React.forwardRef<
             icon={<Icon />}
             disabled={disabled}
             aria-label={label}
-            tooltip={variant === "desktop" && timelineModeLabelIndex > 0 ? label : undefined}
-            className={variant === "compact" ? "flex-auto" : cn(TIMELINE_MODE_ITEM_CLASS_NAME, timelineModeLabelIndex >= 1 && "gap-0")}
+            tooltip={variant === "desktop" ? label : undefined}
+            className="min-w-0 flex-auto"
           >
-            {variant === "compact" ? label : (
-              <AdaptiveToggleLabel
-                labels={[label]}
-                labelIndex={timelineModeLabelIndex}
-                onLabelIndexChange={(labelIndex) => updateTimelineModeLabelIndex(value, labelIndex)}
-                srLabel={label}
-              />
-            )}
+            {label}
           </ToggleGroup.Item>
         ))}
       </ToggleGroup>
@@ -458,23 +397,10 @@ const EntityHeaderRoot = React.forwardRef<
   };
 
   const renderTimelineFilter = (variant: "desktop" | "compact") => (
-    showTimelineFilter && onSortChange && onTypeChange ? (
+    timelineFilter ? (
       <TimelineFilter
-        items={timelineItems}
-        selectedType={selectedType}
-        onTypeChange={onTypeChange}
-        sortBy={sortBy}
-        sortDirection={sortDirection}
-        onSortChange={onSortChange}
-        groupSimilar={groupSimilar}
-        onGroupSimilarChange={onGroupSimilarChange}
-        picerlStages={picerlStages}
-        selectedPICERLStage={selectedPICERLStage}
-        onPICERLStageChange={onPICERLStageChange}
-        detail={timelineDetail}
-        onDetailChange={onTimelineDetailChange}
+        {...timelineFilter}
         inPopover={variant === "compact"}
-        disabled={timelineItems.length === 0}
         leadingContent={renderTimelineViewToggle(variant)}
       />
     ) : null
@@ -484,6 +410,7 @@ const EntityHeaderRoot = React.forwardRef<
     const compact = variant === "compact";
     const inlineButtonClassName = "h-9 w-auto flex-none";
     const actionButtonClassName = compact ? "h-8 w-full" : cn(inlineButtonClassName, styles.collapsibleAction);
+    const neutralActionClassName = cn(actionButtonClassName, "border-neutral-border");
     const linkButtonClassName = compact ? "h-8 flex-1" : inlineButtonClassName;
     const controlGroupClassName = compact
       ? "flex w-full min-w-0 items-center justify-stretch gap-2"
@@ -504,7 +431,7 @@ const EntityHeaderRoot = React.forwardRef<
       >
         {isAlert && isEscalated && onUnlinkFromCase && (
           <Button
-            className={actionButtonClassName}
+            className={neutralActionClassName}
             variant="neutral-secondary"
             size={actionsButtonSize}
             icon={<Link2Off />}
@@ -539,7 +466,7 @@ const EntityHeaderRoot = React.forwardRef<
             <AssigneeSelector
               mode="assign"
               size={actionsButtonSize}
-              className={cn(actionButtonClassName, !compact && styles.assigneeAction)}
+              className={cn(neutralActionClassName, !compact && styles.assigneeAction)}
               currentAssignee={assignee || null}
               currentUser={currentUser || null}
               users={users}
@@ -555,7 +482,7 @@ const EntityHeaderRoot = React.forwardRef<
           <div className={controlGroupClassName}>
             {onEdit && (
               <Button
-                className={actionButtonClassName}
+                className={neutralActionClassName}
                 variant="neutral-secondary"
                 size={actionsButtonSize}
                 icon={<Edit2 />}
@@ -583,7 +510,7 @@ const EntityHeaderRoot = React.forwardRef<
                   </Button>
                 ) : isCase ? (
                   <Button
-                    className={actionButtonClassName}
+                    className={neutralActionClassName}
                     data-collapse-order={HEADER_ACTION_COLLAPSE_ORDER.close}
                     variant="neutral-secondary"
                     size={actionsButtonSize}
@@ -604,7 +531,7 @@ const EntityHeaderRoot = React.forwardRef<
                   <DropdownMenuRoot modal={false}>
                     <DropdownMenuTrigger asChild={true}>
                       <Button
-                        className={actionButtonClassName}
+                        className={neutralActionClassName}
                         data-collapse-order={HEADER_ACTION_COLLAPSE_ORDER.close}
                         variant="neutral-secondary"
                         size={actionsButtonSize}
@@ -637,7 +564,7 @@ const EntityHeaderRoot = React.forwardRef<
             )}
             {isAlert && !isEscalated && !isClosed && onLinkToCase && (
               <Button
-                className={actionButtonClassName}
+                className={neutralActionClassName}
                 data-collapse-order={HEADER_ACTION_COLLAPSE_ORDER.link}
                 variant="neutral-secondary"
                 size={actionsButtonSize}
@@ -737,7 +664,7 @@ const EntityHeaderRoot = React.forwardRef<
       <div ref={titleRowRef} className="flex w-full flex-wrap items-center gap-4 mobile:gap-2 ">
         <div ref={titleBlockRef} className={cn(
           "flex grow shrink-0 basis-0 flex-col items-start gap-1",
-          isCompactHeader ? "min-w-0" : "min-w-48",
+          isCompactHeader ? "min-w-0" : "min-w-56",
         )}>
           {/* Row with back button and ID/description block */}
           <div className="flex w-full items-start gap-2">
@@ -757,9 +684,19 @@ const EntityHeaderRoot = React.forwardRef<
             {/* ID and Description block */}
             <div className="flex min-w-0 flex-1 flex-col gap-1 mobile:gap-0">
               {id ? (
-                <h1 className="w-full break-words text-[26px]/8 font-heading-1 font-semibold text-default-font">
-                  <QueueSearchText>{id}</QueueSearchText>
-                </h1>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[26px]">
+                  <h1 className="min-w-0 break-words font-heading-1 font-semibold leading-8 text-default-font">
+                    <QueueSearchText>{id}</QueueSearchText>
+                  </h1>
+                  {(status || priority) && (
+                    <div className={styles.indicators}>
+                      {status && <State variant="mini" className={styles.status} state={entityStatusToUIState(entityType, status)}
+                        role="img" aria-label={statusLabel} title={statusLabel} />}
+                      {priority && <Priority size="mini" className={styles.priority} priority={priorityToUIPriority(priority)}
+                        role="img" aria-label={priorityLabel} title={priorityLabel} />}
+                    </div>
+                  )}
+                </div>
               ) : null}
 
               {description ? (
@@ -799,7 +736,7 @@ const EntityHeaderRoot = React.forwardRef<
                   </Tooltip.Trigger>
                   <Tooltip.Content
                     side="bottom"
-                    className="max-w-[min(24rem,var(--radix-tooltip-content-available-width))] border-neutral-border bg-default-background"
+                    className="max-w-[min(24rem,var(--radix-tooltip-content-available-width))]"
                   >
                     <div className="break-words text-caption font-caption text-default-font">
                       {names.map((name) => <div key={name}>{name}</div>)}
@@ -820,7 +757,7 @@ const EntityHeaderRoot = React.forwardRef<
                 icon={<SlidersHorizontal />}
                 aria-label="Timeline controls"
                 title="Timeline controls"
-                variant="neutral-secondary"
+                variant={timelineFilter?.filters.types.length ? "brand-primary" : "neutral-secondary"}
               />
             </Popover.Trigger>
             <Popover.Portal container={portalContainer}>
@@ -837,7 +774,7 @@ const EntityHeaderRoot = React.forwardRef<
                 side="bottom"
                 sideOffset={8}
                 collisionPadding={8}
-                className="z-[var(--z-popover)] max-h-[var(--radix-popover-content-available-height)] w-[min(42rem,var(--radix-popover-content-available-width))] overflow-y-auto overscroll-contain rounded-md border border-neutral-border bg-default-background p-3 shadow-neutral-200-shadow-medium"
+                className="z-[var(--z-popover)] max-h-[var(--radix-popover-content-available-height)] w-[min(42rem,var(--radix-popover-content-available-width))] overflow-y-auto overscroll-contain rounded-md border border-neutral-border bg-neutral-50 p-3 shadow-overlay"
               >
                 <div className="flex w-full min-w-0 flex-col gap-3">
                   {!compactActionsInline && renderHeaderActions("compact")}
@@ -848,6 +785,9 @@ const EntityHeaderRoot = React.forwardRef<
           </Popover.Root>
         ) : null}
       </div>
+      {isCompactHeader && timelineFilter && <div className="flex w-full pt-2">
+        <TimelineSearch {...timelineFilter} />
+      </div>}
       {!isCompactHeader ? (
         <div className="w-full">
           {renderTimelineFilter("desktop")}

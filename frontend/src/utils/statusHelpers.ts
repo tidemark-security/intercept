@@ -10,6 +10,7 @@ import type { CaseStatus } from '@/types/generated/models/CaseStatus';
 import type { AlertStatus } from '@/types/generated/models/AlertStatus';
 import type { TaskStatus } from '@/types/generated/models/TaskStatus';
 import type { Priority } from '@/types/generated/models/Priority';
+import type { EntityType } from './statusLabels';
 
 // UI state type used by UI components (MenuCard, State, etc.)
 export type UIState = 
@@ -70,6 +71,12 @@ export function taskStatusToUIState(status: TaskStatus): UIState {
     'DONE': 'tsk_done',
   };
   return map[status] || 'tsk_todo';
+}
+
+export function entityStatusToUIState(entityType: EntityType, status: AlertStatus | CaseStatus | TaskStatus): UIState {
+  if (entityType === 'task') return taskStatusToUIState(status as TaskStatus);
+  if (entityType === 'case') return caseStatusToUIState(status as CaseStatus);
+  return alertStatusToUIState(status as AlertStatus);
 }
 
 /**

@@ -644,7 +644,6 @@ function ProfileManagement() {
 
               <Select
                 className="h-auto w-full max-w-[320px]"
-                variant="filled"
                 label="Appearance mode"
                 value={themePreference}
                 onValueChange={(value) => setThemePreference(value as ThemePreference)}
@@ -670,7 +669,6 @@ function ProfileManagement() {
 
               <Select
                 className="h-auto w-full max-w-[320px]"
-                variant="filled"
                 label="Timezone"
                 value={timezonePreference}
                 onValueChange={(value) => setTimezonePreference(value as TimezonePreference)}

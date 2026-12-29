@@ -42,7 +42,7 @@ export function SortDropdown<Field extends string>({
         <Button
           icon={<ArrowUpDown />}
           iconRight={<ChevronDown />}
-          size={compact ? 'small' : 'medium'}
+          size="medium"
           variant={modified ? 'brand-secondary' : 'neutral-secondary'}
           aria-label={`Sort ${label}`}
           data-modified-indicator={modified || undefined}
@@ -50,8 +50,8 @@ export function SortDropdown<Field extends string>({
           disabled={disabled}
           className={cn(
             'min-w-0 [&>span:not(:has(svg))]:truncate',
-            compact ? 'h-[34px] max-w-full border-neutral-border hover:bg-neutral-100 active:bg-neutral-50' : 'max-w-[42%]',
-            compact && !modified && '[&>span]:text-subtext-color',
+            (compact || !modified) && 'border-neutral-border',
+            compact ? 'max-w-full hover:bg-neutral-100 active:bg-neutral-50' : 'max-w-[42%]',
           )}
         >
           {label}

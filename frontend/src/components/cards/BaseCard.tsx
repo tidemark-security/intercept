@@ -294,6 +294,7 @@ const BaseCardRoot = React.forwardRef<HTMLDivElement, BaseCardRootProps>(
               className={cn(
                 "hidden text-caption font-caption text-default-font",
                 {
+                  "inline text-subtext-color": system === "default" && size !== "small",
                   "inline text-error-600": system === "error" && size !== "small",
                   "inline text-warning-600": system === "warning" && size !== "small",
                   "inline text-success-600": system === "success" && size !== "small" && isDarkTheme,
@@ -309,6 +310,7 @@ const BaseCardRoot = React.forwardRef<HTMLDivElement, BaseCardRootProps>(
               className={cn(
                 "hidden text-heading-2 font-heading-2 text-default-font",
                 {
+                  "inline-flex text-subtext-color": system === "default" && !!accentText,
                   "inline-flex text-error-600": system === "error",
                   "inline-flex text-warning-600": system === "warning",
                   "inline-flex text-success-600": system === "success" && isDarkTheme,

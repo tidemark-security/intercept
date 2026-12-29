@@ -27,13 +27,13 @@ export function handleRegistryChangeItem(
     return {
       rowContent: (
         <>
-          {item.registry_key && <span className={styles.mono}>{item.registry_key}</span>}
+          {item.registry_key && <span className={styles.registryKey} title={item.registry_key}>{item.registry_key}</span>}
           {item.registry_key && item.registry_value && <ChevronRight />}
-          {item.registry_value && <span className={styles.primary}>{item.registry_value}</span>}
-          <span className={styles.trailing}>{operation}</span>
-          {item.old_data != null && <del className={styles.negative}>{item.old_data || '(empty)'}</del>}
+          {item.registry_value && <span className={styles.primary} title={item.registry_value}>{item.registry_value}</span>}
+          <span className={styles.trailing} title={operation}>{operation}</span>
+          {item.old_data != null && <del className={styles.negative} title={item.old_data}>{item.old_data || '(empty)'}</del>}
           {item.old_data != null && item.new_data != null && <ArrowRight />}
-          {item.new_data != null && <ins className={styles.positive}>{item.new_data || '(empty)'}</ins>}
+          {item.new_data != null && <ins className={styles.positive} title={item.new_data}>{item.new_data || '(empty)'}</ins>}
         </>
       ),
       rowSummary: [operation, item.registry_key, item.registry_value].filter(Boolean).join(' · '),

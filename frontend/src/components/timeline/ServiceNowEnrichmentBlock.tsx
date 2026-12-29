@@ -194,7 +194,7 @@ export function ServiceNowEnrichmentBlock({ item }: { item: TimelineItem }) {
 
   return (
     <EnrichmentBlockSection icon={<Database className="h-4 w-4" />} title="ServiceNow Enrichment">
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-2">
           {sourceTable && (
             <Badge variant="neutral" icon={<Database className="h-3.5 w-3.5" />}>
@@ -222,7 +222,7 @@ export function ServiceNowEnrichmentBlock({ item }: { item: TimelineItem }) {
           </div>
         )}
 
-        <div className="grid gap-2 md:grid-cols-2">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] gap-x-4 gap-y-1">
           {recordId && (
             <EnrichmentInfoRow
               icon={<Fingerprint className="h-3.5 w-3.5" />}
@@ -347,7 +347,7 @@ export function ServiceNowEnrichmentBlock({ item }: { item: TimelineItem }) {
         </div>
 
         {mappedRows.length > 0 && (
-          <div className="grid gap-2 md:grid-cols-2">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] gap-x-4 gap-y-1">
             {mappedRows.map((row) => (
               <EnrichmentInfoRow
                 key={row.key}

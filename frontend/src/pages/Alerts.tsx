@@ -547,14 +547,6 @@ function Alerts() {
     });
   };
 
-  const handleDeleteBatch = (itemIds: string[]) => {
-    itemIds.forEach((itemId) => {
-      deleteTimelineItemMutation.mutate({
-        itemId,
-      });
-    });
-  };
-
   // Helper to auto-assign alert to current user if unassigned
   const checkAndAssignToMe = () => {
     if (alertDetail && !alertDetail.assignee && currentUser) {
@@ -759,7 +751,6 @@ function Alerts() {
             onHighlightItem={handleHighlightItem}
             onEditItem={handleEditItem}
             onDeleteItem={handleDeleteItem}
-            onDeleteBatch={handleDeleteBatch}
             onAssignToMe={isAuditor ? undefined : handleAssignToMe}
             onAssignToUser={isAuditor ? undefined : handleAssignToUser}
             onUnassign={isAuditor ? undefined : handleUnassign}

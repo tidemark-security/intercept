@@ -14,6 +14,7 @@ const McpConsent = lazy(() => import('./pages/McpConsent'))
 const SetPasswordPage = lazy(() => import('./pages/SetPasswordPage'))
 const Logout = lazy(() => import('./pages/Logout'))
 const SelfPasswordChange = lazy(() => import('./pages/SelfPasswordChange'))
+const TimelineComparison = import.meta.env.DEV ? lazy(() => import('./pages/TimelineComparison')) : null
 
 export default function App() {
   return (
@@ -30,6 +31,7 @@ export default function App() {
                     <Route path="/reset-password" element={<SetPasswordPage />} />
                     <Route path="/logout" element={<Logout />} />
                     <Route path="/change-password" element={<ProtectedRoute><SelfPasswordChange /></ProtectedRoute>} />
+                    {TimelineComparison && <Route path="/dev/timeline" element={<ProtectedRoute><TimelineComparison /></ProtectedRoute>} />}
 
                     <Route element={<ProtectedRoute><AuthenticatedAppShell /></ProtectedRoute>}>
                       {Object.entries(signedInPages).map(([path, { Component }]) => (

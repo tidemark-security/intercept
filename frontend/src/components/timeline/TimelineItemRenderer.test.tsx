@@ -1,4 +1,5 @@
 import { fireEvent, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 import type { NoteItem } from '@/types/generated/models/NoteItem';
@@ -92,14 +93,13 @@ describe('TimelineItemRenderer enrichments', () => {
     expect(screen.getByText(path)).toBeVisible();
   });
 
-  it('remembers compact detail independently for grouped cards and replies on each timeline', () => {
+  it('remembers compact detail independently for cards and replies on each timeline', () => {
     const first: TimelineItem = {
       id: 'first', type: 'note', description: 'Parent note',
       replies: { reply: { id: 'reply', type: 'note', description: 'Nested note' } },
     };
-    const second: TimelineItem = { id: 'second', type: 'note', description: 'Grouped note' };
     const timeline = (entityId: number, variant: 'compact' | 'full' = 'compact') => (
-      <TimelineItemRenderer item={first} items={[first, second]} index={0} total={1}
+      <TimelineItemRenderer item={first} index={0} total={1}
         entityId={entityId} entityType="case" variant={variant} />
     );
     const { rerender, unmount } = renderWithProviders(timeline(38));
@@ -108,18 +108,15 @@ describe('TimelineItemRenderer enrichments', () => {
       return within(card).getByRole('button', { name: expanded ? 'Collapse item details' : 'Expand item details', expanded });
     }
     fireEvent.click(toggle('Nested note', false));
-    fireEvent.click(toggle('Grouped note', false));
     expect(toggle('Parent note', false)).toBeVisible();
     expect(toggle('Nested note', true)).toBeVisible();
     rerender(timeline(38, 'full'));
     expect(screen.queryByRole('button', { name: /^(Expand|Collapse) item details$/ })).toBeNull();
     rerender(timeline(39));
-    expect(screen.getAllByRole('button', { name: 'Expand item details' })).toHaveLength(3);
+    expect(screen.getAllByRole('button', { name: 'Expand item details' })).toHaveLength(2);
     unmount();
     renderWithProviders(timeline(38));
-    fireEvent.click(toggle('Grouped note', true));
     expect(toggle('Nested note', true)).toBeVisible();
-    expect(toggle('Grouped note', false)).toBeVisible();
   });
 
   it('loads and saves linked entity collapse state in localStorage', () => {
@@ -1493,6 +1490,44 @@ describe('TimelineItemRenderer enrichments', () => {
     expect(screen.getByText('Preview unavailable for this text attachment.')).toBeInTheDocument();
   });
 
+  it('groups network enrichment and expandable records under the correct endpoint', () => {
+    const item: TimelineItem = {
+      type: 'network_traffic', source_ip: '192.0.2.17', source_port: 0, destination_ip: '198.51.100.42', destination_port: 443,
+      enrichments: {
+        maxmind: { results: {
+          '198.51.100.42': { databases: {
+            'GeoLite2-City': { country: { iso_code: 'nz', name: 'New Zealand' }, city: { name: 'Auckland' } },
+            'GeoIP2-Anonymous-IP': { is_anonymous_vpn: true },
+          } },
+        } },
+        cross_case_observable: { correlations: [
+          { observable_value: '198.51.100.42', match_count: 1, max_lookback_days: 30, matches: [
+            { entity_type: 'case', human_id: 'CAS-0000002', title: 'Related case' },
+          ] },
+          { observable_value: '192.0.2.17', match_count: 0, matches: [] },
+        ] },
+      },
+    };
+    renderWithProviders(<TimelineItemRenderer item={item} variant="full" index={0} total={1} entityId={38} entityType="case" />);
+    const table = screen.getByRole('table', { name: 'Network endpoints' });
+    const source = within(table).getByText('Source').closest('tr')!;
+    const destination = within(table).getByText('Destination').closest('tr')!;
+    expect(source).toHaveTextContent('192.0.2.17:0');
+    expect(source).toHaveTextContent('0 matches');
+    expect(source).not.toHaveTextContent('VPN');
+    expect(destination).toHaveTextContent('198.51.100.42:443');
+    expect(destination).toHaveTextContent('Auckland');
+    expect(destination.querySelector('[data-country-code="NZ"]')).toBeInTheDocument();
+    expect(destination).toHaveTextContent('VPN');
+    expect(within(destination).getByRole('link', { name: /Live search/ })).toHaveAttribute('href', '/search?q=198.51.100.42');
+    expect(screen.getByRole('link', { name: /Related case/ })).toHaveAttribute('href', '/cases/CAS-0000002');
+    fireEvent.click(within(destination).getByRole('button', { name: 'Collapse destination matches' }));
+    expect(screen.queryByText('Related case')).toBeNull();
+    fireEvent.click(within(destination).getByText('Destination'));
+    expect(screen.getByText('Related case')).toBeVisible();
+    expect(screen.queryByText('MaxMind Enrichment')).toBeNull();
+  });
+
   it('renders multiple provider blocks through the shared enrichment wrapper', () => {
     const item = {
       id: 'observable-1',
@@ -1601,58 +1636,15 @@ describe('TimelineItemRenderer enrichments', () => {
     expect(screen.queryByText('alert')).not.toBeInTheDocument();
   });
 
-  it('lets grouped observable cards fill the timeline width at their natural height', () => {
-    const groupedItems = [
-      {
-        id: 'observable-1',
-        type: 'observable',
-        created_by: 'admin',
-        created_at: '2026-03-14T12:40:11.293811Z',
-        timestamp: '2026-03-14T12:40:11.284000Z',
-        tags: [],
-        flagged: false,
-        highlighted: false,
-        replies: null,
-        observable_type: 'IP',
-        observable_value: '1.1.1.1',
-        description: 'First grouped observable',
-      },
-      {
-        id: 'observable-2',
-        type: 'observable',
-        created_by: 'admin',
-        created_at: '2026-03-14T12:40:11.293811Z',
-        timestamp: '2026-03-14T12:40:11.284000Z',
-        tags: [],
-        flagged: false,
-        highlighted: false,
-        replies: null,
-        observable_type: 'DOMAIN',
-        observable_value: 'example.com',
-        description: 'Second grouped observable',
-      },
-    ] as TimelineItem[];
-
+  it('lets observable cards fill the timeline width at their natural height', () => {
     const { container } = renderWithProviders(
-      <TimelineItemRenderer
-        variant="full"
-        item={groupedItems[0]}
-        items={groupedItems}
-        index={0}
-        total={2}
-        entityId={38}
-        entityType="alert"
-      />
+      <TimelineItemRenderer variant="full" index={0} total={1} entityId={38} entityType="alert"
+        item={{ id: 'observable-1', type: 'observable', observable_type: 'IP', observable_value: '1.1.1.1' }} />
     );
-
-    const groupedCards = container.querySelectorAll('.group\\/3e384f9c');
-
-    expect(groupedCards.length).toBe(2);
-    groupedCards.forEach((card) => {
-      expect(card.className).toContain('w-full');
-      expect(card.className).not.toContain('max-w-');
-      expect(card.className).not.toContain('h-full');
-    });
+    const card = container.querySelector('.group\\/3e384f9c')!;
+    expect(card.className).toContain('w-full');
+    expect(card.className).not.toContain('max-w-');
+    expect(card.className).not.toContain('h-full');
   });
 
   it('replaces the card primary icon with a spinner while enrichment is active', () => {
@@ -1805,6 +1797,39 @@ describe('Compact timeline cards', () => {
     useResolvedLinkTemplatesMock.mockReturnValue({ data: [] });
   });
 
+  it('opens from the compact surface while respecting controls, selected text and keyboard focus', () => {
+    const onFlag = vi.fn();
+    const item: TimelineItem = { id: 'summary', type: 'note', created_by: 'Nina', description: 'Review this evidence' };
+    renderWithProviders(<TimelineItemRenderer {...props} item={item} onFlag={onFlag} />);
+    const expand = () => screen.getByRole('button', { name: 'Expand item details' });
+    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
+    expect(onFlag).toHaveBeenCalledWith('summary');
+    const text = screen.getByText('Review this evidence');
+    const selection = window.getSelection()!;
+    selection.selectAllChildren(text);
+    fireEvent.click(text);
+    expect(expand()).toHaveAttribute('aria-expanded', 'false');
+    selection.removeAllRanges();
+    fireEvent.click(text);
+    const collapse = screen.getByRole('button', { name: 'Collapse item details' });
+    expect(collapse).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(collapse, { detail: 0 });
+    expect(expand()).toHaveFocus();
+  });
+
+  it('keeps each network lookup with its matching endpoint', () => {
+    const item: TimelineItem = {
+      id: 'network', type: 'network_traffic', source_ip: '192.0.2.2', destination_ip: '198.51.100.1',
+      enrichments: { cross_case_observable: { match_count: 8, correlations: [
+        { observable_value: '198.51.100.1', match_count: 8 },
+        { observable_value: '192.0.2.2', match_count: 0 },
+      ] } },
+    };
+    renderWithProviders(<TimelineItemRenderer {...props} item={item} />);
+    expect(screen.getByText('Source').parentElement).toHaveTextContent('0 hits');
+    expect(screen.getByText('Destination').parentElement).toHaveTextContent('8 hits');
+  });
+
   it('separates network endpoints and distinguishes a missing port from port zero', () => {
     const item: TimelineItem = {
       id: 'traffic', type: 'network_traffic', protocol: 'TCP',
@@ -1905,6 +1930,52 @@ describe('Compact timeline cards', () => {
     expect(screen.getByText('Attachment removed')).toBeVisible();
     expect(screen.getByText('Removed by Jules')).toBeVisible();
     expect(screen.queryByText(/Hidden/)).toBeNull();
+  });
+
+  it('keeps process arguments selectable and expands to the exact command without copying it', async () => {
+    const user = userEvent.setup();
+    const copy = vi.spyOn(navigator.clipboard, 'writeText');
+    const command = '"report.exe"  --format csv  ' + 'a'.repeat(600);
+    const item: TimelineItem = {
+      type: 'process', id: 'report', process_name: 'report.exe', command_line: command,
+      user_account: 'analyst', process_id: 12, parent_process_id: 0, exit_code: 0, duration: 0,
+    };
+    renderWithProviders(<TimelineItemRenderer {...props} item={item} />);
+    expect(screen.getByText('PID 12')).toBeVisible();
+    expect(screen.getByText('analyst')).toBeVisible();
+    expect(screen.getByText('Parent PID')).toHaveTextContent('Parent PID 0');
+    expect(screen.getByText('Exit code')).toHaveTextContent('Exit code 0');
+    expect(screen.getByText('Duration')).toHaveTextContent('Duration 0 s');
+    const args = screen.getByText('--format');
+    expect(args.parentElement?.textContent).not.toContain('report.exe');
+    expect(args.closest('button')).toBeNull();
+    const selection = window.getSelection()!;
+    selection.selectAllChildren(args);
+    fireEvent.click(args);
+    expect(screen.getByRole('button', { name: 'Expand item details' })).toBeVisible();
+    selection.removeAllRanges();
+    await user.click(args);
+    const execution = within(screen.getByLabelText('Process execution'));
+    expect(execution.getByText('Account')).toBeVisible();
+    expect(execution.getByText('analyst')).toBeVisible();
+    expect(execution.getAllByText('0')).toHaveLength(2);
+    expect(execution.getByText('0 s')).toBeVisible();
+    const text = screen.getByText(/^"report.exe"/);
+    expect(text.textContent).toBe(command);
+    expect(screen.queryByRole('button', { name: /copy command/i })).toBeNull();
+    await user.click(text);
+    expect(copy).not.toHaveBeenCalled();
+  });
+
+  it('omits unknown execution fields and an absent command from a partial process', () => {
+    const item: TimelineItem = { type: 'process', id: 'partial', process_name: 'worker', process_id: 0 };
+    renderWithProviders(<TimelineItemRenderer {...props} item={item} />);
+    expect(screen.getByText('PID 0')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Expand item details' }));
+    expect(screen.getByText('0')).toBeVisible();
+    expect(screen.queryByText('Command line')).toBeNull();
+    expect(screen.queryByText('Exit code')).toBeNull();
+    expect(screen.queryByText('Parent PID')).toBeNull();
   });
 
   it('opens the complete process tree from the three-line preview', async () => {

@@ -1,7 +1,10 @@
-import { TimelineStatusIndicators, timelineItemStatusClass } from '@/components/data-display/TimelineItemAppearance';
-import { getTimelineItemPreview } from './timelineItemPreview';
-import { DeletedTimelineItem } from './DeletedTimelineItem';
-import { readTimelineDetail, storeTimelineDetail } from './timelineDetail';
+import { timelineItemStatusClass } from '@/components/data-display/TimelineItemAppearance';
+import { TimelineEntryCard } from './entry/TimelineEntryCard';
+import { TimelineEntryMenu } from './TimelineEntryMenu';
+import { DropdownMenu } from '@/components/overlays/DropdownMenu';
+import styles from './TimelineGraphView.module.css';
+import { getItemTimestamps } from './timelineItemMetadata';
+import { readTimelineDetail, storeTimelineDetail, timelineItemAuthor } from './timelineDetail';
 import { createPortal, flushSync } from 'react-dom';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -45,28 +48,23 @@ import {
 import '@xyflow/react/dist/style.css';
 import { ToggleGroup } from '@tidemark-security/ux';
 import { IconButton } from '@/components/buttons/IconButton';
-import { CopyableTimestamp } from '@/components/data-display/CopyableTimestamp';
+import { TimestampMetadata } from '@/components/data-display/TimestampPopover';
 import { Tooltip } from '@/components/overlays/Tooltip';
-import { TimelineItemRenderer } from '@/components/timeline/TimelineItemRenderer';
 import { useToast } from '@/contexts/ToastContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { usePatchTimelineGraph, useTimelineGraph } from '@/hooks/useTimelineGraph';
 import { cn } from '@/utils/cn';
 import { getTimelineItems } from '@/utils/timelineHelpers';
-import {
-  getTimelineItemIcon,
-  timelineFilterType, getTimelineItemLabel,
-} from '@/utils/timelineMapping';
+import { getTimelineItemLabel } from '@/utils/timelineMapping';
 import { isDeletedItem, type TimelineItem } from '@/types/timeline';
-import type { PICERLStage } from '@/types/caseRunbooks';
 import type { TimelineGraphOperation } from '@/types/generated/models/TimelineGraphOperation';
 import type { TimelineGraphRead } from '@/types/generated/models/TimelineGraphRead';
-import { ArrowLeft, ArrowLeftRight, ArrowRight, Check, Clock, ClockAlert, ClockPlus, Copy, Flag, GitBranch, Group, Highlighter, IdCard, Magnet, Minus, PanelTop, Pencil, Rows3, Scan, Search, Trash, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowLeftRight, ArrowRight, Flag, GitBranch, Group, Highlighter, Magnet, Minus, PanelTop, Pencil, Rows3, Scan, Search, Trash, Trash2, X } from 'lucide-react';
 
 interface TimelineGraphViewProps {
   items: TimelineItem[];
-  selectedType?: string;
-  selectedPICERLStage?: PICERLStage;
+  matchesItem: (item: TimelineItem) => boolean;
+  searching: boolean;
   entityId: number | null;
   entityType: 'case' | 'task';
   sortBy?: 'created_at' | 'timestamp';
@@ -107,65 +105,24 @@ function GraphNodeActionButton({
   );
 }
 
-function CopyableGraphMetadataValue({ value }: { value: string }) {
-  const [isHovered, setIsHovered] = useState(false);
-  const [isCopied, setIsCopied] = useState(false);
-
-  const handleCopyValue = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation();
-    navigator.clipboard.writeText(value)
-      .then(() => {
-        setIsCopied(true);
-        setTimeout(() => setIsCopied(false), 2000);
-      })
-      .catch((error) => {
-        console.error('Failed to copy graph metadata value:', error);
-      });
-  }, [value]);
-
-  const iconClasses = cn(
-    'h-3 w-3 shrink-0 text-default-font transition-opacity',
-    { 'opacity-0': !isHovered && !isCopied, 'opacity-100': isHovered || isCopied },
-  );
-
-  const actionIcon = isCopied ? <Check className={iconClasses} /> : <Copy className={iconClasses} />;
+function SelectedItemMetadata({ item, node }: { item: TimelineItem; node: boolean }) {
+  const heading = node ? 'Selected node' : 'Selected item';
+  const author = timelineItemAuthor(item);
+  const timestamps = getItemTimestamps(item);
+  // Older graph records can carry the modification time in the audit metadata.
+  const record = item as TimelineItem & {
+    updated_at?: string;
+    modified_at?: string;
+    audit?: { updated_at?: string };
+  };
+  const modified = record.updated_at || record.modified_at || record.audit?.updated_at;
+  if (modified) timestamps.push({ label: 'Modified', value: modified, relative: false });
 
   return (
-    <button
-      type="button"
-      className="flex w-fit max-w-full items-center gap-1 rounded-sm text-left"
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
-      onClick={handleCopyValue}
-      title={`Click to copy: ${value}`}
-    >
-      <span className="min-w-0 truncate font-monospace-body text-caption text-default-font">{value}</span>
-      {actionIcon}
-    </button>
-  );
-}
-
-function GraphMetadataLabelIcon({
-  label,
-  icon,
-}: {
-  label: string;
-  icon: React.ReactNode;
-}) {
-  return (
-    <Tooltip.Root>
-      <Tooltip.Trigger asChild>
-        <span
-          aria-label={label}
-          className="inline-flex h-4 w-4 items-center justify-center text-subtext-color"
-        >
-          {icon}
-        </span>
-      </Tooltip.Trigger>
-      <Tooltip.Content side="top" align="center" sideOffset={4}>
-        {label}
-      </Tooltip.Content>
-    </Tooltip.Root>
+    <section aria-label={heading} className="max-h-[50%] flex-none overflow-y-auto border-t border-neutral-border">
+      <TimestampMetadata heading={heading} author={item.audit?.edited ? author + ' (edited)' : author}
+        timestamps={timestamps} itemId={item.id} />
+    </section>
   );
 }
 
@@ -175,21 +132,9 @@ type GraphPosition = { x: number; y: number };
 
 interface TimelineGraphNodeData extends Record<string, unknown> {
   itemId: string;
-  itemType: string;
-  itemIconType: string;
-  itemActionsReadOnly: boolean;
-  title: string;
-  subtitle: string;
-  label: string;
-  timestamp: string;
-  timestampValue: string | null;
-  createdBy: string;
-  createdAtValue: string | null;
   width?: number;
   height?: number;
   autoSize?: boolean;
-  flagged: boolean;
-  highlighted: boolean;
   item: TimelineItem;
   entityId: number | null;
   entityType: 'case' | 'task';
@@ -269,6 +214,11 @@ const PROXIMITY_CONNECT_DISTANCE = GRID_SIZE * 15;
 const COLLISION_MARGIN = GRID_SIZE * 5;
 const MAX_COLLISION_ITERATIONS = 80;
 const PROXIMITY_PREVIEW_EDGE_CLASS = 'timeline-graph-proximity-preview';
+const proximityPreviewStyle = {
+  stroke: 'rgb(var(--color-focus-border))',
+  strokeDasharray: '6 5',
+  strokeWidth: 1.75,
+} satisfies React.CSSProperties;
 
 const handlePositions: Record<NodeHandle, Position> = {
   north: Position.Top,
@@ -283,7 +233,7 @@ const resizeHandleStyle = {
   borderRadius: 2,
   border: '1px solid rgb(var(--color-neutral-1000))',
   backgroundColor: 'rgb(var(--color-default-background))',
-  boxShadow: '0 0 0 1px rgb(var(--color-default-background)), 0 2px 8px rgb(var(--color-default-shadow) / 0.28)',
+  outline: '1px solid rgb(var(--color-default-background))',
   opacity: 1,
 } satisfies React.CSSProperties;
 
@@ -368,10 +318,6 @@ function getGraphItemLabel(item: TimelineItem): string {
   return getTimelineItemLabel(item.type || 'note');
 }
 
-function getGraphItemIconType(item: TimelineItem): string {
-  return isDeletedItem(item) ? item.original_type || 'note' : item.type || 'note';
-}
-
 function areGraphItemMutationActionsReadOnly(item: TimelineItem): boolean {
   return isDeletedItem(item) || isLinkedTimelineItemType(item.type);
 }
@@ -400,23 +346,12 @@ function withFloatingEdgeData(edge: TimelineGraphEdge, floating: boolean): Timel
 function getFilteredGraphState(
   nodes: TimelineFlowNode[],
   edges: TimelineGraphEdge[],
-  selectedType?: string,
-  selectedPICERLStage?: PICERLStage,
+  matchesItem: (item: TimelineItem) => boolean,
 ): { nodes: TimelineFlowNode[]; edges: TimelineGraphEdge[] } {
-  const hiddenNodeIds = new Set(
-    nodes.flatMap((node) => {
-      if (node.type !== 'timelineItem') {
-        return [];
-      }
-      if (selectedType && timelineFilterType(node.data.itemType) !== selectedType) {
-        return [node.id];
-      }
-      if (selectedPICERLStage && (node.data.item as any).picerl_stage !== selectedPICERLStage) {
-        return [node.id];
-      }
-      return [];
-    }),
-  );
+  const hiddenNodeIds = new Set(nodes.flatMap((node) =>
+    node.type === 'timelineItem' && !matchesItem(node.data.item)
+      ? [node.id] : [],
+  ));
 
   return {
     nodes: nodes.map((node) => (
@@ -794,9 +729,10 @@ function getRectDistance(first: ProximityRect, second: ProximityRect): number {
 }
 
 function getGraphNodeProximityRect(node: TimelineFlowNode, nodeById: Map<string, TimelineFlowNode>): ProximityRect {
-  const position = getNodeAbsolutePosition(node, nodeById);
-  const size = getNodeSize(node);
+  return proximityRect(getNodeAbsolutePosition(node, nodeById), getNodeSize(node));
+}
 
+function proximityRect(position: GraphPosition, size: { width: number; height: number }): ProximityRect {
   return {
     left: position.x,
     right: position.x + size.width,
@@ -867,7 +803,7 @@ function getClosestGraphProximityEdge(
   };
 }
 
-type InternalTimelineGraphNode = ReturnType<typeof useInternalNode<TimelineFlowNode>>;
+type InternalTimelineGraphNode = ReturnType<typeof useInternalNode>;
 
 function getInternalNodeSize(node: NonNullable<InternalTimelineGraphNode>): { width: number; height: number } {
   return {
@@ -876,39 +812,25 @@ function getInternalNodeSize(node: NonNullable<InternalTimelineGraphNode>): { wi
   };
 }
 
-function getSimpleFloatingEdgePoint(
-  sourceNode: NonNullable<InternalTimelineGraphNode>,
-  targetNode: NonNullable<InternalTimelineGraphNode>,
-): { x: number; y: number; position: Position } {
-  const sourceSize = getInternalNodeSize(sourceNode);
-  const targetSize = getInternalNodeSize(targetNode);
-  const sourcePosition = sourceNode.internals.positionAbsolute;
-  const targetPosition = targetNode.internals.positionAbsolute;
-  const sourceCenterX = sourcePosition.x + sourceSize.width / 2;
-  const sourceCenterY = sourcePosition.y + sourceSize.height / 2;
-  const targetCenterX = targetPosition.x + targetSize.width / 2;
-  const targetCenterY = targetPosition.y + targetSize.height / 2;
-  const deltaX = targetCenterX - sourceCenterX;
-  const deltaY = targetCenterY - sourceCenterY;
-
-  if (Math.abs(deltaX) > Math.abs(deltaY)) {
-    return deltaX > 0
-      ? { x: sourcePosition.x + sourceSize.width, y: sourceCenterY, position: Position.Right }
-      : { x: sourcePosition.x, y: sourceCenterY, position: Position.Left };
-  }
-
-  return deltaY > 0
-    ? { x: sourceCenterX, y: sourcePosition.y + sourceSize.height, position: Position.Bottom }
-    : { x: sourceCenterX, y: sourcePosition.y, position: Position.Top };
+function floatingEdgePath(source: ProximityRect, target: ProximityRect) {
+  const dx = target.centerX - source.centerX;
+  const dy = target.centerY - source.centerY;
+  const horizontal = Math.abs(dx) >= Math.abs(dy);
+  return getSmoothStepPath({
+    sourceX: horizontal ? (dx > 0 ? source.right : source.left) : source.centerX,
+    sourceY: horizontal ? source.centerY : (dy > 0 ? source.bottom : source.top),
+    sourcePosition: horizontal ? (dx > 0 ? Position.Right : Position.Left) : (dy > 0 ? Position.Bottom : Position.Top),
+    targetX: horizontal ? (dx > 0 ? target.left : target.right) : target.centerX,
+    targetY: horizontal ? target.centerY : (dy > 0 ? target.top : target.bottom),
+    targetPosition: horizontal ? (dx > 0 ? Position.Left : Position.Right) : (dy > 0 ? Position.Top : Position.Bottom),
+  });
 }
 
-const neutralNodeClasses = 'border-neutral-border text-default-font shadow-none';
-const highlightedNodeClasses = 'border-accent-1-primary shadow-[0_0_34px_rgb(var(--color-accent-1-primary,var(--color-accent-1-primary-blush))/0.28)] ring-2 ring-accent-1-primary/50';
-const flaggedNodeClasses = 'border-error-600 shadow-[0_0_34px_rgb(var(--color-error-600,var(--color-accent-2-primary-blush))/0.32)] ring-2 ring-error-600/50';
-const graphPanelChromeClasses = 'rounded-md border border-solid border-neutral-border bg-default-background/95 p-1 shadow-sm';
-const graphToggleClasses = 'flex h-8 w-8 items-center justify-center rounded-md border border-solid border-neutral-border bg-default-background text-default-font transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-border aria-[pressed=false]:hover:bg-neutral-100 aria-pressed:border-brand-primary aria-pressed:bg-brand-primary aria-pressed:text-[color:var(--on-brand-primary,rgb(10_10_10))] aria-pressed:hover:brightness-95';
+const graphPanelChromeClasses = 'rounded-md border border-solid border-neutral-border bg-neutral-50 p-1';
+const graphToggleClasses = 'flex h-8 w-8 items-center justify-center rounded-md border border-solid border-neutral-border bg-neutral-50 text-default-font transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-border aria-[pressed=false]:hover:bg-neutral-100 aria-pressed:border-brand-primary aria-pressed:bg-brand-primary aria-pressed:text-[color:var(--on-brand-primary,rgb(10_10_10))] aria-pressed:hover:brightness-95';
 const graphThemeStyle = {
-  '--xy-controls-box-shadow': '2px 2px 0px 0px rgb(var(--color-default-shadow))',
+  '--xy-controls-box-shadow': 'none',
+  '--xy-node-boxshadow-hover': 'none',
   '--xy-controls-button-background-color': 'rgb(var(--color-neutral-50))',
   '--xy-controls-button-background-color-hover': 'rgb(var(--color-neutral-100))',
   '--xy-controls-button-border-color': 'rgb(var(--color-neutral-border))',
@@ -936,24 +858,6 @@ type TimelineGraphActions = {
 };
 
 const TimelineGraphActionsContext = React.createContext<TimelineGraphActions | null>(null);
-
-function getTimestamp(item: TimelineItem, sortBy: 'created_at' | 'timestamp'): string | null {
-  return sortBy === 'timestamp'
-    ? ((item as any).timestamp || item.created_at || null)
-    : (item.created_at || (item as any).timestamp || null);
-}
-
-function formatTimestamp(item: TimelineItem, sortBy: 'created_at' | 'timestamp'): string {
-  const value = getTimestamp(item, sortBy);
-  if (!value) return 'No timestamp';
-
-  return new Date(value).toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
 
 function getNodeTitle(item: TimelineItem): string {
   if (isDeletedItem(item)) {
@@ -994,7 +898,6 @@ function getAutoNodeFallbackSize(item: TimelineItem): { width: number; height: n
   const itemAny = item as Record<string, unknown>;
   const titleLength = getNodeTitle(item).length;
   const subtitleLength = getNodeSubtitle(item).length;
-  const descriptionLength = (item.description || '').length;
   const textFieldLengths = Object.entries(itemAny)
     .filter(([key, value]) => (
       typeof value === 'string' &&
@@ -1047,26 +950,12 @@ function buildNodeData(
   width?: number,
   height?: number,
 ): TimelineGraphNodeData {
-  const modifiedAt = (item as any).updated_at || (item as any).modified_at || (item as any).audit?.updated_at || null;
-  const timestampValue = (item as any).timestamp || null;
   const fallbackSize = getAutoNodeFallbackSize(item);
 
   return {
     itemId: item.id || '',
-    itemType: item.type || 'note',
-    itemIconType: getGraphItemIconType(item),
-    itemActionsReadOnly: areGraphItemMutationActionsReadOnly(item),
-    title: getNodeTitle(item),
-    subtitle: getNodeSubtitle(item),
-    label: getGraphItemLabel(item),
-    timestamp: formatTimestamp(item, sortBy),
-    timestampValue,
-    createdBy: isDeletedItem(item) ? item.deleted_by || 'System' : item.created_by || 'System',
-    createdAtValue: item.created_at || null,
     width: width ?? fallbackSize.width,
     height: height ?? fallbackSize.height,
-    flagged: item.flagged === true,
-    highlighted: item.highlighted === true,
     item,
     entityId,
     entityType,
@@ -1335,19 +1224,13 @@ function isConflictError(error: unknown): boolean {
 function getMiniMapColor(node: TimelineFlowNode): string {
   if (node.type === 'timelineItem') {
     if (node.data.hiddenByFilter) return 'rgb(var(--color-neutral-400))';
-    if (node.data.flagged) return 'rgb(var(--color-error-600, var(--color-accent-2-primary-blush)))';
-    if (node.data.highlighted) return 'rgb(var(--color-accent-1-primary, var(--color-accent-1-primary-blush)))';
+    if (node.data.item.flagged) return 'rgb(var(--color-error-600, var(--color-accent-2-primary-blush)))';
+    if (node.data.item.highlighted) return 'rgb(var(--color-accent-1-primary, var(--color-accent-1-primary-blush)))';
   }
   return 'rgb(var(--color-neutral-500))';
 }
 
-function GraphNodePreviewScroller({
-  children,
-  isCompactCardPreview,
-}: {
-  children: React.ReactNode;
-  isCompactCardPreview: boolean;
-}) {
+function GraphNodePreviewScroller({ children }: { children: React.ReactNode }) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const [isScrollable, setIsScrollable] = useState(false);
 
@@ -1380,11 +1263,10 @@ function GraphNodePreviewScroller({
 
   return (
     <div
-      ref={scrollerRef}
+      ref={scrollerRef} data-graph-body
       className={cn(
         'nodrag flex min-h-0 grow flex-col overflow-auto',
         isScrollable && 'nowheel',
-        isCompactCardPreview ? 'p-0' : 'p-2',
       )}
     >
       {children}
@@ -1400,7 +1282,6 @@ function TimelineGraphNodeCard({ id, data, selected, isConnectable, width, heigh
   NodeProps<TimelineGraphNode>, 'id' | 'data' | 'width' | 'height'
 > & { selected?: boolean; isConnectable?: boolean; dragPreview?: boolean }) {
   const { resolvedTheme } = useTheme();
-  const Icon = getTimelineItemIcon(data.itemIconType || 'note');
   const graphActions = React.useContext(TimelineGraphActionsContext);
   const isAutoSize = dragPreview || data.autoSize === true;
   const contentRef = useRef<HTMLDivElement>(null);
@@ -1423,17 +1304,9 @@ function TimelineGraphNodeCard({ id, data, selected, isConnectable, width, heigh
     setDetailChoice({ key: detailKey, value });
     storeTimelineDetail(detailKey, value);
   }
-  const isCompactCardPreview = detail === 'compact' || data.itemType !== 'note';
   const connectorsVisible = graphActions?.connectorsVisible === true;
   const hiddenByFilter = data.hiddenByFilter === true;
-  const showItemMutationActions = !data.itemActionsReadOnly;
-  const onEditItem = graphActions?.onEditItem;
-  const hasItemMutationActions = showItemMutationActions && Boolean(
-    graphActions?.onFlagItem ||
-    graphActions?.onHighlightItem ||
-    graphActions?.onDeleteItem ||
-    onEditItem,
-  );
+  const editable = !areGraphItemMutationActionsReadOnly(data.item);
   const connectorClassName = resolvedTheme === 'light'
     ? cn('!h-3.5 !w-3.5 !border !border-solid !border-neutral-1000 !bg-default-background transition-opacity group-hover/graph-node:opacity-100', connectorsVisible ? 'opacity-100' : 'opacity-0')
     : cn('!h-3.5 !w-3.5 !border !border-solid !border-brand-primary !bg-default-background transition-opacity group-hover/graph-node:opacity-100', connectorsVisible ? 'opacity-100' : 'opacity-0');
@@ -1451,15 +1324,72 @@ function TimelineGraphNodeCard({ id, data, selected, isConnectable, width, heigh
   return (
     <div
       className={cn(
-        'group/graph-node relative overflow-visible rounded-md border border-solid bg-neutral-0 text-left transition-shadow',
+        'group/graph-node relative overflow-visible bg-default-background text-left',
         hiddenByFilter && 'opacity-35 grayscale',
-        neutralNodeClasses,
         selected && 'outline outline-2 outline-offset-2 outline-focus-border',
-        data.highlighted && highlightedNodeClasses,
-        data.flagged && flaggedNodeClasses,
+        timelineItemStatusClass(data.item),
       )}
       style={nodeStyle}
     >
+      <TimelineEntryCard
+        item={data.item} size={detail} entityId={data.entityId} entityType={data.entityType}
+        sortBy={data.sortBy} resolveLinkTemplates={!dragPreview}
+        embed={{
+          className: styles.nodeCard,
+          controlsClassName: 'nodrag nopan',
+          layout: (header, body) => (
+            <div ref={contentRef} className={cn('flex w-full flex-col', !isAutoSize && 'h-full')}
+              style={isAutoSize ? { maxHeight: AUTO_NODE_MAX_HEIGHT - 2 } : undefined}>
+              {header}
+              <GraphNodePreviewScroller>{body}</GraphNodePreviewScroller>
+            </div>
+          ),
+        }}
+        menu={<>
+          <div
+            role="group"
+            aria-label="Node display" data-graph-controls
+            className="flex items-center gap-0.5"
+            onClick={event => event.stopPropagation()}
+          >
+            <ToggleGroup variant="compact-button" labelDisplay="tooltip" value={detail} onValueChange={changeDetail}>
+              <ToggleGroup.Item value="compact" icon={<Rows3 />} aria-label="Compact" tooltip="Compact detail">Compact</ToggleGroup.Item>
+              <ToggleGroup.Item value="full" icon={<PanelTop />} aria-label="Full" tooltip="Full detail">Full</ToggleGroup.Item>
+            </ToggleGroup>
+            <span className="flex items-center">
+              <Tooltip.Provider>
+                <Tooltip.Root>
+                  <Tooltip.Trigger asChild>
+                    <IconButton
+                      aria-label="Fit to content"
+                      aria-disabled={isAutoSize}
+                      className={cn('h-7 w-7', isAutoSize && 'cursor-default opacity-50')}
+                      icon={<Scan />}
+                      onClick={() => { if (!isAutoSize) graphActions?.onFitNode(id); }}
+                    />
+                  </Tooltip.Trigger>
+                  <Tooltip.Content side="top">{isAutoSize ? 'Already fit to content' : 'Fit to content'}</Tooltip.Content>
+                </Tooltip.Root>
+              </Tooltip.Provider>
+            </span>
+          </div>
+          <TimelineEntryMenu label={`Actions for ${getGraphItemLabel(data.item)}`}>
+            {graphActions?.onSelectItem && <DropdownMenu.DropdownItem label="Find in Timeline" icon={<Search />}
+              onSelect={() => graphActions.onSelectItem?.(data.itemId)} />}
+            {editable && graphActions?.onFlagItem && <DropdownMenu.DropdownItem label={data.item.flagged ? 'Unflag' : 'Flag'}
+              icon={<Flag />} onSelect={() => graphActions.onFlagItem?.(data.itemId)} />}
+            {editable && graphActions?.onHighlightItem && <DropdownMenu.DropdownItem label={data.item.highlighted ? 'Remove highlight' : 'Highlight'}
+              icon={<Highlighter />} onSelect={() => graphActions.onHighlightItem?.(data.itemId)} />}
+            {editable && graphActions?.onEditItem && <DropdownMenu.DropdownItem label="Edit" icon={<Pencil />}
+              onSelect={() => graphActions.onEditItem?.(data.itemId)} />}
+            <DropdownMenu.DropdownItem label="Remove from Graph" icon={<X />}
+              onSelect={() => graphActions?.onRemoveNode(id)} />
+            {editable && graphActions?.onDeleteItem && <DropdownMenu.DropdownItem label="Delete timeline item"
+              icon={<Trash />} onSelect={() => graphActions.onDeleteItem?.(data.itemId)} />}
+          </TimelineEntryMenu>
+        </>}
+      />
+      {/* Keep resize and connection handles above the positioned card. */}
       {!dragPreview && (<>
         <NodeResizer
           isVisible={selected}
@@ -1489,149 +1419,24 @@ function TimelineGraphNodeCard({ id, data, selected, isConnectable, width, heigh
           </React.Fragment>
         ))}
       </>)}
-      <div ref={contentRef} className={cn('flex w-full flex-col items-start gap-3 px-4 py-3', !isAutoSize && 'h-full')}
-        style={isAutoSize ? { maxHeight: AUTO_NODE_MAX_HEIGHT - 2 } : undefined}>
-        <div className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1">
-          <div className="flex min-w-0 items-center gap-2">
-            <Icon className={cn(
-              'h-4 w-4 shrink-0 text-subtext-color',
-              data.highlighted && (resolvedTheme === 'dark' ? 'text-accent-1-primary' : 'text-accent-1-900'),
-              data.flagged && (resolvedTheme === 'dark' ? 'text-error-400' : 'text-error-700'),
-            )} />
-            <span className="truncate text-caption-bold font-caption-bold uppercase text-default-font" title={data.label}>{data.label}</span>
-          </div>
-          <div
-            role="group"
-            aria-label="Node display"
-            className="nodrag nopan flex items-center rounded-md border border-neutral-border bg-default-background"
-            onClick={event => event.stopPropagation()}
-          >
-            <ToggleGroup variant="compact-button" labelDisplay="tooltip" value={detail} onValueChange={changeDetail}>
-              <ToggleGroup.Item value="compact" icon={<Rows3 />} aria-label="Compact" tooltip="Compact detail">Compact</ToggleGroup.Item>
-              <ToggleGroup.Item value="full" icon={<PanelTop />} aria-label="Full" tooltip="Full detail">Full</ToggleGroup.Item>
-            </ToggleGroup>
-            <span className="flex items-center border-l border-neutral-border px-0.5">
-              <Tooltip.Provider>
-                <Tooltip.Root>
-                  <Tooltip.Trigger asChild>
-                    <IconButton
-                      aria-label="Fit to content"
-                      aria-disabled={isAutoSize}
-                      className={cn('h-7 w-7', isAutoSize && 'cursor-default opacity-50')}
-                      icon={<Scan />}
-                      onClick={() => { if (!isAutoSize) graphActions?.onFitNode(id); }}
-                    />
-                  </Tooltip.Trigger>
-                  <Tooltip.Content side="top">{isAutoSize ? 'Already fit to content' : 'Fit to content'}</Tooltip.Content>
-                </Tooltip.Root>
-              </Tooltip.Provider>
-            </span>
-          </div>
-          {data.timestampValue || data.createdAtValue ? (
-            <CopyableTimestamp
-              value={data.timestampValue || data.createdAtValue}
-              showFull
-              variant="default-right"
-              className="nodrag nopan col-span-2 w-fit max-w-full flex-wrap"
-            />
-          ) : (
-            <span className="col-span-2 text-caption font-caption text-subtext-color">{data.timestamp}</span>
-          )}
-        </div>
-        <div className="flex min-h-0 w-full grow flex-col overflow-hidden rounded-md border border-solid border-neutral-border bg-default-background/70">
-          {isDeletedItem(data.item) ? (
-            <div aria-label="Deleted timeline item" className="w-full overflow-auto p-2">
-              <DeletedTimelineItem item={data.item} variant={detail} />
-            </div>
-          ) : (
-            <GraphNodePreviewScroller isCompactCardPreview={isCompactCardPreview}>
-              <div className={cn("w-full shrink-0", timelineItemStatusClass(data))} style={{ zoom: 0.78 }}>
-                <TimelineItemRenderer
-                  item={data.item}
-                  index={0}
-                  total={1}
-                  entityId={data.entityId}
-                  entityType={data.entityType}
-                  sortBy={data.sortBy}
-                  variant={detail}
-                  compactPreview
-                  bodyOnly
-                  hideReplies
-                />
-              </div>
-            </GraphNodePreviewScroller>
-          )}
-        </div>
-        <div className="mt-auto flex w-full items-end justify-between gap-3 text-caption font-caption text-subtext-color">
-          <span className="min-w-0 truncate">{data.createdBy}</span>
-          <Tooltip.Provider>
-            <div className="nodrag nopan flex items-center justify-end gap-1 opacity-0 transition-opacity group-hover/graph-node:opacity-100 group-focus-within/graph-node:opacity-100">
-              {showItemMutationActions && graphActions?.onFlagItem ? (
-                <GraphNodeActionButton
-                  label={data.flagged ? 'Unflag' : 'Flag'}
-                  icon={<Flag />}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    graphActions.onFlagItem?.(data.itemId);
-                  }}
-                />
-              ) : null}
-              {showItemMutationActions && graphActions?.onHighlightItem ? (
-                <GraphNodeActionButton
-                  label={data.highlighted ? 'Remove Highlight' : 'Highlight'}
-                  icon={<Highlighter />}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    graphActions.onHighlightItem?.(data.itemId);
-                  }}
-                />
-              ) : null}
-              {showItemMutationActions && graphActions?.onDeleteItem ? (
-                <GraphNodeActionButton
-                  label="Delete"
-                  icon={<Trash />}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    graphActions.onDeleteItem?.(data.itemId);
-                  }}
-                />
-              ) : null}
-              {showItemMutationActions && onEditItem ? (
-                <GraphNodeActionButton
-                  label="Edit"
-                  icon={<Pencil />}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onEditItem(data.itemId);
-                  }}
-                />
-              ) : null}
-              {hasItemMutationActions ? <div className="mx-1 h-4 w-px bg-neutral-border" /> : null}
-              {graphActions?.onSelectItem ? (
-                <GraphNodeActionButton
-                  label="Find in Timeline"
-                  icon={<Search />}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    graphActions.onSelectItem?.(data.itemId);
-                  }}
-                />
-              ) : null}
-              <GraphNodeActionButton
-                label="Remove from Graph"
-                icon={<X />}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  graphActions?.onRemoveNode(id);
-                }}
-              />
-            </div>
-          </Tooltip.Provider>
-        </div>
-      </div>
     </div>
   );
 }
+
+// A single button handles selection and drag. Links and other controls in the
+// shared row are inert until the item is placed on the canvas.
+const PickerRow = React.memo(function PickerRow({ item, entityId, entityType, sortBy, labelId }: {
+  item: TimelineItem;
+  entityId: TimelineGraphViewProps['entityId'];
+  entityType: TimelineGraphViewProps['entityType'];
+  sortBy: TimelineGraphViewProps['sortBy'];
+  labelId: string;
+}) {
+  return <div inert aria-hidden="true" className={timelineItemStatusClass(item)}>
+    <TimelineEntryCard item={item} size="row" entityId={entityId} entityType={entityType}
+      sortBy={sortBy} resolveLinkTemplates={false} embed={{ previewLabelId: labelId }} />
+  </div>;
+});
 
 type PickerDrag = {
   node: TimelineGraphNode;
@@ -1639,21 +1444,30 @@ type PickerDrag = {
   source: HTMLButtonElement;
   pointerId: number;
 };
-type DragFootprint = { width: number; height: number; x: number; y: number };
+type DragFootprint = GraphPosition & { width: number; height: number; path?: string };
+
+// Preview and drop must choose the same neighbor, even if a collision moves a group.
+function resolvePickerDrop(node: TimelineGraphNode, nodes: TimelineFlowNode[], proximity: boolean) {
+  const resolvedGraph = resolveNodeCollisions([...nodes, node], node.id);
+  const resolvedNode = resolvedGraph.nodes.find(candidate => candidate.id === node.id) ?? node;
+  const closestEdge = proximity ? getClosestGraphProximityEdge(resolvedNode, resolvedGraph.nodes) : null;
+  return { resolvedGraph, resolvedNode, closestEdge };
+}
 
 function isPickerDropSurface(point: GraphPosition, canvas: HTMLElement | null) {
   const target = document.elementFromPoint(point.x, point.y);
   return !!target && !!canvas?.contains(target) && !target.closest('.react-flow__panel');
 }
 
-function PickerDragPreview({ drag, previewRef, canvasRef, place, nodes }: {
+function PickerDragPreview({ drag, previewRef, canvasRef, place, nodes, proximity }: {
+  proximity: boolean;
   drag: PickerDrag;
   previewRef: React.RefObject<HTMLDivElement | null>;
   canvasRef: React.RefObject<HTMLDivElement | null>;
   place: (point: GraphPosition) => TimelineGraphNode | null;
   nodes: TimelineFlowNode[];
 }) {
-  const { zoom } = useViewport();
+  const { zoom, x, y } = useViewport();
   const floatingRef = useRef<HTMLDivElement>(null);
   const card = useMemo(() => <TimelineGraphNodeCard id={drag.node.id} data={drag.node.data} dragPreview />, [drag.node]);
   const [footprint, setFootprint] = useState<DragFootprint | null>(null);
@@ -1661,6 +1475,7 @@ function PickerDragPreview({ drag, previewRef, canvasRef, place, nodes }: {
 
   const pointer = useRef(drag.start);
   React.useLayoutEffect(() => {
+    const visibleNodes = new Map(nodes.map(n => [n.id, n]));
     let previousPlacement: TimelineGraphNode | undefined;
     const updateFootprint = () => {
       if (!previewRef.current || !isPickerDropSurface(pointer.current, canvasRef.current)) {
@@ -1676,13 +1491,22 @@ function PickerDragPreview({ drag, previewRef, canvasRef, place, nodes }: {
         && previousPlacement.position.x === node.position.x && previousPlacement.position.y === node.position.y
         && previousPlacement.measured?.width === size.width && previousPlacement.measured.height === size.height) return;
       previousPlacement = node;
-      let position = node.position;
-      if (node.parentId) {
-        // The new node is pinned, but a group can move during collision resolution.
-        const resolved = resolveNodeCollisions([...nodes, node], node.id);
-        position = getNodeAbsolutePosition(node, new Map(resolved.nodes.map(n => [n.id, n])));
+      if (!node.parentId && !proximity) {
+        setFootprint({ ...node.position, ...size });
+        return;
       }
-      setFootprint({ ...position, ...size });
+      const { resolvedGraph, resolvedNode, closestEdge } = resolvePickerDrop(node, nodes, proximity);
+      const byId = new Map(resolvedGraph.nodes.map(n => [n.id, n]));
+      const position = getNodeAbsolutePosition(resolvedNode, byId);
+      // Draw to the existing card where it is visible until drop moves it.
+      const neighbor = closestEdge && visibleNodes.get(closestEdge.source === node.id ? closestEdge.target : closestEdge.source);
+      let path: string | undefined;
+      if (neighbor && closestEdge) {
+        const existing = getGraphNodeProximityRect(neighbor, visibleNodes);
+        const staged = proximityRect(position, size);
+        path = (closestEdge.source === node.id ? floatingEdgePath(staged, existing) : floatingEdgePath(existing, staged))[0];
+      }
+      setFootprint({ ...position, ...size, path });
     };
     const move = (event: PointerEvent) => {
       if (event.pointerId !== drag.pointerId) return;
@@ -1701,7 +1525,7 @@ function PickerDragPreview({ drag, previewRef, canvasRef, place, nodes }: {
       observer.disconnect();
       drag.source.removeEventListener('pointermove', move);
     };
-  }, [drag, canvasRef, previewRef, place, nodes]);
+  }, [drag, canvasRef, previewRef, place, nodes, proximity, zoom, x, y]);
 
   return <>
     {createPortal(
@@ -1714,6 +1538,10 @@ function PickerDragPreview({ drag, previewRef, canvasRef, place, nodes }: {
       document.body,
     )}
     {footprint && <ViewportPortal>
+      {/* A staged item has no React Flow node yet. Draw in the same flow coordinates as the footprint. */}
+      {footprint.path && <svg aria-hidden="true" className="pointer-events-none absolute left-0 top-0 z-10 h-px w-px overflow-visible">
+        <path className={PROXIMITY_PREVIEW_EDGE_CLASS} d={footprint.path} fill="none" style={proximityPreviewStyle} />
+      </svg>}
       <div data-graph-drop-zone aria-hidden="true" className={cn(
         'pointer-events-none absolute z-10 rounded-md border-2 border-dashed bg-brand-primary/15',
         resolvedTheme === 'light' ? 'border-brand-800' : 'border-brand-primary',
@@ -1772,7 +1600,7 @@ function TimelineGraphGroupCard({ id, data, selected, width, height, positionAbs
   return (
     <div
       className={cn(
-        'group/graph-group relative h-full w-full rounded-md border border-dashed bg-default-background/35 p-3 text-left',
+        'group/graph-group relative h-full w-full rounded-md border border-dashed bg-default-background/35 p-4 text-left',
         isLightTheme ? 'border-neutral-500' : 'border-brand-primary/70',
         selected && 'outline outline-2 outline-offset-2 outline-focus-border',
       )}
@@ -1829,7 +1657,7 @@ function TimelineGraphGroupCard({ id, data, selected, width, height, positionAbs
         )}
       </div>
       <Tooltip.Provider>
-        <div className="nodrag nopan absolute bottom-3 right-3 flex items-center justify-end gap-1 opacity-0 transition-opacity group-hover/graph-group:opacity-100 group-focus-within/graph-group:opacity-100">
+        <div className="nodrag nopan absolute bottom-4 right-4 flex items-center justify-end gap-1 opacity-0 transition-opacity group-hover/graph-group:opacity-100 group-focus-within/graph-group:opacity-100">
           <GraphNodeActionButton
             label="Remove from Graph"
             icon={<X />}
@@ -1879,21 +1707,11 @@ function TimelineGraphEdgeView(props: EdgeProps<TimelineGraphEdge>) {
     opacity: hiddenByFilter ? 0.34 : style?.opacity,
     filter: hiddenByFilter ? 'grayscale(1)' : style?.filter,
   };
-  const floatingPoints = data?.floating && sourceNode && targetNode
-    ? {
-        source: getSimpleFloatingEdgePoint(sourceNode, targetNode),
-        target: getSimpleFloatingEdgePoint(targetNode, sourceNode),
-      }
-    : null;
-  const [edgePath, labelX, labelY] = floatingPoints
-    ? getSmoothStepPath({
-        sourceX: floatingPoints.source.x,
-        sourceY: floatingPoints.source.y,
-        sourcePosition: floatingPoints.source.position,
-        targetX: floatingPoints.target.x,
-        targetY: floatingPoints.target.y,
-        targetPosition: floatingPoints.target.position,
-      })
+  const [edgePath, labelX, labelY] = data?.floating && sourceNode && targetNode
+    ? floatingEdgePath(
+        proximityRect(sourceNode.internals.positionAbsolute, getInternalNodeSize(sourceNode)),
+        proximityRect(targetNode.internals.positionAbsolute, getInternalNodeSize(targetNode)),
+      )
     : getSmoothStepPath({
         sourceX,
         sourceY,
@@ -1961,7 +1779,7 @@ function TimelineGraphEdgeView(props: EdgeProps<TimelineGraphEdge>) {
       />
       <EdgeToolbar edgeId={id} x={labelX} y={labelY} isVisible={selected}>
         <Tooltip.Provider>
-          <div className="nodrag nopan flex items-center gap-1 rounded-md border border-solid border-neutral-border bg-default-background p-1 shadow-sm">
+          <div className={cn('nodrag nopan flex items-center gap-1', graphPanelChromeClasses)}>
             <input
               ref={labelInputRef}
               className="h-8 w-40 rounded-md border border-solid border-neutral-border bg-default-background px-2 text-caption font-caption text-default-font outline-none focus:border-brand-primary"
@@ -2026,8 +1844,8 @@ const edgeTypes: EdgeTypes = {
 
 function TimelineGraphViewInner({
   items,
-  selectedType,
-  selectedPICERLStage,
+  matchesItem,
+  searching,
   entityId,
   entityType,
   sortBy = 'timestamp',
@@ -2083,12 +1901,20 @@ function TimelineGraphViewInner({
   const timelineNodeIds = useMemo(() => new Set(nodes.flatMap((node) => (
     node.type === 'timelineItem' ? [node.id] : []
   ))), [nodes]);
-  const stagedItems = useMemo(() => allItems.filter((item) => item.id && !isDeletedItem(item) && !nodeItemIds.has(item.id)), [allItems, nodeItemIds]);
+  const pickerId = React.useId();
+  const pickerList = useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    if (pickerList.current) pickerList.current.scrollTop = 0;
+  }, [matchesItem]);
+  const availableItems = useMemo(() => allItems.filter((item) =>
+    item.id && !isDeletedItem(item) && !nodeItemIds.has(item.id),
+  ), [allItems, nodeItemIds]);
+  const stagedItems = useMemo(() => availableItems.filter(matchesItem), [availableItems, matchesItem]);
   const selectedNode = selectedNodeId ? nodes.find((node) => node.id === selectedNodeId) : null;
   const selectedEdge = selectedEdgeId ? edges.find((edge) => edge.id === selectedEdgeId) : null;
   const filteredGraphState = useMemo(
-    () => getFilteredGraphState(nodes, edges, selectedType, selectedPICERLStage),
-    [edges, nodes, selectedPICERLStage, selectedType],
+    () => getFilteredGraphState(nodes, edges, matchesItem),
+    [edges, nodes, matchesItem],
   );
   const flowEdges = useMemo(
     () => filteredGraphState.edges.map((edge) => withFloatingEdgeData(edge, graphSettings.floatingEdges)),
@@ -2100,21 +1926,11 @@ function TimelineGraphViewInner({
     }
 
     if (selectedItemId) {
-      return itemById.get(selectedItemId) ?? null;
+      return stagedItems.find(item => item.id === selectedItemId) ?? null;
     }
 
     return null;
-  }, [itemById, selectedItemId, selectedNode]);
-  const selectedItemModifiedAt = useMemo(() => {
-    if (!selectedItem) {
-      return null;
-    }
-
-    return (selectedItem as any).updated_at ||
-      (selectedItem as any).modified_at ||
-      (selectedItem as any).audit?.updated_at ||
-      null;
-  }, [selectedItem]);
+  }, [itemById, selectedItemId, selectedNode, stagedItems]);
   const connectorsVisible = proximityConnectEnabled && (isDraggingGraphNode || !!pickerDrag);
 
   selectedEdgeIdRef.current = selectedEdgeId;
@@ -2313,16 +2129,7 @@ function TimelineGraphViewInner({
     }
 
     const { nodeLookup } = store.getState();
-    const internalSize = getInternalNodeSize(internalNode as NonNullable<InternalTimelineGraphNode>);
-    const internalPosition = internalNode.internals.positionAbsolute;
-    const internalRect: ProximityRect = {
-      left: internalPosition.x,
-      right: internalPosition.x + internalSize.width,
-      top: internalPosition.y,
-      bottom: internalPosition.y + internalSize.height,
-      centerX: internalPosition.x + internalSize.width / 2,
-      centerY: internalPosition.y + internalSize.height / 2,
-    };
+    const internalRect = proximityRect(internalNode.internals.positionAbsolute, getInternalNodeSize(internalNode));
     const closestNode = Array.from(nodeLookup.values()).reduce<{
       distance: number;
       id: string | null;
@@ -2333,17 +2140,7 @@ function TimelineGraphViewInner({
         return closest;
       }
 
-      const candidateWidth = candidate.measured.width ?? candidate.width ?? NODE_WIDTH;
-      const candidateHeight = candidate.measured.height ?? candidate.height ?? NODE_HEIGHT;
-      const candidatePosition = candidate.internals.positionAbsolute;
-      const candidateRect: ProximityRect = {
-        left: candidatePosition.x,
-        right: candidatePosition.x + candidateWidth,
-        top: candidatePosition.y,
-        bottom: candidatePosition.y + candidateHeight,
-        centerX: candidatePosition.x + candidateWidth / 2,
-        centerY: candidatePosition.y + candidateHeight / 2,
-      };
+      const candidateRect = proximityRect(candidate.internals.positionAbsolute, getInternalNodeSize(candidate));
       const distance = getRectDistance(candidateRect, internalRect);
 
       if (distance < closest.distance && distance < PROXIMITY_CONNECT_DISTANCE) {
@@ -2394,12 +2191,8 @@ function TimelineGraphViewInner({
         className: PROXIMITY_PREVIEW_EDGE_CLASS,
         selectable: false,
         data: { marker: 'none', floating: true },
-          ...getEdgeMarkerProps('none'),
-        style: {
-          stroke: 'rgb(var(--color-focus-border))',
-          strokeDasharray: '6 5',
-          strokeWidth: 1.75,
-        },
+        ...getEdgeMarkerProps('none'),
+        style: proximityPreviewStyle,
       } satisfies TimelineGraphEdge];
     });
   }, [getClosestProximityEdge, proximityConnectEnabled, setEdges]);
@@ -2434,11 +2227,7 @@ function TimelineGraphViewInner({
     if (!graphNode || !itemById.has(graphNode.data.itemId) || nodeItemIds.has(graphNode.data.itemId)) return;
 
     storeTimelineDetail(nodeDetailStorageKey(graphNode.data, graphNode.id), 'full');
-    const resolvedGraph = resolveNodeCollisions([...nodes, graphNode], graphNode.id);
-    const resolvedNode = resolvedGraph.nodes.find((currentNode) => currentNode.id === graphNode.id) ?? graphNode;
-    const closestEdge = proximityConnectEnabled && resolvedNode.type === 'timelineItem'
-      ? getClosestGraphProximityEdge(resolvedNode, resolvedGraph.nodes)
-      : null;
+    const { resolvedGraph, resolvedNode, closestEdge } = resolvePickerDrop(graphNode, nodes, proximityConnectEnabled);
     const newEdgeId = closestEdge && !hasEdgeBetween(edges, closestEdge.source, closestEdge.target) ? createEdgeId() : null;
 
     setNodes(resolvedGraph.nodes);
@@ -2916,140 +2705,87 @@ function TimelineGraphViewInner({
   ]);
 
   return (
-    <div ref={graphContainerRef} className="flex h-full min-h-0 w-full overflow-hidden border border-solid border-neutral-border bg-default-background">
+    <div ref={graphContainerRef} className="flex h-full min-h-0 w-full overflow-hidden bg-default-background">
       <aside
-        className="relative flex min-h-0 flex-none flex-col border-r border-solid border-neutral-border mobile:!w-60"
+        className="relative flex min-h-0 flex-none flex-col mobile:!w-60"
         style={{ width: graphLayout.itemsPaneWidth }}
       >
-        <div className="flex flex-col gap-1 border-b border-solid border-neutral-border px-4 py-3">
-          <span className="text-heading-3 font-heading-3 text-default-font">Timeline items</span>
-          <span className="text-caption font-caption text-subtext-color">{stagedItems.length} available</span>
+        <div className="flex flex-col gap-2 border-b border-solid border-neutral-border px-3 py-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+            <span className="text-heading-3 font-heading-3 text-default-font">Timeline items</span>
+            <span aria-live="polite" className="text-caption font-caption text-subtext-color">{stagedItems.length} available</span>
+          </div>
         </div>
-        <div role="group" aria-label="Available timeline items" className="flex min-h-0 grow flex-col gap-2 overflow-y-auto p-3">
+        <div ref={pickerList} role="group" aria-label="Available timeline items" className="flex min-h-0 grow flex-col overflow-y-auto">
           {stagedItems.length > 0 ? stagedItems.map((item) => {
-            const type = item.type || 'note';
-            const Icon = getTimelineItemIcon(type);
-            const { summary, note } = getTimelineItemPreview(item);
+            const labelId = `${pickerId}-${item.id}`;
             return (
-              <button
-                type="button"
-                key={item.id}
-                draggable={false}
-                aria-pressed={selectedItemId === item.id}
-                className={cn(
-                  'flex w-full min-w-0 shrink-0 cursor-grab touch-pan-y select-none flex-col items-stretch gap-1 rounded-md border border-neutral-border bg-neutral-0 px-3 py-2 text-left hover:bg-neutral-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-border active:cursor-grabbing',
-                  timelineItemStatusClass(item),
-                  selectedItemId === item.id && 'border-focus-border ring-1 ring-focus-border',
-                )}
-                onClick={(event) => {
-                  if (event.detail > 0 && suppressPickerClick.current) return;
-                  setSelectedNodeId(null);
-                  setSelectedNodeIds([]);
-                  setSelectedEdgeId(null);
-                  setSelectedItemId(item.id || null);
-                }}
-                onPointerDown={(event) => {
-                  if (!event.isPrimary || event.button !== 0 || pickerPress.current) return;
-                  suppressPickerClick.current = false;
-                  pickerPress.current = { pointerId: event.pointerId, start: { x: event.clientX, y: event.clientY } };
-                  event.currentTarget.setPointerCapture(event.pointerId);
-                }}
-                onPointerMove={(event) => {
-                  const press = pickerPress.current;
-                  if (!press || press.pointerId !== event.pointerId || suppressPickerClick.current) return;
-                  if (Math.hypot(event.clientX - press.start.x, event.clientY - press.start.y) < 5) return;
-                  suppressPickerClick.current = true;
-                  const drag = {
-                    node: buildNode(item, DEFAULT_NODE_POSITION, sortBy, entityId, entityType),
-                    start: { x: event.clientX, y: event.clientY },
-                    source: event.currentTarget,
-                    pointerId: event.pointerId,
-                  };
-                  // Mount and measure the full card before even a fast pointer release.
-                  flushSync(() => {
-                    setFitInitialViewport(false);
-                    setPickerDrag(drag);
-                  });
-                }}
-                onPointerUp={(event) => {
-                  if (pickerPress.current?.pointerId !== event.pointerId) return;
-                  pickerPress.current = null;
-                  if (pickerDrag) {
-                    dropPickerItem({ x: event.clientX, y: event.clientY });
+              <div key={item.id} className={styles.pickerItem}>
+                <PickerRow item={item} entityId={entityId} entityType={entityType} sortBy={sortBy} labelId={labelId} />
+                <button
+                  type="button"
+                  draggable={false}
+                  aria-labelledby={labelId}
+                  aria-pressed={selectedItemId === item.id}
+                  className={styles.pick}
+                  onClick={(event) => {
+                    if (event.detail > 0 && suppressPickerClick.current) return;
+                    setSelectedNodeId(null);
+                    setSelectedNodeIds([]);
+                    setSelectedEdgeId(null);
+                    setSelectedItemId(item.id || null);
+                  }}
+                  onPointerDown={(event) => {
+                    if (!event.isPrimary || event.button !== 0 || pickerPress.current) return;
+                    suppressPickerClick.current = false;
+                    pickerPress.current = { pointerId: event.pointerId, start: { x: event.clientX, y: event.clientY } };
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                  }}
+                  onPointerMove={(event) => {
+                    const press = pickerPress.current;
+                    if (!press || press.pointerId !== event.pointerId || suppressPickerClick.current) return;
+                    if (Math.hypot(event.clientX - press.start.x, event.clientY - press.start.y) < 5) return;
+                    suppressPickerClick.current = true;
+                    const drag = {
+                      node: buildNode(item, DEFAULT_NODE_POSITION, sortBy, entityId, entityType),
+                      start: { x: event.clientX, y: event.clientY },
+                      source: event.currentTarget,
+                      pointerId: event.pointerId,
+                    };
+                    // Mount and measure the full card before even a fast pointer release.
+                    flushSync(() => {
+                      setFitInitialViewport(false);
+                      setPickerDrag(drag);
+                    });
+                  }}
+                  onPointerUp={(event) => {
+                    if (pickerPress.current?.pointerId !== event.pointerId) return;
+                    pickerPress.current = null;
+                    if (pickerDrag) {
+                      dropPickerItem({ x: event.clientX, y: event.clientY });
+                      setPickerDrag(null);
+                    }
+                  }}
+                  onLostPointerCapture={(event) => {
+                    if (pickerPress.current?.pointerId !== event.pointerId) return;
+                    pickerPress.current = null;
                     setPickerDrag(null);
-                  }
-                }}
-                onLostPointerCapture={(event) => {
-                  if (pickerPress.current?.pointerId !== event.pointerId) return;
-                  pickerPress.current = null;
-                  setPickerDrag(null);
-                }}
-              >
-                <span className="flex items-center gap-1.5 text-caption font-caption text-subtext-color">
-                  <Icon size={14} aria-hidden="true" />
-                  {getTimelineItemLabel(type)}
-                  <TimelineStatusIndicators flagged={item.flagged} highlighted={item.highlighted} />
-                </span>
-                <span className="line-clamp-2 break-words text-body-bold font-body-bold text-default-font">{summary}</span>
-                {note && <span className="truncate text-caption font-caption text-subtext-color" title={note}>{note}</span>}
-              </button>
+                  }}
+                />
+              </div>
             );
           }) : (
-            <div className="flex min-h-[160px] items-center justify-center rounded-md border border-dashed border-neutral-border px-4 text-center">
-              <span className="text-body font-body text-subtext-color">All timeline items are on the graph</span>
+            <div className="flex min-h-[160px] items-center justify-center px-4 text-center">
+              <span className="text-body font-body text-subtext-color">
+                {!availableItems.length ? 'All timeline items are on the graph'
+                  : searching ? 'No matching timeline items' : 'No available items match these filters'}
+              </span>
             </div>
           )}
         </div>
-        {selectedItem ? (
-          <Tooltip.Provider>
-            <div className="flex flex-none flex-col gap-2 border-t border-solid border-neutral-border px-3 py-3">
-              <span className="text-caption-bold font-caption-bold uppercase text-subtext-color">
-                {selectedNode?.type === 'timelineItem' ? 'Selected node' : 'Selected item'}
-              </span>
-              <div className="grid grid-cols-[auto,minmax(0,1fr)] gap-x-2 gap-y-1 text-caption font-caption text-subtext-color">
-                <GraphMetadataLabelIcon label="Timeline ID" icon={<IdCard className="h-3.5 w-3.5" />} />
-                {selectedItem.id ? (
-                  <CopyableGraphMetadataValue value={selectedItem.id} />
-                ) : (
-                  <span>Not recorded</span>
-                )}
-                <GraphMetadataLabelIcon label="Timestamp" icon={<Clock className="h-3.5 w-3.5" />} />
-                {(selectedItem as any).timestamp ? (
-                  <CopyableTimestamp
-                    value={(selectedItem as any).timestamp || null}
-                    showFull={false}
-                    variant="default-right"
-                    className="min-w-0"
-                  />
-                ) : (
-                  <span>Not recorded</span>
-                )}
-                <GraphMetadataLabelIcon label="Created At" icon={<ClockPlus className="h-3.5 w-3.5" />} />
-                {selectedItem.created_at ? (
-                  <CopyableTimestamp
-                    value={selectedItem.created_at || null}
-                    showFull={false}
-                    variant="default-right"
-                    className="min-w-0"
-                  />
-                ) : (
-                  <span>Not recorded</span>
-                )}
-                <GraphMetadataLabelIcon label="Modified At" icon={<ClockAlert className="h-3.5 w-3.5" />} />
-                {selectedItemModifiedAt ? (
-                  <CopyableTimestamp
-                    value={selectedItemModifiedAt}
-                    showFull={false}
-                    variant="default-right"
-                    className="min-w-0"
-                  />
-                ) : (
-                  <span>Not recorded</span>
-                )}
-              </div>
-            </div>
-          </Tooltip.Provider>
-        ) : null}
+        {selectedItem && (
+          <SelectedItemMetadata key={selectedItem.id} item={selectedItem} node={selectedNode?.type === 'timelineItem'} />
+        )}
         <div
           role="separator"
           aria-label="Resize timeline items pane"
@@ -3112,7 +2848,7 @@ function TimelineGraphViewInner({
               } as React.CSSProperties}
             >
               {pickerDrag && <PickerDragPreview drag={pickerDrag} previewRef={dragPreviewRef} canvasRef={canvasRef}
-                place={getPickerPlacement} nodes={nodes} />}
+                place={getPickerPlacement} nodes={nodes} proximity={proximityConnectEnabled} />}
               <Background variant={BackgroundVariant.Dots} gap={GRID_SIZE} size={1.4} color="rgb(var(--color-subtext-color) / 0.3)" />
               <Controls
                 position="top-left"
@@ -3162,7 +2898,7 @@ function TimelineGraphViewInner({
                   type="button"
                   aria-label="Group selected nodes"
                   title="Group selected nodes"
-                  className="flex h-8 w-8 items-center justify-center rounded-md border border-solid border-neutral-border bg-default-background text-default-font transition-colors hover:bg-neutral-100 disabled:cursor-default disabled:opacity-50"
+                  className="flex h-8 w-8 items-center justify-center rounded-md border border-solid border-neutral-border bg-neutral-50 text-default-font transition-colors hover:bg-neutral-100 disabled:cursor-default disabled:opacity-50"
                   disabled={selectedNodeIds.length < 2}
                   onClick={handleGroupSelectedNodes}
                 >
@@ -3182,7 +2918,7 @@ function TimelineGraphViewInner({
 
         {selectedEdge ? (
           <section
-            className="relative flex flex-none flex-col gap-4 overflow-hidden border-t border-solid border-neutral-border p-4 mobile:!h-96"
+            className="relative flex flex-none flex-col gap-4 overflow-hidden p-4 mobile:!h-96"
             style={{ height: graphLayout.detailPaneHeight }}
           >
             <div

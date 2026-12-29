@@ -183,7 +183,7 @@ export function CaseTaskEditForm({ initialData, type }: CaseTaskEditFormProps) {
               onAssignToMe={() => setFormData(prev => ({ ...prev, assignee: user?.username || null }))}
               onAssignToUser={(username) => setFormData(prev => ({ ...prev, assignee: username }))}
               className="w-full"
-              dropdownClassName="shadow-none w-[var(--radix-dropdown-menu-trigger-width)]"
+              dropdownClassName="w-[var(--radix-dropdown-menu-trigger-width)]"
             />
           </div>
 

@@ -2,6 +2,92 @@
   container-type: inline-size;
 }
 
+.summary {
+  container: entity-summary / inline-size;
+}
+
+/* Mirror the entry header inset, including its 1px frame and 24px icon slot. */
+.summaryHeader,
+.summary .preview {
+  padding-inline: calc(.75rem + 1px);
+}
+
+.summaryHeader {
+  @apply flex min-h-7 min-w-0 flex-wrap items-center gap-x-4 gap-y-1;
+  padding-inline-end: 3rem;
+}
+
+.date {
+  @apply flex min-w-0 flex-wrap items-center gap-x-3;
+}
+
+.date button {
+  @apply min-w-0 shrink items-center gap-2 text-heading-3 font-heading-3 text-default-font;
+}
+
+.date time {
+  @apply min-w-0 flex-wrap items-baseline gap-x-1.5;
+}
+
+.date button > svg,
+.preview > h3 > svg {
+  @apply ms-0.5 me-1.5 h-4 w-4 shrink-0;
+}
+
+.summary .preview {
+  @apply gap-1 border-t border-solid border-neutral-border/70 pt-2;
+}
+
+/* Keep simple previews short without flattening Markdown block structure. */
+.preview > div > p:only-child {
+  @apply line-clamp-2;
+}
+
+@container entity-summary (min-width: 35.01rem) {
+  .summary[data-density="compact"] .preview > div,
+  .summary[data-density="row"] .preview > div {
+    @apply pl-8;
+  }
+}
+
+@container entity-summary (min-width: 43.01rem) {
+  .summary[data-density="row"] :is(.date, .preview) {
+    @apply grid grid-cols-[10rem_minmax(0,1fr)] gap-3;
+  }
+
+  .summary[data-density="row"] .preview { @apply items-start; }
+  .summary[data-density="row"] .date button { @apply justify-self-start; }
+  .summary[data-density="row"] .preview > div { @apply pl-0; }
+}
+
+@container entity-summary (max-width: 43rem) {
+  .summaryHeader,
+  .summary .preview {
+    padding-inline-start: calc(.5rem + 1px);
+  }
+
+  .summary .preview {
+    padding-inline-end: calc(.5rem + 1px);
+  }
+
+  .summary[data-density="row"] .date { @apply flex-col items-start; }
+  .summary[data-density="row"] .date > span { @apply pl-8; }
+}
+
+@container entity-summary (max-width: 35rem) {
+  .summary[data-density="row"] .date > span { @apply pl-0; }
+}
+
+@container entity-summary (max-width: 30rem) {
+  .date > span { @apply pl-8; }
+  .date { @apply flex-col items-start; }
+}
+
+@container entity-summary (max-width: 27rem) {
+  .date button, .preview > h3 { @apply gap-1.5; }
+  .date > span { padding-inline-start: 1.875rem; }
+}
+
 .columns {
   grid-template-columns: minmax(0, 1fr);
 }
