@@ -20,7 +20,6 @@ import { createTimelineMatcher, EMPTY_FILTERS, selectTaskStages } from './timeli
 import { getTimelineItemLabel } from '@/utils/timelineMapping';
 import { usePresence } from '@/contexts/WebSocketContext';
 import { useBreakpointContext } from '@/contexts/BreakpointContext';
-import { useAutoScrollToTimelineItem } from '@/components/timeline/timelineUtils';
 import { useResolvedLinkTemplates } from '@/hooks/useUserLinkTemplates';
 import { TriageRecommendationCard } from '@/components/triage/TriageRecommendationCard';
 import { PicerlStage } from '@/components/misc/PicerlStage';
@@ -463,7 +462,6 @@ function UnifiedTimelineInner({
   showAiChatButton,
   onAiChatClick,
   onBackToList,
-  scrollToItemId,
   replyState,
   onAcceptTriageRecommendation,
   onRejectTriageRecommendation,
@@ -540,9 +538,6 @@ function UnifiedTimelineInner({
     Boolean(entityDetail),
     { surface: 'entity', entity_type: entityType },
   );
-
-  // Auto-scroll to newly created timeline item by ID
-  useAutoScrollToTimelineItem(scrollToItemId, entityDetail, isEditable);
 
   const linkedCaseAlerts = useMemo(() => {
     if (entityType !== 'case') {

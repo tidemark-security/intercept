@@ -143,6 +143,19 @@ class TestConvenienceMethods:
 
 
 class TestMitreSearchHelpers:
+    def test_revoked_techniques_resolve_by_id_but_are_excluded_from_suggestions(self):
+        historical = MitreService.get_attack_object("T1066")
+        assert historical["name"] == "Indicator Removal from Tools"
+        matches = MitreService.search(historical["name"])
+        assert all(obj["attack_id"] != "T1066" for obj in matches)
+
+    def test_technique_picker_preserves_tactics_and_subtechnique_filter(self):
+        techniques = {obj["attack_id"]: obj for obj in MitreService.get_all_techniques(False)}
+        assert "Execution" in techniques["T1059"]["tactics"]
+        assert "T1059.001" not in techniques
+        assert "T1059.001" in {obj["attack_id"] for obj in MitreService.search("PowerShell")}
+
+
     def test_search_types_expand_software_and_preserve_order(self):
         assert MitreService._search_stix_types(
             ["group", "software", "group", "unknown"]
@@ -173,15 +186,9 @@ class TestMitreSearchHelpers:
         ) == expected
 
     def test_add_search_result_skips_objects_without_external_id(self):
-        class MissingExternalIdData:
-            @staticmethod
-            def get_attack_id(_stix_id):
-                return None
-
         results = {}
 
         MitreService._add_search_result(
-            MissingExternalIdData(),
             results,
             {"id": "attack-pattern--without-external-id"},
             "attack-pattern",

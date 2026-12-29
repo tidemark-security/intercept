@@ -15,15 +15,49 @@ import re
 from functools import lru_cache
 from json import JSONDecodeError
 from pathlib import Path
-from typing import Any, Dict, List, Optional, TYPE_CHECKING
+from typing import Any, Dict, List, Optional
 
-if TYPE_CHECKING:
-    from mitreattack.stix20 import MitreAttackData
+from stix2 import Filter, MemoryStore
+from stix2.exceptions import STIXError
 
 logger = logging.getLogger(__name__)
 
-# Lazy-loaded MitreAttackData instance
-_mitre_data: Optional[MitreAttackData] = None
+
+class _AttackBundle:
+    """Read ATT&CK records directly from STIX without the visualization toolchain."""
+
+    def __init__(self, path: Path) -> None:
+        self.store = MemoryStore()
+        self.store.load_from_file(str(path))
+        self.tactics = self.store.query([Filter("type", "=", "x-mitre-tactic")])
+
+    def get_object_by_attack_id(self, attack_id: str, stix_type: str) -> Any:
+        # Explicit lookups also resolve historical (revoked or deprecated) IDs.
+        matches = self.store.query([
+            Filter("type", "=", stix_type),
+            Filter("external_references.external_id", "=", attack_id),
+        ])
+        return matches[0] if matches else None
+
+    def active_objects(self, stix_type: str) -> List[Any]:
+        return [
+            obj for obj in self.store.query([Filter("type", "=", stix_type)])
+            if not obj.get("revoked") and not obj.get("x_mitre_deprecated")
+        ]
+
+    def tactic_names(self, technique: Any) -> List[str]:
+        phases = {phase["phase_name"] for phase in technique.get("kill_chain_phases", [])}
+        return [t["name"] for t in self.tactics if t.get("x_mitre_shortname") in phases]
+
+
+def _attack_id(obj: Any) -> str:
+    refs = obj.get("external_references", [])
+    if refs and refs[0].get("source_name") == "mitre-attack":
+        return refs[0].get("external_id") or ""
+    return ""
+
+
+_mitre_data: Optional[_AttackBundle] = None
 
 
 class MitreDataUnavailableError(RuntimeError):
@@ -56,11 +90,11 @@ def _get_stix_path() -> Path:
     return Path(__file__).parent.parent / "models" / "enterprise-attack-18.1.json"
 
 
-def _load_mitre_data() -> "MitreAttackData":
+def _load_mitre_data() -> _AttackBundle:
     """Load the MITRE ATT&CK data from the STIX bundle.
     
     Raises:
-        MitreDataUnavailableError: If the bundle or its parser is unavailable.
+        MitreDataUnavailableError: If the configured bundle cannot be read.
     """
     global _mitre_data
     if _mitre_data is not None:
@@ -72,14 +106,7 @@ def _load_mitre_data() -> "MitreAttackData":
         raise MitreDataUnavailableError("MITRE ATT&CK data file is unavailable")
 
     try:
-        from mitreattack.stix20 import MitreAttackData
-        from stix2.exceptions import STIXError
-    except ImportError as exc:
-        logger.warning("MITRE ATT&CK parser is not installed")
-        raise MitreDataUnavailableError("MITRE ATT&CK parser is unavailable") from exc
-
-    try:
-        _mitre_data = MitreAttackData(stix_filepath=str(stix_path))
+        _mitre_data = _AttackBundle(stix_path)
         logger.info("Loaded MITRE ATT&CK data from %s", stix_path)
         return _mitre_data
     except (OSError, JSONDecodeError, STIXError, KeyError, TypeError) as exc:
@@ -194,16 +221,15 @@ class MitreService:
     
     @staticmethod
     def _format_attack_object(
-        mitre_data: "MitreAttackData",
+        mitre_data: _AttackBundle,
         obj: Any,
         attack_id: str
     ) -> Dict[str, Any]:
         """Format a STIX object into a standardized dict for API responses."""
-        # Get common fields using the library's helper
-        name = mitre_data.get_field(obj, "name")
-        description = mitre_data.get_field(obj, "description")
-        stix_id = obj.id if hasattr(obj, "id") else obj.get("id")
-        stix_type = mitre_data.get_stix_type(stix_id)
+        name = obj.get("name")
+        description = obj.get("description")
+        stix_id = obj["id"]
+        stix_type = obj["type"]
         
         # Build MITRE ATT&CK URL
         url = MitreService._build_attack_url(attack_id, stix_type)
@@ -223,11 +249,11 @@ class MitreService:
         
         # Add group-specific fields
         elif stix_type == "intrusion-set":
-            result.update(MitreService._get_group_details(mitre_data, obj))
+            result.update(MitreService._get_group_details(obj))
         
         # Add software-specific fields
         elif stix_type in ("tool", "malware"):
-            result.update(MitreService._get_software_details(mitre_data, obj))
+            result.update(MitreService._get_software_details(obj))
         
         return result
     
@@ -288,17 +314,11 @@ class MitreService:
     
     @staticmethod
     def _get_technique_details(
-        mitre_data: "MitreAttackData",
+        mitre_data: _AttackBundle,
         obj: Any,
         attack_id: str
     ) -> Dict[str, Any]:
         """Get technique-specific details."""
-        stix_id = obj.id if hasattr(obj, "id") else obj.get("id")
-        
-        # Get tactics this technique belongs to
-        tactic_objs = mitre_data.get_tactics_by_technique(stix_id)
-        tactics = [t.name for t in tactic_objs] if tactic_objs else []
-        
         # Check if this is a sub-technique
         is_subtechnique = "." in attack_id
         parent_technique = None
@@ -306,24 +326,24 @@ class MitreService:
             parent_technique = attack_id.split(".")[0]
         
         return {
-            "tactics": tactics,
+            "tactics": mitre_data.tactic_names(obj),
             "is_subtechnique": is_subtechnique,
             "parent_technique": parent_technique,
         }
     
     @staticmethod
-    def _get_group_details(mitre_data: "MitreAttackData", obj: Any) -> Dict[str, Any]:
+    def _get_group_details(obj: Any) -> Dict[str, Any]:
         """Get threat group-specific details."""
-        aliases = mitre_data.get_field(obj, "aliases") or []
+        aliases = obj.get("aliases") or []
         return {
             "aliases": aliases,
         }
     
     @staticmethod
-    def _get_software_details(mitre_data: "MitreAttackData", obj: Any) -> Dict[str, Any]:
+    def _get_software_details(obj: Any) -> Dict[str, Any]:
         """Get software-specific details."""
-        stix_type = obj.type if hasattr(obj, "type") else obj.get("type")
-        aliases = mitre_data.get_field(obj, "x_mitre_aliases") or []
+        stix_type = obj["type"]
+        aliases = obj.get("x_mitre_aliases") or []
         return {
             "software_type": "malware" if stix_type == "malware" else "tool",
             "aliases": aliases,
@@ -385,29 +405,6 @@ class MitreService:
         return list(dict.fromkeys(stix_types))
 
     @staticmethod
-    def _objects_for_search_type(
-        mitre_data: "MitreAttackData",
-        stix_type: str,
-    ) -> List[Any]:
-        if stix_type == "attack-pattern":
-            return mitre_data.get_techniques(remove_revoked_deprecated=True)
-        if stix_type == "x-mitre-tactic":
-            return mitre_data.get_tactics(remove_revoked_deprecated=True)
-        if stix_type == "intrusion-set":
-            return mitre_data.get_groups(remove_revoked_deprecated=True)
-        if stix_type in ("tool", "malware"):
-            return [
-                obj
-                for obj in mitre_data.get_software(remove_revoked_deprecated=True)
-                if obj.get("type") == stix_type
-            ]
-        if stix_type == "course-of-action":
-            return mitre_data.get_mitigations(remove_revoked_deprecated=True)
-        if stix_type == "campaign":
-            return mitre_data.get_campaigns(remove_revoked_deprecated=True)
-        return []
-
-    @staticmethod
     def _search_match_score(
         *,
         query_upper: str,
@@ -428,16 +425,15 @@ class MitreService:
 
     @staticmethod
     def _add_search_result(
-        mitre_data: "MitreAttackData",
         results_by_id: Dict[str, Dict[str, Any]],
         obj: Any,
         stix_type: str,
         score: int,
     ) -> None:
-        stix_id = obj.get("id") if isinstance(obj, dict) else getattr(obj, "id", "")
+        stix_id = obj.get("id")
         if not stix_id:
             return
-        attack_id = mitre_data.get_attack_id(str(stix_id)) or ""
+        attack_id = _attack_id(obj)
         if not attack_id:
             return
         existing = results_by_id.get(attack_id)
@@ -445,7 +441,7 @@ class MitreService:
             return
         results_by_id[attack_id] = {
             "attack_id": attack_id,
-            "name": mitre_data.get_field(obj, "name") or "",
+            "name": obj.get("name") or "",
             "object_type": MitreService._get_friendly_type(stix_type),
             "_score": score,
         }
@@ -461,7 +457,7 @@ class MitreService:
         Uses a hybrid approach:
         - Matches against ATT&CK ID (e.g., "T1059")
         - Matches against object name (e.g., "PowerShell")
-        - Uses get_objects_by_content for description search (e.g., "LSASS")
+        - Searches descriptions (e.g., "LSASS")
         
         Args:
             query: Search string (matches against name, ID, and description)
@@ -503,13 +499,11 @@ class MitreService:
                     }
             
         # Strategy 2: Search by name first (higher priority than content)
-        for stix_type in stix_types_to_search:
-            for obj in MitreService._objects_for_search_type(mitre_data, stix_type):
-                name = mitre_data.get_field(obj, "name") or ""
-                stix_id = obj.get("id") if isinstance(obj, dict) else getattr(obj, "id", "")
-                if not stix_id:
-                    continue
-                attack_id = mitre_data.get_attack_id(str(stix_id)) or ""
+        candidates = {kind: mitre_data.active_objects(kind) for kind in stix_types_to_search}
+        for stix_type, objects in candidates.items():
+            for obj in objects:
+                name = obj.get("name") or ""
+                attack_id = _attack_id(obj)
                 score = MitreService._search_match_score(
                     query_upper=query_upper,
                     query_lower=query_lower,
@@ -518,7 +512,6 @@ class MitreService:
                 )
                 if score > 0:
                     MitreService._add_search_result(
-                        mitre_data,
                         results_by_id,
                         obj,
                         stix_type,
@@ -526,20 +519,10 @@ class MitreService:
                     )
 
         # Strategy 3: Search by description content (lower priority)
-        for stix_type in stix_types_to_search:
-            content_matches = mitre_data.get_objects_by_content(
-                query_lower,
-                stix_type,
-                remove_revoked_deprecated=True,
-            )
-            for obj in content_matches:
-                MitreService._add_search_result(
-                    mitre_data,
-                    results_by_id,
-                    obj,
-                    stix_type,
-                    40,
-                )
+        for stix_type, objects in candidates.items():
+            for obj in objects:
+                if query_lower in obj.get("description", "").lower():
+                    MitreService._add_search_result(results_by_id, obj, stix_type, 40)
 
             # Early exit if we have enough results
             if len(results_by_id) >= limit * 2:
@@ -563,28 +546,18 @@ class MitreService:
         """
         mitre_data = _load_mitre_data()
 
-        techniques = mitre_data.get_techniques(
-            include_subtechniques=include_subtechniques,
-            remove_revoked_deprecated=True,
-        )
-
         results = []
-        for tech in techniques:
-            stix_id = tech.get("id") if isinstance(tech, dict) else getattr(tech, "id", "")
-            if not stix_id:
+        for tech in mitre_data.active_objects("attack-pattern"):
+            if not include_subtechniques and tech.get("x_mitre_is_subtechnique"):
                 continue
-            stix_id_str = str(stix_id)
-            attack_id = mitre_data.get_attack_id(stix_id_str) or ""
-            name = mitre_data.get_field(tech, "name") or ""
-
-            tactic_objs = mitre_data.get_tactics_by_technique(stix_id_str)
-            tactics = [t.name for t in tactic_objs] if tactic_objs else []
+            attack_id = _attack_id(tech)
+            name = tech.get("name") or ""
             is_subtechnique = "." in attack_id
 
             results.append({
                 "attack_id": attack_id,
                 "name": name,
-                "tactics": tactics,
+                "tactics": mitre_data.tactic_names(tech),
                 "is_subtechnique": is_subtechnique,
                 "parent_technique": attack_id.split(".")[0] if is_subtechnique else None,
             })
@@ -597,14 +570,11 @@ class MitreService:
         """Get all tactics for dropdown lists."""
         mitre_data = _load_mitre_data()
 
-        tactics = mitre_data.get_tactics(remove_revoked_deprecated=True)
-
         results = []
-        for tactic in tactics:
-            stix_id = tactic.get("id") if isinstance(tactic, dict) else getattr(tactic, "id", "")
-            attack_id = mitre_data.get_attack_id(stix_id) or ""
-            name = mitre_data.get_field(tactic, "name") or ""
-            shortname = mitre_data.get_field(tactic, "x_mitre_shortname") or ""
+        for tactic in mitre_data.active_objects("x-mitre-tactic"):
+            attack_id = _attack_id(tactic)
+            name = tactic.get("name") or ""
+            shortname = tactic.get("x_mitre_shortname") or ""
 
             results.append({
                 "attack_id": attack_id,

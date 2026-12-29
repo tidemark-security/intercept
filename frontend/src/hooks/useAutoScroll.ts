@@ -3,7 +3,7 @@
  * Useful when element may not be in DOM immediately
  */
 
-import { useEffect } from 'react';
+import { useEffect, useEffectEvent } from 'react';
 
 interface UseAutoScrollOptions {
   /** ID of the element to scroll to (without any prefix) */
@@ -33,11 +33,14 @@ export function useAutoScroll({
   idPrefix = '',
   maxAttempts = 10,
   retryDelay = 100,
-  initialDelay = 100,
+  initialDelay = 0,
   onScrollComplete,
   onScrollFailed,
   enabled = true,
 }: UseAutoScrollOptions) {
+  const complete = useEffectEvent(() => onScrollComplete?.());
+  const fail = useEffectEvent((id: string) => onScrollFailed?.(id));
+
   useEffect(() => {
     if (!elementId || !enabled) return;
 
@@ -55,7 +58,7 @@ export function useAutoScroll({
           block: 'center',
           inline: 'nearest',
         });
-        onScrollComplete?.();
+        complete();
       } else {
         attempts++;
         if (attempts < maxAttempts) {
@@ -63,18 +66,23 @@ export function useAutoScroll({
           timeoutId = setTimeout(tryScroll, retryDelay);
         } else {
           console.warn('Failed to find element after', maxAttempts, 'attempts:', fullId);
-          onScrollFailed?.(elementId);
+          fail(elementId);
         }
       }
     };
 
-    // Initial delay to let React render
-    timeoutId = setTimeout(tryScroll, initialDelay);
+    // An existing target is ready at commit. A delayed scroll can pull a
+    // subsequent interaction (such as an open reply menu) out of view.
+    if (initialDelay > 0) {
+      timeoutId = setTimeout(tryScroll, initialDelay);
+    } else {
+      tryScroll();
+    }
 
     return () => {
       if (timeoutId) {
         clearTimeout(timeoutId);
       }
     };
-  }, [elementId, idPrefix, maxAttempts, retryDelay, initialDelay, onScrollComplete, onScrollFailed, enabled]);
+  }, [elementId, idPrefix, maxAttempts, retryDelay, initialDelay, enabled]);
 }

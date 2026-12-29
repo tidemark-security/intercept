@@ -161,12 +161,6 @@ export interface UnifiedTimelineProps {
    */
   onBackToList?: () => void;
   
-  /** 
-   * Optional scroll target item ID
-   * If provided, component will auto-scroll to this timeline item
-   */
-  scrollToItemId?: string | null;
-  
   // Triage Recommendation (Alerts only)
   
   /**

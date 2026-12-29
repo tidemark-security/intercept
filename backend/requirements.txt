@@ -12,8 +12,6 @@ fastapi==0.165.0
 geoip2==5.4.0
 httpx==0.28.1
 ldap3==2.9.1
-mitreattack-python==6.4.1
-drawsvg==2.5.1
 psycopg2-binary==2.9.13
 pydantic-settings==2.16.3
 python-dotenv==1.2.4
@@ -22,6 +20,7 @@ python-multipart==0.0.34
 sqlakeyset==2.0.1787969905
 sqlalchemy[asyncio]==2.1.9
 sqlmodel==0.0.50
+stix2==3.0.2
 webauthn==3.0.1
 uvicorn[standard]==0.54.0
 

@@ -406,7 +406,6 @@ function TaskDetailPage() {
               showAiChatButton={aiPaneCollapsed}
               onAiChatClick={handleToggleAiPane}
               onBackToList={handleBackToList}
-              scrollToItemId={scrollToItemId}
               replyState={replyState}
             />
           </div>

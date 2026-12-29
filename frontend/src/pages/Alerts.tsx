@@ -766,7 +766,6 @@ function Alerts() {
             onPasteFiles={handlePasteFiles}
             isSubmittingNote={quickTerminalMutation.isPending}
             onBackToList={handleBackToList}
-            scrollToItemId={scrollToItemId}
             replyState={replyState}
             onUpdateTags={isAuditor ? undefined : handleUpdateTags}
             onAcceptTriageRecommendation={isAuditor ? undefined : handleAcceptTriageRecommendation}
