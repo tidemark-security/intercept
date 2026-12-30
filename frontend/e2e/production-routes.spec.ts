@@ -4944,6 +4944,7 @@ test("agent session import, transcript views, edit and JSON export", async ({ pa
   await hidden.click();
   await testInfo.attach("session-full", { body: await item.screenshot(), contentType: "image/png" });
   await page.setViewportSize({ width: 390, height: 900 });
+  await expect(page.getByRole("button", { name: "Timeline controls", exact: true })).toBeVisible();
   await expect(transcript).toBeVisible();
   expect(await transcript.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await item.locator("[data-timeline-description]").getByRole("button", { name: "Fullscreen", exact: true }).click();
@@ -4953,7 +4954,9 @@ test("agent session import, transcript views, edit and JSON export", async ({ pa
   await expect(viewer.getByText(/End of diagnostics/)).toBeVisible();
   expect(await viewer.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await viewer.getByRole("button", { name: "Close viewer" }).click();
+  await expect(viewer).toBeHidden();
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(density).toBeVisible();
   const downloadEvent = page.waitForEvent("download");
   await item.getByRole("button", { name: "Export JSON" }).click();
   const download = await downloadEvent;
