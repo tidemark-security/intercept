@@ -3232,11 +3232,17 @@ for (const [locale, zone] of [["en-US", "local"], ["fr-FR", "utc"], ["ar-EG", "u
         await page.getByRole("group", { name: "Timeline detail" }).getByRole("radio", { name: size }).click();
         await checkStamp();
       }
+      // The timestamp stays mounted while the responsive toolbar is replaced.
+      const compactControls = page.getByRole("button", { name: "Timeline controls", exact: true });
       await page.setViewportSize({ width: 360, height: 900 });
+      await expect(compactControls).toBeVisible();
       await checkStamp();
       await page.setViewportSize({ width: 1500, height: 900 });
+      await expect(compactControls).toBeHidden();
       for (const mode of ["Swimlane", "Graph"]) {
-        await page.getByRole("radio", { name: mode, exact: true }).click();
+        const control = page.getByRole("radio", { name: mode, exact: true });
+        await control.click();
+        await expect(control).toBeChecked();
         await expect(page.getByLabel(mode === "Graph" ? "Available timeline items" : "PICERL swimlane")).toBeVisible();
         await checkStamp();
       }
