@@ -806,7 +806,10 @@ function ProfileManagement() {
                 />
 
               <span className="text-body font-body text-subtext-color">
-                API keys are for programmatic access to your account.
+                API keys are for programmatic access to your account.{" "}
+                <a className="text-default-font underline" href="/api/docs" target="_blank" rel="noopener noreferrer">Swagger UI</a>
+                {" · "}
+                <a className="text-default-font underline" href="/api/redoc" target="_blank" rel="noopener noreferrer">ReDoc</a>
               </span>
 
               {!canCreateApiKeys ? (

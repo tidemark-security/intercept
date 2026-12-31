@@ -46,7 +46,11 @@ let magikaInstancePromise: Promise<MagikaBrowser> | null = null;
 
 async function detectMimeType(file: File): Promise<string> {
   if (!magikaInstancePromise) {
-    magikaInstancePromise = import('magika').then(async ({ Magika }) => Magika.create() as Promise<MagikaBrowser>);
+    const base = '/vendor/magika/standard_v3_3';
+    magikaInstancePromise = import('magika').then(({ Magika }) => Magika.create({
+      modelURL: base + '/model.json',
+      modelConfigURL: base + '/config.min.json',
+    }));
   }
   try {
     const magika = await magikaInstancePromise;

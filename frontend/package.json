@@ -4,6 +4,9 @@
   "version": "0.6.0",
   "type": "module",
   "scripts": {
+    "prepare:assets": "node scripts/prepare-assets.mjs",
+    "predev": "npm run prepare:assets",
+    "prebuild": "npm run prepare:assets",
     "dev": "vite",
     "build": "tsc && vite build",
     "lint": "eslint . --report-unused-disable-directives --max-warnings 0",
@@ -52,6 +55,9 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@fontsource-variable/kode-mono": "6.0.1",
+    "@fontsource-variable/saira": "6.0.2",
+    "@fontsource/saira-condensed": "6.0.1",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/typography": "^0.5.20",
     "@testing-library/dom": "^10.4.2",

@@ -10,7 +10,13 @@ RUN npm ci --omit=dev --no-audit --no-fund
 
 COPY scripts/mermaid-validator/validate_mermaid_syntax.mjs ./
 
+FROM python:3.11.18-slim-trixie AS api-docs
+COPY scripts/api-docs/ /build/
+RUN python /build/build.py /opt/intercept-api-docs
+
 FROM python:3.11.18-slim-trixie
+ENV INTERCEPT_API_DOCS_DIR=/opt/intercept-api-docs
+COPY --from=api-docs /opt/intercept-api-docs /opt/intercept-api-docs
 
 WORKDIR /app
 

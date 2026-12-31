@@ -7,3 +7,4 @@ test-results
 *.md
 .vite
 .env*
+public/vendor/

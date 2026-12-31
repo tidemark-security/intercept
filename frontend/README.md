@@ -36,6 +36,13 @@ React-based frontend for the Intercept security case management platform.
 npm install
 ```
 
+The Docker builds and local `npm run dev` and `npm run build` commands prepare
+browser assets automatically. If invoking Vite directly, run
+`npm run prepare:assets` first. This copies the locked Fontsource files and
+licences, then downloads and verifies the Magika model in `public/vendor/`.
+The first build needs network access. The browser loads these files from
+Intercept, including the model weights on first upload.
+
 ### 2. Generate TypeScript Types
 
 After any backend API changes, regenerate types:

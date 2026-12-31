@@ -85,6 +85,11 @@ Templates can be customized later through the admin UI or directly in the databa
 
 ### Development Mode
 
+Docker builds the API documentation assets in a separate stage. For a host
+installation, run `python scripts/api-docs/build.py` from `backend/` once and
+after updating the pinned files. The build verifies the upstream archives
+and ReDoc logo before writing to `.api-docs/`. The server makes no downloads.
+
 ```bash
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
@@ -94,6 +99,12 @@ The API will be available at:
 - **OpenAPI Docs**: http://localhost:8000/docs
 - **ReDoc**: http://localhost:8000/redoc
 - **MCP Server**: http://localhost:8000/mcp/streamable/
+
+Sign in to Intercept and open **Profile → API Keys** for Swagger UI and ReDoc
+through the same-origin proxy at `/api/docs` and `/api/redoc`. The pages,
+their assets and the schema at `/api/openapi.json` require a session or an API
+key with read access. The original direct backend paths have the same checks.
+SDK generation still calls `api_app.openapi()` in process.
 
 ### Production Mode
 

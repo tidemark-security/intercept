@@ -289,10 +289,44 @@ async function installProductionApiMocks(target: Page | BrowserContext, mockWebS
   });
 }
 
-test("production bundle loads all major lazy routes", async ({ page }) => {
+test("login fonts and the attachment model are served locally", async ({ page, baseURL }) => {
+  const external: string[] = [];
+  await installProductionApiMocks(page);
+  await page.route("**/api/v1/auth/session", route => route.fulfill({ status: 401, json: {} }));
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.origin === new URL(baseURL!).origin) return route.fallback();
+    external.push(url.host);
+    return route.abort();
+  });
+  await page.goto("/login");
+  await expect(page.getByText("Local sign in")).toBeVisible();
+  const loaded = await page.evaluate(async () => {
+    const fonts = ['400 14px Saira', '600 16px "Saira Condensed"', '400 13px "Kode Mono"'];
+    return Promise.all(fonts.map(async face => (await document.fonts.load(face)).length > 0));
+  });
+  expect(loaded).toEqual([true, true, true]);
+  const model = "/vendor/magika/standard_v3_3/";
+  const config = await page.request.get(model + "config.min.json");
+  expect((await config.json()).target_labels_space.length).toBeGreaterThan(0);
+  const manifest = await (await page.request.get(model + "model.json")).json();
+  expect(manifest.weightsManifest.flatMap(group => group.paths)).toEqual(["group1-shard1of1.bin"]);
+  const weights = await page.request.get(model + "group1-shard1of1.bin");
+  expect((await weights.body()).length).toBeGreaterThan(1_000_000);
+  expect(external).toEqual([]);
+});
+
+test("production bundle loads all major lazy routes", async ({ page, baseURL }) => {
   const failures: string[] = [];
 
   await installProductionApiMocks(page);
+
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (/^https?:$/.test(url.protocol) && url.origin !== new URL(baseURL!).origin) {
+      failures.push(`unexpected external request to ${url.host}`);
+    }
+  });
 
   page.on("pageerror", (error) => {
     failures.push(`pageerror: ${error.stack || error.message}`);

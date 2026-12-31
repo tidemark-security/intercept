@@ -23,6 +23,7 @@ from starlette.types import Receive, Scope, Send
 from app.api.routes import (
     admin_auth,
     alerts,
+    api_docs,
     api_keys,
     audit,
     auth,
@@ -184,8 +185,9 @@ api_app = FastAPI(
     title="Tidemark Intercept",
     description="Cyber Security Case Management and Alert Triage Platform",
     version=APP_VERSION,
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
     redirect_slashes=True,
 )
 api_app.state.client_address_resolver = client_address_resolver
@@ -285,6 +287,9 @@ api_app.add_middleware(
     allowed_hosts=TRUSTED_HOSTS,
 )
 
+# Expose the same protected routes via the UI proxy and the original API URLs.
+api_app.include_router(api_docs.router, prefix="/api")
+api_app.include_router(api_docs.router)
 api_app.include_router(cases.router, prefix="/api/v1")
 api_app.include_router(case_runbooks.router, prefix="/api/v1")
 api_app.include_router(alerts.router, prefix="/api/v1")

@@ -12,7 +12,8 @@ RUN apt-get update && apt-get upgrade -y \
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
+COPY scripts/prepare-assets.mjs scripts/
+RUN npm ci --no-audit --no-fund && npm run prepare:assets
 
 # Copy source code and config files
 COPY index.html tsconfig.json tsconfig.node.json vite.config.ts tailwind.config.js postcss.config.js ./

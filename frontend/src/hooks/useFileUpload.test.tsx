@@ -172,6 +172,11 @@ describe('useFileUpload', () => {
       });
     });
 
+    const { Magika } = await import('magika');
+    expect(Magika.create).toHaveBeenCalledWith({
+      modelURL: '/vendor/magika/standard_v3_3/model.json',
+      modelConfigURL: '/vendor/magika/standard_v3_3/config.min.json',
+    });
     expect(generateTaskUploadUrl).toHaveBeenCalledWith({
       taskId: 42,
       requestBody: {
