@@ -5,6 +5,7 @@ import type { SessionSummary } from "@/types/generated/models/SessionSummary";
 import type { LoginRequest } from "@/types/generated/models/LoginRequest";
 
 type UserSummary = AuthUserSummary;
+type TimelineDensity = NonNullable<UserSummary["default_timeline_density"]>;
 
 export interface LockoutResponse {
   retryAfterSeconds?: number;
@@ -13,7 +14,13 @@ export interface LockoutResponse {
 
 export type PasskeyLoginResult = "authenticated" | "password_required" | "cancelled" | "failed";
 
-export type SessionStatus = "initializing" | "unauthenticated" | "authenticating" | "authenticated" | "locked";
+export type SessionStatus =
+  | "initializing"
+  | "unavailable"
+  | "unauthenticated"
+  | "authenticating"
+  | "authenticated"
+  | "locked";
 
 export interface SessionState {
   status: SessionStatus;
@@ -21,6 +28,9 @@ export interface SessionState {
   session: SessionSummary | null;
   mustChangePassword: boolean;
   localCredentialManagementAllowed?: boolean;
+  passwordLoginAllowed?: boolean;
+  passkeyAllowed?: boolean;
+  apiKeyAllowed?: boolean;
   lockout: LockoutResponse | null;
   error: string | null;
 }
@@ -31,11 +41,16 @@ export const sessionInitialState: SessionState = {
   session: null,
   mustChangePassword: false,
   localCredentialManagementAllowed: true,
+  passwordLoginAllowed: true,
+  passkeyAllowed: true,
+  apiKeyAllowed: true,
   lockout: null,
   error: null,
 };
 
 export type SessionAction =
+  | { type: "START_SESSION_CHECK" }
+  | { type: "SESSION_CHECK_FAILED" }
   | { type: "START_AUTH" }
   | {
       type: "SET_AUTHENTICATED";
@@ -44,8 +59,12 @@ export type SessionAction =
         session: SessionSummary;
         mustChangePassword?: boolean;
         localCredentialManagementAllowed?: boolean;
+        passwordLoginAllowed?: boolean;
+        passkeyAllowed?: boolean;
+        apiKeyAllowed?: boolean;
       };
     }
+  | { type: "SET_TIMELINE_DENSITY"; userId: string; density: TimelineDensity }
   | { type: "SET_UNAUTHENTICATED" }
   | { type: "SET_ERROR"; payload: string }
   | { type: "CLEAR_ERROR" }
@@ -61,6 +80,7 @@ export interface SessionContextValue extends SessionState {
   loginWithPasskey: (username: string) => Promise<PasskeyLoginResult>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
+  saveTimelineDensity: (density: TimelineDensity) => Promise<void>;
   resolveError: () => void;
   acknowledgeLockout: () => void;
   setMustChangePassword: (value: boolean) => void;

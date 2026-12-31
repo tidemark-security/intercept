@@ -1,0 +1,162 @@
+.viewport {
+  container: summary / inline-size;
+  flex: 1;
+  min-width: 0;
+  overflow: clip;
+  --signal: theme("colors.accent-1-primary");
+  --positive: theme("colors.brand-primary");
+  --negative: theme("colors.error.400");
+}
+:global([data-theme="light"]) .viewport {
+  --signal: theme("colors.accent-1.900");
+  --positive: theme("colors.brand.800");
+  --negative: theme("colors.error.700");
+}
+
+.line {
+  @apply flex w-full items-center gap-2 whitespace-nowrap text-body;
+  min-height: 2rem;
+}
+.line > svg, .trace svg, .node svg, .branch > svg, .child > svg { flex: none; }
+.line > div:not(.entity), .line > button { flex: none; }
+/* Let values shrink before fixed controls, delimiters and status indicators. */
+.line > :is(del, ins, i, .trailing, .negative, .positive):not(svg) { @apply min-w-0 truncate; }
+.line > .flags { max-width: 60%; }
+.line > .flags > div { flex-wrap: wrap; justify-content: flex-end; }
+.line > .flags > div > div { max-width: 100%; }
+.line > div:not(.entity) > span { flex-basis: auto; }
+.primary { @apply min-w-0 truncate text-body-bold text-neutral-800; }
+.secondary, .trailing, .owner, .due, .caption, .divided { @apply text-caption text-subtext-color; }
+.cut, .owner, .secondary, .mono, .divided { @apply min-w-0 truncate; }
+.trailing, .flags { margin-inline-start: auto; }
+.flags > div { gap: .25rem; }
+.flags > div > div > span { flex-basis: auto; }
+.mono, .reference, .percent, .node, .protocol, .operation {
+  @apply font-mono text-caption;
+  letter-spacing: -.02em;
+}
+.accent, .domain, .digest, .protocol, .operation, .percent, .prefix, .reference a { color: var(--signal); }
+.positive { color: var(--positive); }
+.negative, .source { color: var(--negative); }
+.ghost { stroke-dasharray: 2; }
+.space { flex: 1; }
+.actorRole { @apply min-w-0 truncate border-l border-solid border-neutral-border pl-2 text-caption text-subtext-color; }
+.enrichment {
+  @apply inline-flex min-w-0 items-center gap-2 text-caption text-subtext-color;
+  max-width: 54cqi;
+  flex: none;
+}
+.enrichment > span { @apply min-w-0 truncate; }
+.enrichment > span:has([data-country-code]) { flex: none; }
+.enrichment > .extra { @apply min-w-0 shrink truncate; }
+.hits { @apply inline-flex items-center gap-0.5 text-default-font; }
+.line:has(.actorRole) > .primary { max-width: 50cqi; flex-shrink: 0; }
+@container summary (max-width: 36rem) {
+  .line:has(.protocol) .enrichment { gap: .25rem; }
+  .line:has(.protocol) .protocol::before { display: none; }
+  .line:has(.protocol) .enrichment > .extra { display: none; }
+  .line:has(.flags) > .enrichment > .extra { display: none; }
+}
+@container summary (max-width: 32rem) {
+  .line:has(.flags) > .actorRole, .line:has(.enrichment) > .secondary { display: none; }
+}
+@container summary (max-width: 27rem) {
+  .line:has(.protocol) .hits { display: none; }
+  .line:has(.protocol) .mono { letter-spacing: -.045em; }
+  .line:has(.flags) > .enrichment { max-width: 25cqi; }
+}
+@container summary (max-width: 23rem) {
+  .line:has(.protocol) [data-country-code] > span:last-child { @apply sr-only; }
+}
+.executable {
+  composes: mono;
+  flex-shrink: 0;
+  max-width: min(55cqi, max(0px, 100cqi - 7rem));
+}
+.executable ~ .trailing { flex-shrink: 0; }
+.registryKey {
+  composes: mono;
+  flex: 1 0 15%;
+}
+.line:has(.registryKey) > :is(del, ins) { max-width: 24cqi; }
+.divided { @apply border-l border-neutral-border pl-2; }
+.note { @apply line-clamp-2 min-w-0 whitespace-normal break-words; }
+.note code { @apply rounded-none; }
+
+.entity {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr) 6.75rem 5.25rem;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  gap: .625rem;
+}
+.entity > div { min-width: 0; }
+.name, .due { @apply flex items-center gap-2; }
+.name > .primary { flex: 1; }
+.due { flex: none; }
+.stage { width: 8rem; }
+.reference { text-align: end; }
+.reference a, .prefix { text-decoration: underline; text-underline-offset: 3px; }
+.reference a { display: block; overflow: hidden; text-overflow: ellipsis; }
+.monogram {
+  @apply grid h-7 w-7 flex-none place-items-center border border-solid text-caption-bold;
+  color: var(--signal);
+  border-color: color-mix(in srgb, var(--signal) 40%, transparent);
+  background: color-mix(in srgb, var(--signal) 10%, transparent);
+}
+.confidence {
+  @apply ml-auto flex flex-none items-center gap-2;
+  font-variant-numeric: tabular-nums;
+}
+.percent { width: 4ch; text-align: right; }
+.track {
+  @apply bg-neutral-border;
+  height: 2px;
+  width: clamp(5rem, 22cqi, 9.625rem);
+}
+.track > span { display: block; position: relative; height: 100%; background: var(--signal); }
+.track > span::after {
+  content: '';
+  position: absolute;
+  inset: -3px -4px auto auto;
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+  border: 1px solid var(--signal);
+  background: theme("colors.default-background");
+}
+.operation, .trace, .protocol { @apply inline-flex flex-none items-center gap-1.5; }
+.branch, .node, .child { @apply inline-flex min-w-0 items-center gap-1.5; }
+.line > .node { flex-shrink: 0; max-width: 46cqi; }
+.line > .branch, .line > .child { flex-shrink: 2; }
+.line > .node:only-child { max-width: 100%; }
+.node, .digest { @apply border border-neutral-border bg-neutral-50 px-1.5 py-0.5; }
+.node.source, .digest { border-color: currentColor; }
+.domain { border-inline: 1px solid currentColor; padding-inline: .25rem; }
+.connector, .protocol::before {
+  content: '';
+  background: currentColor;
+  height: 1px;
+  width: clamp(.75rem, 4cqi, 2.375rem);
+}
+
+@container summary (max-width: 36rem) {
+  .entity, .line { gap: .375rem; }
+  .owner, .child { display: none; }
+  .line:has(.flags) > .secondary { display: none; }
+}
+@container summary (max-width: 30rem) {
+  .entity { grid-template-columns: 3.5rem minmax(0, 1fr) 4.75rem 5rem; gap: .25rem; }
+  .name .stage, .due { display: none; }
+}
+@container summary (max-width: 24rem) {
+  .caption, .trace, .line:has(.flags) > .cut, .line:has(.flags) > .cut + svg { display: none; }
+  .line:has(.flags) > svg:has(+ .cut) { display: none; }
+  .line:has(.branch) .node > svg { display: none; }
+}
+
+@container summary (max-width: 18rem) {
+  .entity { grid-template-columns: 3.5rem minmax(0, 1fr) 4.75rem; }
+  .entity > div:nth-child(3), .line > .branch:not(:has(+ .node)), .track { display: none; }
+}

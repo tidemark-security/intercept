@@ -169,6 +169,9 @@ export function GlobalSearch({ open, onOpenChange, initialTags = EMPTY_INITIAL_T
     if (dateRange?.end) {
       params.set('end', dateRange.end);
     }
+    if (!dateRange?.start && !dateRange?.end) {
+      params.set('all_time', 'true');
+    }
     selectedTags.forEach((tag) => params.append('tag', tag));
     handleClose();
     navigate(`/search?${params.toString()}`);
@@ -207,7 +210,7 @@ export function GlobalSearch({ open, onOpenChange, initialTags = EMPTY_INITIAL_T
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <Dialog.Content className="w-[min(80rem,calc(100vw-2rem))] h-[min(56rem,calc(100vh-2rem))] max-h-[calc(100vh-2rem)] p-0 overflow-hidden shadow-none ">
+      <Dialog.Content className="w-[min(80rem,calc(100vw-2rem))] h-[min(56rem,calc(100vh-2rem))] max-h-[calc(100vh-2rem)] p-0 overflow-hidden border-neutral-border shadow-overlay">
         {/* Search Input */}
         <div className="flex w-full items-center gap-3 border-b border-solid border-neutral-border px-6 py-4">
           <Search className="text-[24px] text-subtext-color flex-shrink-0" />

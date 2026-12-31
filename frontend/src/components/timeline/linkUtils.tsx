@@ -33,7 +33,7 @@ export function ResolvedLinkButtons({
   }
 
   const linkButtons = links.length > 0 ? (
-    <div className="flex items-center gap-1">
+    <div className="flex min-w-0 flex-wrap items-center gap-1">
       {links.map((link) => (
         <LinkButton
           key={link.id}
@@ -54,16 +54,16 @@ export function ResolvedLinkButtons({
 
   if (!linkButtons) {
     return (
-      <div className="flex w-full items-center justify-end">
+      <div className="flex w-full flex-wrap items-center justify-end">
         {customButtons}
       </div>
     );
   }
 
   return (
-    <div className="flex w-full items-center gap-2">
+    <div className="flex w-full flex-wrap items-center gap-2">
       {linkButtons}
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ml-auto flex flex-wrap items-center gap-2">
         {customButtons}
       </div>
     </div>

@@ -1,0 +1,101 @@
+/* The subject and its flags survive as supporting context drops away. */
+.heading { @apply flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1; overflow-wrap: anywhere; }
+.heading > * { @apply min-w-0; }
+.heading > button { overflow-wrap: anywhere; }
+.name { @apply text-body-bold font-body-bold text-default-font; }
+.code { @apply font-mono text-caption text-default-font; }
+.flags { @apply ml-auto shrink-0; }
+.flags > div { @apply justify-end gap-1; }
+.row .flags { max-width: 54%; }
+.row .flags > div { @apply flex-nowrap; }
+.row .primary { @apply shrink-0; max-width: 48%; }
+.row .primary:only-child { max-width: 100%; }
+.row .extra { @apply min-w-0 truncate text-caption text-subtext-color; }
+.row .secondary { @apply min-w-0 truncate text-caption text-subtext-color; }
+.source { @apply ml-auto inline-flex min-w-0 max-w-full; }
+.source + .flags { margin-inline-start: 0; }
+.heading .department::before, .row .extra + .department::before { @apply mr-2 text-subtext-color; content: '/'; }
+@container evidence (max-width: 27rem) {
+  .row .extra + .department::before, .heading .department::before { display: none; }
+}
+@container evidence (max-width: 33rem) {
+  .row:has(.flags) .extra + .department::before { display: none; }
+}
+.row .indicator { @apply shrink-0 text-caption text-subtext-color; }
+.row .number { @apply max-w-[40%] font-mono text-caption; }
+.row .hint { @apply inline-flex shrink-0 items-center gap-1 text-caption; }
+.row .hint:empty { display: none; }
+.row .hint > span { @apply shrink-0; }
+.row .hint > .detail { @apply max-w-24 truncate; }
+.row .hint > .matches { @apply inline-flex items-center gap-1; }
+.row .hint > .matches[data-zero="true"] { @apply text-subtext-color; }
+.row .hint > .matches:not([data-zero="true"]) { @apply font-caption-bold; }
+.row .end { @apply flex min-w-0 items-center gap-1.5; }
+.socket { @apply inline-flex min-w-0; }
+.row .end .port { @apply shrink-0; }
+.row .route { @apply inline-flex shrink-0 items-center gap-1 text-caption; }
+.meter { @apply inline-flex shrink-0 items-center gap-2 text-caption text-subtext-color; }
+.meterTrack { @apply block h-1 bg-neutral-200; width: clamp(3rem, 13cqi, 7rem); }
+.meterTrack > span { @apply block h-full bg-current; }
+.fine { @apply flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-caption text-subtext-color; overflow-wrap: anywhere; }
+.fine:empty { display: none; }
+.fine > span { @apply inline-flex min-w-0 items-center gap-1; }
+.facts dd > button { overflow-wrap: anywhere; }
+.address { @apply flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption; }
+.address > * { @apply min-w-0; overflow-wrap: anywhere; }
+.address .owner { @apply text-subtext-color; }
+.address a, .search { @apply underline decoration-neutral-400 underline-offset-2 hover:decoration-current; }
+.search { @apply inline-flex w-fit shrink-0 items-center gap-1 text-caption; }
+.endpoint { @apply grid min-w-0 items-baseline gap-x-3 gap-y-1; grid-template-columns: 4.5rem minmax(8rem, 10rem) minmax(0, 1fr); }
+.endpoint:not(:has(.address)) { grid-template-columns: 4.5rem minmax(0, 1fr); }
+.endpoint > :nth-child(2) { @apply min-w-0 justify-self-start; overflow-wrap: anywhere; }
+.endpoint + .endpoint { @apply border-t border-neutral-border pt-1; }
+/* Reserve the address column on medium cards and let owner/location
+   wrap at words instead of splitting ports, names and addresses. */
+/* The table already groups matches under their endpoint. Align their icons
+   with its address and leave equal space above and below the list. */
+.matchesTable table td[colspan] { @apply py-1.5 pl-6 pr-1; }
+.matchesTable table td[colspan] > div { @apply ml-0 border-l-0 pl-0; }
+.matchesTable table td button span { word-break: normal; overflow-wrap: anywhere; }
+@container evidence (min-width: 42rem) and (max-width: 54rem) {
+  .matchesTable table th:first-child { width: 27%; }
+  .matchesTable table th[data-align="end"] { width: 18%; }
+  .matchesTable table th:nth-child(4):not(:last-child) { width: 12% !important; }
+}
+@container evidence (max-width: 42rem) {
+  .matchesTable table th:first-child { width: 5.5rem; }
+  .matchesTable table th[data-align="end"] { width: 4rem; }
+}
+@container evidence (max-width: 45rem) {
+  .endpoint { grid-template-columns: 4.5rem minmax(0, 1fr); }
+  .endpoint .address { grid-column: 2; }
+}
+@container evidence (max-width: 33rem) {
+  .row:has(.flags) .extra { display: none; }
+  .row .end [data-country-code] > span:last-child { @apply sr-only; }
+}
+@container evidence (max-width: 27rem) {
+  .row { @apply gap-1.5; }
+  .row .extra, .row .source, .row .end .matches[data-zero="true"] { display: none; }
+  .row .source + .flags { margin-inline-start: auto; }
+  .row .flags > div > :nth-child(n+3) { display: none; }
+  .row .flags > div > * > :first-child:has(svg) { display: none; }
+  .row .end { @apply gap-1; }
+  .row:has(.flags) .hint .detail { display: none; }
+  .endpoint .address { grid-column: 1 / -1; }
+}
+@container evidence (max-width: 25rem) {
+  .row:has(.hint) .route > span { display: none; }
+}
+@container evidence (max-width: 22.75rem) {
+  .row .end .matches { display: none; }
+}
+@container evidence (max-width: 22rem) {
+  .row:has(.flags) .primary { max-width: 42%; }
+  .row .end [data-country-code], .row .meterTrack { display: none; }
+  .row .hint [data-country-code] > span:last-child { @apply sr-only; }
+}
+@container evidence (max-width: 20rem) {
+  .row .end .hint, .row:has(.flags):has(.hint) .number, .row .secondary { display: none; }
+  .row .hint .detail { display: none; }
+}

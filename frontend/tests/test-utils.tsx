@@ -8,7 +8,6 @@ import { SessionContext, type SessionContextValue } from "../src/contexts/sessio
 import { ThemeProvider } from "../src/contexts/ThemeContext";
 import { TimezoneProvider } from "../src/contexts/TimezoneContext";
 import { ToastProvider } from "../src/contexts/ToastProvider";
-import { VisualFilterProvider } from "../src/contexts/VisualFilterContext";
 
 interface AppRenderOptions extends Omit<RenderOptions, "wrapper"> {
   queryClient?: QueryClient;
@@ -41,24 +40,15 @@ export function renderWithProviders(
 
     return (
       <ThemeProvider>
-        <VisualFilterProvider>
-          <TimezoneProvider>
-            <QueryClientProvider client={queryClient}>
-              <BreakpointProvider>
-                <ToastProvider>
-                  <BrowserRouter
-                    future={{
-                      v7_startTransition: true,
-                      v7_relativeSplatPath: true,
-                    }}
-                  >
-                    {content}
-                  </BrowserRouter>
-                </ToastProvider>
-              </BreakpointProvider>
-            </QueryClientProvider>
-          </TimezoneProvider>
-        </VisualFilterProvider>
+        <TimezoneProvider>
+          <QueryClientProvider client={queryClient}>
+            <BreakpointProvider>
+              <ToastProvider>
+                <BrowserRouter>{content}</BrowserRouter>
+              </ToastProvider>
+            </BreakpointProvider>
+          </QueryClientProvider>
+        </TimezoneProvider>
       </ThemeProvider>
     );
   }

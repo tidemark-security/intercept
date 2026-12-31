@@ -1,0 +1,69 @@
+.list {
+  container: timeline-list / inline-size;
+  --entry-gap: .75rem;
+  @apply grid w-full min-w-0 grid-cols-1;
+  gap: var(--entry-gap);
+}
+.list[data-detail="compact"] { --entry-gap: .5rem; }
+/* Compact entries share a single divider. Reserve the border space
+   so switching to a framed card keeps its header in place. */
+.list[data-detail="compact"] [data-size="compact"] {
+  border-bottom-color: transparent;
+}
+/* An expanded predecessor already supplies the divider. */
+.list[data-detail="compact"] :is(
+  .cluster:has(> .thread:last-child > :last-child [data-size="full"]) + .cluster > .thread:first-child > .root,
+  :is(.root, .reply):has([data-size="full"]) + .reply
+) [data-size="compact"] {
+  border-top-color: transparent;
+}
+.list[data-detail="row"] { --entry-gap: 0px; }
+.boundary {
+  @apply mt-1.5 flex min-w-0 items-center gap-3 text-center text-caption font-caption text-subtext-color;
+  min-height: calc(2.25rem - 2 * var(--entry-gap));
+}
+.boundary::before, .boundary::after {
+  content: '';
+  @apply h-px flex-1 bg-neutral-border/60;
+}
+/* Let the date rule replace the shared seam between unframed entries. */
+.boundary + .cluster > .thread > .root [data-timeline-card][data-toggle] { border-top-color: transparent; }
+.list[data-detail="row"] .cluster:has(+ .boundary) > .thread > :last-child [data-size="row"] {
+  border-bottom-color: transparent;
+}
+.cluster, .thread { @apply min-w-0; }
+.reply {
+  --timeline-reply-inset: 2rem;
+  position: relative;
+  padding-block-start: var(--entry-gap);
+  padding-inline-start: var(--timeline-reply-inset);
+}
+.reply > span {
+  --timeline-thread-stem: 1rem;
+  --timeline-thread-node: calc(1.4375rem + var(--entry-gap));
+  --timeline-thread-elbow-inset: 0px;
+}
+.editor { @apply min-w-0 pl-8; }
+.list[data-detail="row"] .cluster:has(.editor) { @apply mb-1; }
+
+/* Inside a thread the parent (or previous reply) supplies the rule. Between
+   threads the next root supplies a full-width rule, unless the previous frame
+   already closes the thread. Replace removed borders with equal padding so
+   the header and branch guides stay put when a card expands. */
+.list[data-detail="row"] :is(
+  .reply,
+  .cluster:has(> .thread > :last-child [data-size="full"]) + .cluster > .thread > .root
+) [data-size="row"] {
+  border-top-width: 0;
+  padding-top: 1px;
+}
+
+/* A framed entry needs its own top edge, including when it is a reply. */
+.list[data-detail="row"] .cluster:has(+ .cluster) > .thread > :last-child [data-size="row"],
+.list[data-detail="row"] :is(
+  :is(.root, .reply):has(+ .reply [data-size="full"]),
+  .cluster:has(+ .cluster > .thread > .root [data-size="full"]) > .thread > :last-child
+) [data-timeline-card] {
+  border-bottom-width: 0;
+  padding-bottom: 1px;
+}

@@ -37,7 +37,7 @@ export function EnrichmentBlockSection({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex w-full flex-col gap-3 rounded-md border border-neutral-border bg-neutral-100 p-3">
+    <div className="flex w-full min-w-0 flex-col gap-1.5 border-t border-solid border-neutral-border pt-2">
       <div className="flex items-center gap-2">
         <span className="text-subtext-color">{icon}</span>
         <span className="text-caption-bold font-caption-bold text-default-font">{title}</span>
@@ -95,7 +95,7 @@ export function EnrichmentInfoRow({
 
   return (
     <div
-      className="flex cursor-pointer items-start gap-2 rounded-md bg-neutral-200 px-2.5 py-2"
+      className="flex min-w-0 cursor-pointer items-baseline gap-1.5 rounded-sm py-0.5 hover:bg-neutral-100"
       onMouseEnter={() => setIsRowHovered(true)}
       onMouseLeave={() => {
         setIsRowHovered(false);
@@ -107,12 +107,12 @@ export function EnrichmentInfoRow({
       role="button"
       tabIndex={0}
     >
-      <span className="mt-0.5 text-subtext-color">{icon}</span>
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-[11px] font-medium uppercase tracking-wide text-subtext-color">
+      <span className="shrink-0 self-center text-subtext-color">{icon}</span>
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+        <span className="text-caption text-subtext-color">
           {label}
         </span>
-        <div className="flex items-start gap-1">
+        <div className="flex min-w-0 items-center gap-1">
           <span className="break-all text-body font-body text-default-font">{value}</span>
           {primaryIcon}
         </div>
@@ -128,7 +128,7 @@ export function EnrichmentInfoRow({
   );
 }
 
-function CopyableInfoText({
+export function CopyableInfoText({
   value,
   tone,
   onHoverChange,

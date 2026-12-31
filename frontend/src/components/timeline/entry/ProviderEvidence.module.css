@@ -1,0 +1,27 @@
+.row { @apply flex min-w-0 items-center gap-2; }
+.subject { container: evidence / inline-size; @apply min-w-0 flex-1; }
+.row > .source { @apply max-w-[38%] shrink-0; }
+.name { @apply truncate; }
+.failure { @apply text-error-400; }
+:global(:root[data-theme="light"]) .failure { @apply text-error-800; }
+@container evidence (max-width: 21rem) {
+  .row > .source .name { @apply sr-only; }
+}
+.providers { @apply mt-2 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-caption text-subtext-color; }
+.preview { @apply flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-1; }
+.fact { @apply inline-flex min-w-0 max-w-full items-center gap-1.5; }
+.fact > span { @apply min-w-0 truncate text-default-font; }
+.records { @apply border-t pt-2; border-color: var(--timeline-divider, theme("colors.neutral-border")); }
+/* The bottom rule of a preceding table already separates these sources. */
+:has(> table:last-child) + .records { @apply border-t-0 pt-0; }
+.records details { @apply min-w-0 max-w-full; }
+.records details[open] { @apply basis-full; }
+.records summary { @apply ml-4 cursor-pointer hover:text-default-font; list-style-position: outside; }
+.records summary > span { @apply max-w-full align-middle; }
+.fields { @apply my-1.5 grid min-w-0 grid-cols-1 border-l pl-3; border-color: var(--timeline-divider, theme("colors.neutral-border")); }
+.fields dl { @apply grid min-w-0 items-baseline gap-x-2 py-0.5; grid-template-columns: minmax(0, min(33%, 11rem)) minmax(0, 1fr); }
+.fields dd { @apply min-w-0 whitespace-pre-wrap text-default-font; }
+.fields summary { @apply py-0.5 text-default-font; }
+.fields summary > span { @apply inline-flex flex-wrap gap-x-2; }
+.fields .fields { @apply my-0.5; }
+.records details[open] > summary .fact { display: none; }

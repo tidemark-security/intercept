@@ -5,6 +5,9 @@
  * Observables display type and value information.
  */
 
+import { AddressEnrichment } from '../AddressEnrichment';
+import { Digest } from '../rows/Evidence';
+import styles from '../rows/Row.module.css';
 import type { TimelineItem } from '@/types/timeline';
 import type { ObservableItem } from '@/types/generated/models/ObservableItem';
 import { getTimelineIcon } from '@/utils/timelineIcons';
@@ -45,17 +48,36 @@ export function handleObservableItem(
     throw new Error('Item is not an ObservableItem');
   }
 
-  const Icon = getTimelineIcon('observable');
   const typeDisplay = formatObservableType(item.observable_type);
-  const IconComponent = Icon ? <Icon /> : undefined;
+  const title = item.observable_value || 'Observable';
+  if (options.variant === 'row') {
+    const ip = item.observable_type === 'IP';
+    const ipv4 = ip && /^\d{1,3}(?:\.\d{1,3}){3}$/.test(title);
+    const split = title.lastIndexOf('.');
+    return {
+      rowContent: (
+        <>
+          {item.observable_type && <span className={styles.secondary}>{ipv4 ? 'IPv4' : ip && title.includes(':') ? 'IPv6' : typeDisplay}</span>}
+          {item.observable_type === 'HASH' ? <Digest value={title} /> : (
+            <span className={styles.mono}>
+              {ipv4 ? <><span className={styles.prefix}>{title.slice(0, split)}</span>{title.slice(split)}</> : title}
+            </span>
+          )}
+          <AddressEnrichment row item={item} value={item.observable_value} />
+        </>
+      ),
+      rowSummary: item.observable_type ? `${title} · ${typeDisplay}` : title,
+    };
+  }
+  const Icon = getTimelineIcon('observable');
 
   return {
-    title: item.observable_value ? `${item.observable_value}` : 'Observable',
+    title,
     line1: typeDisplay,
     line1Icon: <Tag />,
-    baseIcon: IconComponent,
+    baseIcon: Icon ? <Icon /> : undefined,
     system: 'default',
-    size: options.size || 'large',
+    size: options.variant === 'compact' ? 'small' : options.size || 'large',
     actionButtons: options.actionButtons,
     _item: item,
   };

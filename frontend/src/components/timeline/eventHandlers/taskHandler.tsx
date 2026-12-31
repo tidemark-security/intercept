@@ -5,6 +5,10 @@
  * Tasks display status, assignee, and due date information.
  */
 
+import { PicerlStage } from '@tidemark-security/ux';
+import styles from '../rows/Row.module.css';
+import { EntityRow } from '../rows/EntityRow';
+import { taskStatusToUIState } from '@/utils/statusHelpers';
 import React from 'react';
 import type { TimelineItem } from '@/types/timeline';
 import type { TaskItem } from '@/types/generated/models/TaskItem';
@@ -12,7 +16,8 @@ import { getTimelineIcon } from '@/utils/timelineIcons';
 import { formatAbsoluteTime } from '@/utils/dateFormatters';
 import { getTaskDueStatus } from '@/utils/taskDueStatus';
 
-import { Badge } from '@/components/data-display/Badge';
+import { convertTaskNumericToHumanId } from '@/utils/humanIdHelpers';
+import { formatTaskStatusLabel, PRIORITY_LABELS } from '@/utils/statusLabels';
 import type { CardConfig, CardFactoryOptions, ItemCharacteristic } from '../TimelineCardFactory';
 import { processCharacteristics } from '../TimelineCardFactory';
 
@@ -31,7 +36,7 @@ export function isTaskItem(item: TimelineItem): item is TimelineItem & TaskItem 
 const TASK_CHARACTERISTICS: Record<string, ItemCharacteristic> = {
   is_completed: {
     priority: 1,
-    color: 'success',
+    color: 'default',
     accentText: 'Completed',
     accentIcon: <Check />,
     badgeIcon: <Check />,
@@ -110,15 +115,57 @@ export function handleTaskItem(
     throw new Error('Item is not a TaskItem');
   }
 
-  const Icon = getTimelineIcon('task');
-  const IconComponent = Icon ? <Icon /> : undefined;
-
+  const taskId = item.task_human_id || (item.task_id != null ? convertTaskNumericToHumanId(item.task_id) : undefined);
+  const identifier = taskId || 'Task';
+  const status = item.status ? formatTaskStatusLabel(item.status) : undefined;
+  const priority = item.priority ? PRIORITY_LABELS[item.priority] : undefined;
   // Calculate task characteristics and process them
   const itemWithCharacteristics = { ...item, ...getTaskCharacteristics(item) };
   const { color, accentText, accentIcon, characterFlags } = processCharacteristics(
     itemWithCharacteristics,
     { characteristics: TASK_CHARACTERISTICS }
   );
+
+  if (options.variant === 'row') {
+    return {
+      system: color,
+      accentIcon,
+      accentText,
+      rowSummary: [identifier, item.title, status, priority].filter(Boolean).join(' · '),
+      rowContent: (
+        <EntityRow
+          kind="task" title={item.title} identifier={taskId}
+          priority={item.priority} state={item.status ? taskStatusToUIState(item.status) : undefined}
+        >
+          {item.assignee && <span className={styles.owner}>{item.assignee}</span>}
+          {item.picerl_stage && <PicerlStage stage={item.picerl_stage} className={styles.stage} />}
+          {item.due_date && (
+            <span className={styles.due}>
+              <Calendar />{formatAbsoluteTime(item.due_date, 'MMM d')}
+            </span>
+          )}
+        </EntityRow>
+      ),
+    };
+  }
+
+  const Icon = getTimelineIcon('task');
+  const IconComponent = Icon ? <Icon /> : undefined;
+
+  if (options.variant === 'compact') {
+    return {
+      title: identifier,
+      line1: item.title || item.description || 'Untitled Task',
+      line2: [status, priority].filter(Boolean).join(' · ') || undefined,
+      baseIcon: IconComponent,
+      system: color,
+      accentText,
+      accentIcon,
+      size: 'small',
+      actionButtons: options.actionButtons,
+      _item: item,
+    };
+  }
 
   // Format status for display
   const statusDisplay = formatLabel(item.status) || 'To Do';

@@ -7,22 +7,16 @@ import "@tidemark-security/ux/tokens.css";
 import "@tidemark-security/ux/ux.css";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { TimezoneProvider } from "./contexts/TimezoneContext";
-import { VisualFilterProvider } from "./contexts/VisualFilterContext";
 import {
   applyResolvedTheme,
   getStoredThemePreference,
   resolveThemePreference,
 } from "./utils/themePreference";
-import {
-  applyVisualFilterPreference,
-  getStoredVisualFilterPreference,
-} from "./utils/visualFilterPreference";
 import { OpenAPI } from "./types/generated/core/OpenAPI";
 
-// Configure OpenAPI client
-// Use the same hostname as the current page to ensure cookies work correctly
-const currentHostname = window.location.hostname;
-OpenAPI.BASE = import.meta.env.VITE_API_BASE_URL || `http://${currentHostname}:8000`;
+// Default to same-origin so nginx, cookies, WebSockets, and attachment traffic
+// can share one public frontend domain. Direct Vite development proxies /api.
+OpenAPI.BASE = import.meta.env.VITE_API_BASE_URL || window.location.origin;
 OpenAPI.WITH_CREDENTIALS = true;
 OpenAPI.CREDENTIALS = "include";
 
@@ -40,18 +34,15 @@ const queryClient = new QueryClient({
 
 const initialThemePreference = getStoredThemePreference();
 applyResolvedTheme(resolveThemePreference(initialThemePreference));
-applyVisualFilterPreference(getStoredVisualFilterPreference());
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ThemeProvider>
-      <VisualFilterProvider>
-        <TimezoneProvider>
-          <QueryClientProvider client={queryClient}>
-            <App />
-          </QueryClientProvider>
-        </TimezoneProvider>
-      </VisualFilterProvider>
+      <TimezoneProvider>
+        <QueryClientProvider client={queryClient}>
+          <App />
+        </QueryClientProvider>
+      </TimezoneProvider>
     </ThemeProvider>
   </React.StrictMode>
 );

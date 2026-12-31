@@ -1,0 +1,101 @@
+.index { @apply relative z-30 w-40 shrink-0; }
+.indexPanel {
+  @apply absolute inset-y-0 left-0 flex w-full flex-col border-r border-neutral-border bg-neutral-50;
+}
+.indexList { @apply min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-2; }
+.indexToggle { display: none; }
+.index a svg { @apply shrink-0; }
+.index button:focus-visible, .index a:focus-visible, .tabs button:focus-visible, .headings button:focus-visible {
+  @apply outline outline-2 -outline-offset-2 outline-focus-border;
+}
+
+.index a {
+  @apply flex min-h-8 items-center gap-2 rounded-md px-2 text-body text-subtext-color hover:bg-neutral-100 hover:text-default-font focus-visible:outline-focus-border;
+}
+
+.index a[aria-current], .index a[data-selected] {
+  @apply bg-neutral-100 text-default-font;
+  box-shadow: inset 2px 0 rgb(var(--color-focus-border));
+}
+
+.variants a {
+  @apply min-h-6 pl-8 text-caption;
+}
+
+/* The expanded index floats above the sheet, keeping Fit widths stable. */
+@media (max-width: 85rem) {
+  .index { @apply w-12; }
+  .indexToggle {
+    @apply flex h-10 shrink-0 items-center gap-2 border-b border-neutral-border px-4 text-caption font-caption-bold text-subtext-color hover:bg-neutral-100 hover:text-default-font;
+  }
+  .indexToggle::before {
+    content: '';
+    @apply block h-3 w-4 shrink-0 border-y border-current;
+    background: linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat;
+  }
+  .index:not([data-open]) :is(.variants, a span, .indexToggle span) { display: none; }
+  .index[data-open] .indexPanel { @apply w-48 shadow-overlay; }
+}
+.viewport {
+  container: comparison / size;
+  overflow-anchor: none;
+  @apply min-w-0 flex-1 overflow-auto;
+}
+
+.sheet {
+  min-width: 75rem;
+  margin-inline: auto;
+  /* Leave room for even the last 44px row to reach the sticky headings. */
+  padding-bottom: max(0px, calc(100cqh - 5.25rem));
+}
+
+.headings, .row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  @apply border-b border-neutral-border;
+}
+
+.headings {
+  @apply sticky top-0 z-20 h-10 bg-neutral-50 text-heading-3 font-heading-3;
+}
+
+.headings > div, .row > div {
+  @apply min-w-0 border-r border-neutral-border px-4;
+}
+
+.headings > div {
+  @apply flex items-center;
+}
+
+.row {
+  @apply scroll-mt-10;
+}
+
+.row > div {
+  container: timeline-list / inline-size;
+  @apply py-4;
+}
+
+.tabs { @apply flex items-stretch self-stretch gap-1 border-l border-neutral-border pl-3; }
+.tabs button { @apply relative flex items-center px-3 text-body-bold text-subtext-color hover:bg-neutral-100 hover:text-default-font; }
+.tabs button[aria-selected="true"] { @apply text-default-font; }
+.tabs button[aria-selected="true"]::after {
+  content: '';
+  @apply absolute inset-x-2 -bottom-2 h-0.5 bg-brand-primary;
+}
+:global([data-theme="light"]) .tabs button[aria-selected="true"]::after { @apply bg-brand-800; }
+.headings button { @apply flex min-w-0 flex-1 items-center justify-between gap-2 py-1 hover:text-subtext-color focus-visible:outline-focus-border; }
+.headings button > svg { @apply text-subtext-color; }
+.headings button:hover > svg { @apply text-default-font; }
+.proposed .row > div { @apply px-3 py-3; }
+.proposed .headings > div { @apply px-3; }
+.single { min-width: min(100%, 23rem); }
+.single .row, .single .headings { grid-template-columns: minmax(0, 1fr); }
+.single .row { @apply border-0; }
+.single .row > div { @apply border-0 py-1; }
+.single[data-focus="row"] .row > div { @apply py-0; }
+/* A shared divider occupies the same space as the expanded card's top edge. */
+.single[data-focus="row"] .row + .row [data-size="row"] { border-top-width: 0; padding-top: 1px; }
+.single .headings > div { @apply border-0; }
+.single .headings button { @apply flex-none; }
+.single .headings span { @apply ml-auto text-caption font-caption text-subtext-color; }

@@ -5,13 +5,140 @@
 /**
  * App-specific styles for Tidemark Intercept.
  * Shared tokens (CSS variables, animations, bevels) come from
- * @tidemark-security/ux/tokens.css — imported in main.tsx before index.css.
+ * @tidemark-security/ux/tokens.css.
  */
 
 html {
+  --neutral-button-ink-weight: 45%;
+  --timeline-rail-color: theme("colors.brand.800");
+  --timeline-icon-color: theme("colors.brand-primary");
+  --timeline-guide-color: theme("colors.accent-3.600");
+  --timeline-rail-width: 1.5px;
+  --timeline-icon-size: 1.75rem;
+  --timeline-glyph-size: 1rem;
   height: 100vh;
   display: flex;
   flex-direction: column;
+}
+
+/* Intercept defaults take precedence over the shared UX theme. Account palettes override these inline. */
+html:root[data-theme],
+html:root:not([data-theme]) {
+  --color-default-shadow: var(--color-neutral-200);
+}
+
+html[data-theme="dark"] {
+  --color-neutral-border: 44 44 44;
+}
+
+html:root[data-theme="light"] {
+  --neutral-button-ink-weight: 80%;
+  --timeline-icon-color: theme("colors.default-font");
+  --timeline-rail-color: theme("colors.brand.1100");
+  --timeline-guide-color: theme("colors.accent-3.800");
+}
+
+@media (prefers-color-scheme: light) {
+  html:root:not([data-theme]) {
+    --neutral-button-ink-weight: 80%;
+    --timeline-icon-color: theme("colors.default-font");
+  }
+}
+
+html:root[data-palette] {
+  --timeline-icon-color: rgb(var(--color-timeline-icon));
+}
+
+@layer base {
+  ::selection {
+    @apply bg-accent-1-primary/100 text-black/100;
+  }
+}
+
+:root[data-palette] ::selection {
+  color: var(--on-accent-1-primary);
+}
+
+/* Pair each solid control fill with the foreground calculated for that shade. */
+:root[data-palette] :is(
+  .bg-brand-primary,
+  [data-state="on"].data-\[state\=on\]\:bg-brand-primary,
+  [aria-pressed="true"].aria-pressed\:bg-brand-primary
+) { --control-foreground: var(--on-brand-primary); }
+:root[data-palette] .bg-brand-600 { --control-foreground: var(--on-brand-600); }
+:root[data-palette] .bg-error-600 { --control-foreground: var(--on-error-600); }
+:root[data-palette] .bg-p0 { --control-foreground: var(--on-p0); }
+:root[data-palette] .bg-p1 { --control-foreground: var(--on-p1); }
+:root[data-palette] .bg-p2 { --control-foreground: var(--on-p2); }
+:root[data-palette] .bg-p3 { --control-foreground: var(--on-p3); }
+:root[data-palette] .bg-p4 { --control-foreground: var(--on-p4); }
+:root[data-palette] .bg-p5 { --control-foreground: var(--on-p5); }
+
+:root[data-palette] .hover\:bg-brand-300:hover { --control-foreground: var(--on-brand-300); }
+:root[data-palette] .hover\:bg-brand-500:hover { --control-foreground: var(--on-brand-500); }
+:root[data-palette] .hover\:bg-error-500:hover { --control-foreground: var(--on-error-500); }
+:root[data-palette] .active\:bg-brand-600:active { --control-foreground: var(--on-brand-600); }
+:root[data-palette] .active\:bg-error-600:active { --control-foreground: var(--on-error-600); }
+:root[data-palette] .active\:bg-error-700:active { --control-foreground: var(--on-error-700); }
+
+:root[data-palette] :is(
+  .bg-brand-primary, .bg-brand-600, .bg-error-600,
+  .bg-p0, .bg-p1, .bg-p2, .bg-p3, .bg-p4, .bg-p5,
+  [data-state="on"].data-\[state\=on\]\:bg-brand-primary,
+  [aria-pressed="true"].aria-pressed\:bg-brand-primary
+):not(:disabled) {
+  &:is(kbd, .text-black, .text-white, .text-default-background),
+  & > :is(.text-black, .text-white) {
+    color: var(--control-foreground);
+  }
+}
+
+/* Give enabled neutral actions more contrast than secondary text.
+   Leave selected toggles, disabled controls and semantic colours alone. */
+button:enabled, a[href] {
+  --neutral-button-foreground: color-mix(in srgb,
+    theme("colors.default-font") var(--neutral-button-ink-weight), theme("colors.subtext-color"));
+  &:is(:hover, :focus-visible, :active) {
+    --neutral-button-foreground: theme("colors.default-font");
+  }
+  &.text-subtext-color:has(> .text-inherit),
+  &:is([aria-checked="false"], [aria-pressed="false"]) > span.text-subtext-color,
+  & > .text-neutral-900,
+  & > span.inline-flex.text-neutral-700,
+  & > [role="status"].text-neutral-700,
+  & > div > [role="status"].text-neutral-900 {
+    color: var(--neutral-button-foreground);
+  }
+}
+
+/* Match shared UX menus, selects and tooltips to Intercept's popovers. */
+[data-radix-popper-content-wrapper] > :is([role="menu"], [role="listbox"], [role="tooltip"]),
+:root .mdx-editor-timeline .mdxeditor-popup-container,
+.mdxeditor .cm-tooltip-autocomplete {
+  @apply border border-neutral-border bg-neutral-50 text-default-font shadow-overlay;
+}
+
+/* UX tooltips supply their own foreground for plain labels. */
+[data-radix-popper-content-wrapper] > [role="tooltip"] > .text-black {
+  @apply text-default-font;
+}
+
+/* The chart library sets these colours and the corner radius inline. */
+.recharts-default-tooltip {
+  @apply shadow-overlay;
+  background-color: rgb(var(--color-neutral-50)) !important;
+  border-color: rgb(var(--color-neutral-border)) !important;
+  border-radius: 0 !important;
+}
+.recharts-default-tooltip,
+.recharts-default-tooltip :is(.recharts-tooltip-label, .recharts-tooltip-item) {
+  color: rgb(var(--color-default-font)) !important;
+}
+
+/* Dialog backdrops and toast status fills already separate these from the page. */
+[role="dialog"] > .shadow-neutral-200-shadow-medium,
+:root .group\/toast {
+  box-shadow: none;
 }
 
 /* View transitions API for modern browsers */

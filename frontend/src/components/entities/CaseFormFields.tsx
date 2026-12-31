@@ -84,7 +84,7 @@ export function CaseFormFields({
           onAssignToMe={() => onAssigneeChange(currentUser)}
           onAssignToUser={(username) => onAssigneeChange(username)}
           className="w-full"
-          dropdownClassName="w-[var(--radix-dropdown-menu-trigger-width)] shadow-none"
+          dropdownClassName="w-[var(--radix-dropdown-menu-trigger-width)]"
         />
       </div>
 

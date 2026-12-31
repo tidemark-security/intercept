@@ -1,0 +1,93 @@
+.heading { @apply min-w-0 text-body-bold font-body-bold text-default-font; overflow-wrap: anywhere; }
+.readout { @apply min-w-0 justify-self-start font-mono text-caption; overflow-wrap: anywhere; }
+.metadata { @apply flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-caption text-subtext-color; }
+.metadata > div { @apply inline-flex min-w-0 items-baseline gap-1; }
+.metadata dt { @apply shrink-0; }
+.metadata dd { @apply min-w-0 text-default-font tabular-nums; overflow-wrap: anywhere; }
+.pid { @apply ml-auto shrink-0 whitespace-nowrap text-caption tabular-nums text-subtext-color; }
+.name { flex-shrink: 0; max-width: min(56%, max(0px, 100% - 6rem)); }
+.change { @apply inline-flex min-w-0 items-center gap-2 font-mono text-caption; }
+.change > svg { @apply shrink-0 text-subtext-color; }
+.change > span { @apply min-w-0 truncate; }
+.change > span:only-child > span { @apply not-sr-only font-caption text-subtext-color; }
+.before { @apply text-error-400; }
+.after { @apply text-brand-primary; }
+:global(:root[data-theme="light"]) .before { @apply text-error-700; }
+:global(:root[data-theme="light"]) .after { @apply text-brand-800; }
+.key { @apply min-w-0 flex-1 truncate font-mono text-caption text-subtext-color; }
+.operation { @apply max-w-[30%] shrink-0 truncate text-caption text-subtext-color; }
+.changedValue { @apply max-w-[36%] shrink-0; }
+.mailSubject { @apply flex-1; }
+.name:only-child, .changedValue:only-child { max-width: 100%; }
+.correspondent { @apply max-w-[36%] truncate text-caption text-subtext-color; }
+.mailRoute { @apply inline-flex max-w-full min-w-0 items-center gap-1; }
+.mailRoute > dt { @apply shrink-0 text-caption text-subtext-color; }
+.mailRoute > dd { @apply min-w-0 truncate; }
+.digest { @apply min-w-0 font-mono text-caption; overflow-wrap: anywhere; }
+.hashType { @apply shrink-0 font-body-bold text-body-bold; }
+.reference { @apply min-w-0 border-y py-1 text-caption text-subtext-color; border-color: var(--timeline-divider, theme("colors.neutral-border")); }
+.reference summary { @apply w-fit cursor-pointer text-caption-bold hover:text-default-font; }
+.reference[open] summary > [aria-hidden] { display: none; }
+.reference > div { @apply mt-1; }
+.preview { @apply min-w-0 break-words; overflow-wrap: anywhere; }
+.preview code { @apply rounded-none; }
+@container evidence (min-width: 54.125rem) {
+  .narrowSignals { display: none; }
+}
+.fullTree table th[data-column="signals"] { width: 4.75rem; }
+.fullTree [data-column="user"] { width: clamp(11rem, 22cqi, 16rem); }
+.fullTree td[data-column="user"] span { @apply whitespace-normal; overflow-wrap: anywhere; }
+.compactTree [role="group"] { @apply max-w-full gap-0; }
+.compactTree [role="group"] button { @apply min-w-0 py-0.5 hover:bg-neutral-100; }
+.compactTree [role="group"] button > span > :last-child { @apply shrink-0; }
+/* The shared preview uses inline preformatted lines. Keep their numbered gutter
+   clear of wrapped text while preserving the original fullscreen viewer. */
+.fullAttachment > button pre code > span {
+  position: relative;
+  padding-inline-start: 2.5em;
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere;
+}
+.fullAttachment > button pre code > span > :global(.linenumber) {
+  position: absolute;
+  inset-inline-start: 0;
+}
+.compactAttachment > button:has(pre) { max-height: 4.25rem; }
+.compactAttachment > button > div:has(pre) { @apply text-caption; }
+.uploadName { @apply mr-auto inline-flex min-w-0 text-body-bold font-body-bold; }
+dl.execution { @apply tabular-nums; grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr)); }
+.execution .account { grid-column: span 2; }
+.command {
+  @apply cursor-text select-text whitespace-pre-wrap border bg-default-background p-2 text-monospace-body font-monospace-body;
+  overflow-wrap: anywhere;
+  text-wrap-style: balance;
+  border-color: var(--timeline-divider, theme("colors.neutral-border"));
+}
+.command > span { @apply inline-block max-w-full align-top; }
+.noUsers [data-column="user"], .noStarted [data-column="started"], .noSignals [data-column="signals"] {
+  display: none;
+}
+.path svg { @apply h-3.5 w-3.5; }
+.path > span[title] > svg, .path > span > span[title] > svg { display: none; }
+
+@container evidence (max-width: 40rem) {
+  .recipient { display: none; }
+  .change { @apply max-w-[42%]; }
+}
+@container evidence (max-width: 28rem) {
+  .correspondent { display: none; }
+}
+@container evidence (max-width: 24rem) {
+  .key:has(~ .change) { display: none; }
+  .operation { @apply max-w-[24%]; }
+  .change { @apply ml-auto max-w-[46%]; }
+}
+@container evidence (max-width: 17rem) {
+  .tactic { display: none; }
+}
+@container evidence (max-width: 48rem) {
+  .execution:has(> div:nth-child(5)) { @apply grid-cols-2; }
+}
+@container evidence (max-width: 30rem) {
+  .messageId:nth-child(3), .execution .account { grid-column: 1 / -1; }
+}

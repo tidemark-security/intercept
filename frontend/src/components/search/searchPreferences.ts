@@ -1,4 +1,4 @@
-import { formatForBackend, parseRelativeTime } from '@/utils/dateFilters';
+import { rollingDateRange } from '@/utils/dateFilters';
 import type { DateRangeValue } from '@/components/forms/DateRangePicker';
 import type { EntityType } from '@/types/generated/models/EntityType';
 
@@ -11,19 +11,6 @@ const DEFAULT_FILTERS: Record<EntityType, boolean> = {
   case: true,
   task: true,
 };
-
-function computeDateRangeFromPreset(preset: string): DateRangeValue {
-  const range = parseRelativeTime(preset);
-  if (range) {
-    return {
-      start: formatForBackend(range.start),
-      end: formatForBackend(range.end),
-      preset,
-    };
-  }
-
-  return { start: '', end: '', preset };
-}
 
 function loadFilterPreferences(): Record<EntityType, boolean> {
   try {
@@ -74,16 +61,14 @@ export function loadDateRangePreference(): DateRangeValue | null {
 
     if (stored) {
       const parsed = JSON.parse(stored);
-      if (parsed.preset && parsed.preset !== 'custom' && (!parsed.start || !parsed.end)) {
-        return computeDateRangeFromPreset(parsed.preset);
-      }
-      return parsed;
+      const preset = typeof parsed?.preset === 'string' ? rollingDateRange(parsed.preset) : null;
+      return preset ?? parsed;
     }
   } catch {
     // Ignore parse errors and use defaults
   }
 
-  return computeDateRangeFromPreset(DEFAULT_DATE_PRESET);
+  return rollingDateRange(DEFAULT_DATE_PRESET);
 }
 
 export function saveDateRangePreference(value: DateRangeValue | null): void {

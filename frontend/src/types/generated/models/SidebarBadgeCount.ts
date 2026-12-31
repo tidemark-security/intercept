@@ -3,10 +3,11 @@
 /* tslint:disable */
 /* eslint-disable */
 /**
- * Open and unassigned counts for one sidebar entity.
+ * Counts for a queue or a pinned filter.
  */
 export type SidebarBadgeCount = {
     open: number;
     unassigned: number;
+    count: number;
 };
 

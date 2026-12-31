@@ -31,3 +31,4 @@ dist-ssr
 /playwright/.cache/
 /e2e/.auth/user.json
 /playwright/.auth/
+public/vendor/

@@ -20,6 +20,7 @@ import { DateTimeManager } from "@/components/forms/DateTimeManager";
 import { useTimelineForm } from "@/hooks/useTimelineForm";
 import { useTimelineFormContext } from "@/contexts/TimelineFormContext";
 import { TimelineFormLayout } from "@/components/timeline/TimelineFormLayout";
+import { CountryCode } from "@/components/data-display/CountryCode";
 import type { EnrichmentAliasRead } from "@/types/generated/models/EnrichmentAliasRead";
 import type { InternalActorItem } from "@/types/generated/models/InternalActorItem";
 import type { ThreatActorItem } from "@/types/generated/models/ThreatActorItem";
@@ -395,7 +396,7 @@ export function AddActorForm({ initialData }: AddActorFormProps) {
                 />
               </TextField>
               {showAliasSuggestions ? (
-                <div className="-mt-4 flex w-full flex-col overflow-hidden rounded-md border border-neutral-border bg-default-background shadow-sm">
+                <div className="-mt-4 flex w-full flex-col overflow-hidden rounded-md border border-neutral-border bg-neutral-50">
                   {aliasResultsLoading ? (
                     <div className="px-3 py-2 text-caption font-caption text-subtext-color">
                       Searching directory aliases...
@@ -416,7 +417,7 @@ export function AddActorForm({ initialData }: AddActorFormProps) {
                       <button
                         key={group.key}
                         type="button"
-                        className="flex w-full items-start gap-3 border-b border-neutral-border px-3 py-3 text-left last:border-b-0 hover:bg-neutral-50"
+                        className="flex w-full items-start gap-3 border-b border-neutral-border px-3 py-3 text-left last:border-b-0 hover:bg-neutral-100"
                         onClick={() => applyAliasSuggestion(group.canonicalValue)}
                       >
                         <div className="flex min-w-0 flex-1 flex-col gap-2">
@@ -441,7 +442,9 @@ export function AddActorForm({ initialData }: AddActorFormProps) {
                                 key={alias.id}
                                 className="inline-flex max-w-full items-center gap-1 border border-neutral-border bg-default-background px-2 py-1 text-caption font-caption text-subtext-color"
                               >
-                                <span className="truncate">{alias.alias_value}</span>
+                                <span className="truncate">
+                                  {alias.alias_type === "country_iso_code" ? <CountryCode code={alias.alias_value} /> : alias.alias_value}
+                                </span>
                                 <span className="shrink-0 text-subtext-color/80">
                                   {alias.alias_type}
                                 </span>

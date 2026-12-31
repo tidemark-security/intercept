@@ -14,10 +14,11 @@ import { CopyableTimestamp } from '@/components/data-display/CopyableTimestamp';
 import { useTriageDrillDown } from '@/hooks/useAIDrillDown';
 import { useSession } from '@/contexts/sessionContext';
 import { useTheme } from '@/contexts/ThemeContext';
-import { parseRelativeTime, formatForBackend } from '@/utils/dateFilters';
+import { rollingDateRange } from '@/utils/dateFilters';
 import { cn } from '@/utils/cn';
 import { AlertCircle, Check, CheckCircle, ChevronLeft, ChevronRight, Clock3, Copy, HelpCircle, XCircle } from 'lucide-react';
 import type { RejectionCategory, TriageDisposition, RecommendationStatus, TriageRecommendationDetail } from '@/types/generated';
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 
 // Friendly labels
 const REJECTION_CATEGORY_LABELS: Record<string, string> = {
@@ -112,6 +113,7 @@ const DEFAULT_TIMEFRAME = '-7d';
 const PAGE_SIZE = 25;
 
 export default function AITriageDetails() {
+  useDocumentTitle("AI Triage Details");
   const { user } = useSession();
   const { resolvedTheme } = useTheme();
   const isDarkTheme = resolvedTheme === 'dark';
@@ -134,21 +136,7 @@ export default function AITriageDetails() {
     if (customStart && customEnd) {
       return { start: customStart, end: customEnd, preset: 'custom' };
     }
-    const range = parseRelativeTime(timeframePreset);
-    if (range) {
-      return {
-        start: formatForBackend(range.start),
-        end: formatForBackend(range.end),
-        preset: timeframePreset,
-      };
-    }
-    // Fallback to last 7 days
-    const fallback = parseRelativeTime(DEFAULT_TIMEFRAME)!;
-    return {
-      start: formatForBackend(fallback.start),
-      end: formatForBackend(fallback.end),
-      preset: DEFAULT_TIMEFRAME,
-    };
+    return rollingDateRange(timeframePreset) ?? rollingDateRange(DEFAULT_TIMEFRAME);
   }, [timeframePreset, customStart, customEnd]);
   
   const offset = (page - 1) * PAGE_SIZE;

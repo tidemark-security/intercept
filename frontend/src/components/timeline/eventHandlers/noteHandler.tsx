@@ -5,9 +5,13 @@
  * Notes display minimal card content since description is shown by parent timeline.
  */
 
+import { InlineMarkdown } from '@/components/data-display/InlineMarkdown';
+import styles from '../rows/Row.module.css';
+import { timelineNoteExcerpt } from '../timelineDetail';
 import type { TimelineItem } from '@/types/timeline';
 import type { NoteItem } from '@/types/generated/models/NoteItem';
 import { getTimelineIcon } from '@/utils/timelineIcons';
+import MarkdownContent from '@/components/data-display/MarkdownContent';
 import type { CardConfig, CardFactoryOptions } from '../TimelineCardFactory';
 
 /**
@@ -40,6 +44,37 @@ export function handleNoteItem(
   const Icon = getTimelineIcon('note');
 
   const IconComponent = Icon ? <Icon /> : undefined;
+
+  if (options.variant === 'row') {
+    const excerpt = timelineNoteExcerpt(item.description);
+    return {
+      title: 'Note',
+      rowSummary: excerpt || 'Note',
+      rowContent: item.description?.trim() && excerpt
+        ? <InlineMarkdown content={item.description.slice(0, 1000)} className={styles.note} />
+        : 'Note',
+      baseIcon: IconComponent,
+      system: 'default',
+      size: 'small',
+      _item: item,
+    };
+  }
+
+  if (options.variant === 'compact') {
+    return {
+      title: 'Note',
+      baseIcon: IconComponent,
+      system: 'default',
+      size: options.size || 'small',
+      actionButtons: options.actionButtons,
+      children: item.description?.trim() ? (
+        <div className="line-clamp-2 min-w-0 break-words">
+          <MarkdownContent content={item.description} />
+        </div>
+      ) : undefined,
+      _item: item,
+    };
+  }
 
   return {
     title: 'Note',

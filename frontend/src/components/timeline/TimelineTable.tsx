@@ -1,0 +1,257 @@
+import { TimelineEntryMenu } from './TimelineEntryMenu';
+import { Fragment, useId, useState } from 'react';
+import { CircleAlert, LoaderCircle, Copy, Eye, EyeOff, Flag, Highlighter, Pencil, Trash, ChevronDown, ChevronUp } from 'lucide-react';
+import { Table } from '@tidemark-security/ux';
+import { DropdownMenu } from '@/components/overlays/DropdownMenu';
+import { RelativeTime } from '@/components/data-display/RelativeTime';
+import { TimelineRail, TimelineStatusIndicators, TimelineTypeIcon, timelineItemStatusClass } from '@/components/data-display/TimelineItemAppearance';
+import { IconButton } from '@/components/buttons/IconButton';
+import { useTimezonePreference } from '@/contexts/TimezoneContext';
+import { useToast } from '@/contexts/ToastContext';
+import { isDeletedItem, type TimelineItem } from '@/types/timeline';
+import { cn } from '@/utils/cn';
+import { formatTimestampForPreference } from '@/utils/timezonePreference';
+import { getTimelineItemSortValue } from '@/utils/timelineHelpers';
+import { getTimelineItemIcon, getTimelineItemLabel } from '@/utils/timelineMapping';
+import { getLinkedEntityCollapseKey, isLinkedEntityTimelineItem } from './linkedEntityCollapse';
+import { TimelineItemRenderer, type TimelineItemRendererProps } from './TimelineItemRenderer';
+import { isTimelineSurfaceClick, getTimelineThread, timelineItemAuthor, type TimelineThreadContext, type TimelineThreadEntry } from './timelineDetail';
+import { isTimelineItemEnrichmentActive, isTimelineItemEnrichmentFailed } from './timelineUtils';
+import { TimelineAccent, characteristicClass } from './TimelineAccent';
+import { createRowCard, TimelineRowSummary } from './rows/TimelineRowSummary';
+import { TimelineThreadGuide } from './TimelineThreadGuide';
+import appearance from '@/components/data-display/TimelineItemAppearance.module.css';
+import styles from './TimelineTable.module.css';
+
+type Actions = Pick<TimelineItemRendererProps, 'isolatedPreview' | 'onReply' | 'onFlag' | 'onHighlight' | 'onEdit' | 'onEditLinkedTask' | 'onDelete' | 'onLinkedEntityCollapseChange'>;
+
+function RowTime({ item, sortBy }: { item: TimelineItem; sortBy: 'timestamp' | 'created_at' }) {
+  const time = getTimelineItemSortValue(item, sortBy);
+  const { timezonePreference } = useTimezonePreference();
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const eventTime = isDeletedItem(item) ? item.original_timestamp : item.timestamp;
+  const createdTime = isDeletedItem(item) ? item.original_created_at : item.created_at;
+  const format = (value?: string | null) => {
+    const date = value ? new Date(value) : null;
+    return date && Number.isFinite(date.getTime()) ? formatTimestampForPreference(date, timezonePreference) : 'Unavailable';
+  };
+  if (!time || !Number.isFinite(new Date(time).getTime())) return <span aria-label="Time unavailable">—</span>;
+
+  return (
+    <span className={styles.time}>
+      <button
+        type="button"
+        aria-describedby={id}
+        className="max-w-full text-left text-caption text-subtext-color focus-visible:outline focus-visible:outline-focus-border"
+        onClick={() => setOpen(!open)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={event => { if (event.key === 'Escape') setOpen(false); }}
+      >
+        <RelativeTime value={time} />
+      </button>
+      <span id={id} role="tooltip" className={cn(styles.timeDetails, open && styles.timeOpen, 'rounded border border-neutral-border bg-neutral-50 p-2 text-caption shadow-overlay')}>
+        <span className="block">Event {format(eventTime)}</span>
+        <span className="block">Created {format(createdTime)}</span>
+      </span>
+    </span>
+  );
+}
+
+function TimelineTableItem({
+  entry, expanded, onToggle, context, sortBy, actions, primaryAnchor,
+}: {
+  entry: TimelineThreadEntry;
+  expanded: boolean;
+  onToggle: () => void;
+  context: TimelineThreadContext;
+  sortBy: 'timestamp' | 'created_at';
+  actions: Actions;
+  primaryAnchor: boolean;
+}) {
+  const { showToast } = useToast();
+  const { item, source, reply, last } = entry;
+  const { flagged, highlighted } = item;
+  const statusClassName = timelineItemStatusClass(item);
+  const config = createRowCard({
+    item,
+    entityId: entry.sourceOwner?.entityId ?? context.entityId,
+    entityType: entry.sourceOwner?.entityType ?? context.entityType,
+  });
+  const detailsId = useId();
+  const type = isDeletedItem(item) ? item.original_type : item.type || 'note';
+  const label = getTimelineItemLabel(type);
+  const typeLabel = source ? `Linked · ${label}` : label;
+  const author = timelineItemAuthor(item);
+  const Icon = getTimelineItemIcon(type);
+  const collapseKey = source ? null : getLinkedEntityCollapseKey(item);
+  const collapsed = collapseKey ? Boolean(context.linkedEntityCollapseState[collapseKey]) : false;
+  const linkedSource = collapseKey && Object.keys(item.source_timeline_items ?? {}).length > 0;
+  const canMutate = Boolean(item.id && !source && !isDeletedItem(item) && item.created_by && !isLinkedEntityTimelineItem(item));
+  const canMark = canMutate || actions.isolatedPreview;
+  const replyId = !source && !isLinkedEntityTimelineItem(item)
+    ? isDeletedItem(item) ? item.parent_id : item.id && item.created_by ? item.id : null
+    : null;
+  const segment = reply ? last ? 'end' : 'reply' : last ? null : 'start';
+  return (
+    <>
+      <Table.Row
+        id={primaryAnchor && !actions.isolatedPreview && item.id ? `timeline-item-${item.id}` : undefined}
+        aria-label={reply ? `${source ? 'Linked source item' : 'Reply'}, level 1` : undefined}
+        className={cn(styles.item, 'cursor-pointer hover:bg-neutral-100', reply && styles.replyRow, statusClassName, characteristicClass(config.system))}
+        onClick={event => { if (isTimelineSurfaceClick(event)) onToggle(); }}
+      >
+        <td className="relative p-0">
+          <TimelineRail className={styles.mainRail} />
+          {segment && <TimelineThreadGuide row segment={segment} />}
+          <div className={cn(styles.type, reply && styles.replyType)}>
+            <TimelineTypeIcon icon={<Icon />} reply={reply} parent={segment === 'start'} flagged={flagged} highlighted={highlighted} />
+            <span className={styles.typeLabel} title={typeLabel}>{typeLabel}</span>
+            <TimelineAccent config={config} showLabel={type === 'task'} />
+            {isTimelineItemEnrichmentActive(item) && <LoaderCircle className="shrink-0 animate-spin" aria-label="Enrichment in progress" />}
+            {isTimelineItemEnrichmentFailed(item) && <CircleAlert className="shrink-0 text-error-600" aria-label="Enrichment failed" />}
+            {(flagged || highlighted) && (
+              <span className="flex shrink-0 items-center gap-1">
+                <TimelineStatusIndicators flagged={flagged} highlighted={highlighted} />
+              </span>
+            )}
+          </div>
+        </td>
+        <Table.Cell className="!h-auto min-h-10 !px-1"><RowTime item={item} sortBy={sortBy} /></Table.Cell>
+        <Table.Cell className="!h-auto min-h-10 !px-2">
+          <TimelineRowSummary item={item} config={config} />
+        </Table.Cell>
+        <Table.Cell data-timeline-wide className="!h-auto min-h-10 !px-2"><span className="truncate text-caption">{author}</span></Table.Cell>
+        <Table.Cell className="!h-auto min-h-10 justify-end !gap-0 !px-0">
+          {item.id && (
+            <TimelineEntryMenu label={`Actions for ${label}`} replyLabel={last ? 'Reply' : 'Reply on thread'}
+              onReply={replyId && actions.onReply ? () => actions.onReply?.(replyId) : undefined}>
+              {canMark && actions.onFlag && (
+                <DropdownMenu.DropdownItem icon={<Flag className={cn(flagged && appearance.flagMarker)} />}
+                  label={flagged ? 'Unflag' : 'Flag'} onSelect={() => actions.onFlag?.(item.id!)} />
+              )}
+              {canMark && actions.onHighlight && (
+                <DropdownMenu.DropdownItem icon={<Highlighter className={cn(highlighted && appearance.highlightMarker)} />}
+                  label={highlighted ? 'Remove highlight' : 'Highlight'} onSelect={() => actions.onHighlight?.(item.id!)} />
+              )}
+              {canMutate && actions.onEdit && (
+                <DropdownMenu.DropdownItem icon={<Pencil />} label="Edit" onSelect={() => actions.onEdit?.(item.id!)} />
+              )}
+              {linkedSource && actions.onLinkedEntityCollapseChange && (
+                <DropdownMenu.DropdownItem icon={collapsed ? <Eye /> : <EyeOff />}
+                  label={collapsed ? 'Show linked timeline' : 'Hide linked timeline'}
+                  onSelect={() => actions.onLinkedEntityCollapseChange?.(collapseKey, !collapsed)} />
+              )}
+              <DropdownMenu.DropdownItem icon={<Copy />} label="Copy item ID" onSelect={() => {
+                void (navigator.clipboard?.writeText(item.id!) ?? Promise.reject()).then(
+                  () => showToast('Copied item ID', item.id!, 'success'),
+                  () => showToast('Copy failed', item.id!, 'error'),
+                );
+              }} />
+              {canMutate && actions.onDelete && <>
+                <DropdownMenu.DropdownDivider />
+                <DropdownMenu.DropdownItem icon={<Trash />} label="Delete" onSelect={() => actions.onDelete?.(item.id!)} />
+              </>}
+            </TimelineEntryMenu>
+          )}
+          <IconButton
+            size="small"
+            variant="neutral-tertiary"
+            icon={expanded ? <ChevronUp /> : <ChevronDown />}
+            aria-label={`${expanded ? 'Collapse' : 'Expand'} ${label} details`}
+            aria-expanded={expanded}
+            aria-controls={expanded ? detailsId : undefined}
+            onClick={onToggle}
+          />
+        </Table.Cell>
+      </Table.Row>
+      {expanded && (
+        <Table.Row id={detailsId}>
+          <td colSpan={5} className={cn('relative bg-neutral-100/40 p-2 pl-12', statusClassName)}>
+            <TimelineRail className={styles.mainRail} />
+            {!last && <TimelineThreadGuide row segment="continuation" />}
+            <TimelineItemRenderer
+              item={item}
+              index={0}
+              total={1}
+              entityId={entry.sourceOwner?.entityId ?? context.entityId}
+              entityType={entry.sourceOwner?.entityType ?? context.entityType}
+              sortBy={sortBy}
+              variant="full"
+              bodyOnly
+              hideReplies
+              replyOnThread={!last}
+              onReply={replyId ? actions.onReply : undefined}
+              isolatedPreview={actions.isolatedPreview}
+              onFlag={canMark ? actions.onFlag : undefined}
+              onHighlight={canMark ? actions.onHighlight : undefined}
+              onEdit={canMutate ? actions.onEdit : undefined}
+              onDelete={canMutate ? actions.onDelete : undefined}
+              onEditLinkedTask={source ? undefined : actions.onEditLinkedTask}
+            />
+          </td>
+        </Table.Row>
+      )}
+    </>
+  );
+}
+
+export function TimelineTable({ items, context, sortBy, actions, replyEditor }: {
+  replyEditor?: TimelineItemRendererProps['replyEditor'];
+  items: TimelineItem[];
+  context: TimelineThreadContext;
+  sortBy: 'timestamp' | 'created_at';
+  actions: Actions;
+}) {
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const seen = new Set<string>();
+  const rows = items.flatMap((root, threadIndex) =>
+    getTimelineThread(root, context).map((entry, replyIndex) => ({
+      entry,
+      rootId: root.id,
+      key: `${root.id ?? threadIndex}:${entry.source ? 'source' : 'item'}:${entry.item.id ?? replyIndex}`,
+    })),
+  );
+  if (expanded && !rows.some(row => row.key === expanded)) setExpanded(null);
+
+  return (
+    <div className={cn(styles.container, 'w-full min-w-0')}>
+      <Table aria-label="Timeline items" className={styles.table} header={
+        <Table.HeaderRow>
+          <Table.HeaderCell scope="col" className="!pl-9">Type</Table.HeaderCell>
+          <Table.HeaderCell scope="col" className="!px-2">Time</Table.HeaderCell>
+          <Table.HeaderCell scope="col" className="!px-2">Summary</Table.HeaderCell>
+          <Table.HeaderCell scope="col" data-timeline-wide className="!px-2">Author</Table.HeaderCell>
+          <Table.HeaderCell scope="col" className="justify-end !px-1">Actions</Table.HeaderCell>
+        </Table.HeaderRow>
+      }>
+        {rows.map(({ entry, key, rootId }) => {
+          const id = entry.item.id;
+          const primaryAnchor = !entry.source && Boolean(id) && !seen.has(id!);
+          if (primaryAnchor) seen.add(id!);
+          return (
+            <Fragment key={key}>
+              <TimelineTableItem
+                context={context}
+                entry={entry}
+                expanded={expanded === key}
+                onToggle={() => setExpanded(current => current === key ? null : key)}
+                sortBy={sortBy}
+                actions={actions}
+                primaryAnchor={primaryAnchor}
+              />
+              {entry.last && replyEditor && replyEditor.parentId === rootId && (
+                <Table.Row>
+                  <td colSpan={5} className="relative py-0 pl-12 pr-2">
+                    <TimelineRail className={styles.mainRail} />
+                    {replyEditor.content}
+                  </td>
+                </Table.Row>
+              )}
+            </Fragment>
+          );
+        })}
+      </Table>
+    </div>
+  );
+}

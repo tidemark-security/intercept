@@ -7,6 +7,7 @@
  * - ThreatActorItem
  */
 
+import styles from '../rows/Row.module.css';
 import React from 'react';
 import type { TimelineItem } from '@/types/timeline';
 import type { InternalActorItem } from '@/types/generated/models/InternalActorItem';
@@ -17,7 +18,7 @@ import { getTimelineIcon } from '@/utils/timelineIcons';
 import type { CardConfig, CardFactoryOptions, CardMetadataItem, CardSystem, ItemCharacteristic } from '../TimelineCardFactory';
 import { processCharacteristics } from '../TimelineCardFactory';
 
-import { Biohazard, Briefcase, Building, Cpu, Crown, IdCard, Key, Mail, MapPin, Percent, Phone, ShieldOff, Tag, Users, Wrench } from 'lucide-react';
+import { ArrowRight, Biohazard, Briefcase, Building, Cpu, Crown, IdCard, Key, Mail, MapPin, Percent, Phone, ShieldOff, Tag, UserRound, Users, Wrench } from 'lucide-react';
 /**
  * Check if item is an InternalActorItem
  */
@@ -140,6 +141,7 @@ function getInternalActorEnrichments(item: InternalActorItem): {
   googleWorkspace: EnrichmentRecord | null;
   entraId: EnrichmentRecord | null;
   ldap: EnrichmentRecord | null;
+  serviceNow: EnrichmentRecord | null;
 } {
   const enrichments = asRecord((item as InternalActorItem & { enrichments?: unknown }).enrichments);
 
@@ -147,6 +149,7 @@ function getInternalActorEnrichments(item: InternalActorItem): {
     googleWorkspace: asRecord(enrichments?.google_workspace),
     entraId: asRecord(enrichments?.entra_id),
     ldap: asRecord(enrichments?.ldap),
+    serviceNow: asRecord(enrichments?.servicenow),
   };
 }
 
@@ -190,9 +193,9 @@ export function handleInternalActorItem(
     throw new Error('Item is not an InternalActorItem');
   }
 
-  const Icon = getTimelineIcon('internal_actor');
-  const IconComponent = Icon ? <Icon /> : undefined;
-  const { googleWorkspace, entraId, ldap } = getInternalActorEnrichments(item);
+  const { googleWorkspace, entraId, ldap, serviceNow: serviceNowPayload } = getInternalActorEnrichments(item);
+  // The full-size card already renders a dedicated ServiceNow panel.
+  const serviceNow = options.variant === 'compact' || options.variant === 'row' ? serviceNowPayload : null;
 
   const userIdentifier = firstString(
     item.user_id,
@@ -202,6 +205,8 @@ export function handleInternalActorItem(
     googleWorkspace?.primary_email,
     ldap?.sam_account_name,
     ldap?.upn,
+    serviceNow?.user_name,
+    serviceNow?.email,
     item.contact_email
   );
   const displayName = firstString(
@@ -209,9 +214,10 @@ export function handleInternalActorItem(
     googleWorkspace?.display_name,
     entraId?.display_name,
     ldap?.display_name,
+    serviceNow?.display_name,
     userIdentifier
   );
-  const jobTitle = firstString(item.title, googleWorkspace?.job_title, entraId?.job_title, ldap?.job_title);
+  const jobTitle = firstString(item.title, googleWorkspace?.job_title, entraId?.job_title, ldap?.job_title, serviceNow?.job_title);
   const departmentOrOrg = firstString(
     item.org,
     entraId?.department,
@@ -219,8 +225,14 @@ export function handleInternalActorItem(
     googleWorkspace?.organization,
     ldap?.department,
     ldap?.company,
+    serviceNow?.department,
+    serviceNow?.company,
     googleWorkspace?.org_unit_path
   );
+  const title = displayName || 'Internal Actor';
+
+  const Icon = getTimelineIcon('internal_actor');
+  const IconComponent = Icon ? <Icon /> : undefined;
   const manager = getManagerDisplay(item, entraId, ldap);
   const officeLocation = firstString(entraId?.office, ldap?.office);
   const phone = firstString(item.contact_phone, entraId?.mobile_phone, entraId?.business_phones, ldap?.phone, ldap?.mobile, googleWorkspace?.phone);
@@ -239,6 +251,54 @@ export function handleInternalActorItem(
     }),
   });
 
+  const department = firstString(entraId?.department, googleWorkspace?.department, ldap?.department, serviceNow?.department);
+  if (options.variant === 'row') {
+    return {
+      system: color,
+      accentIcon,
+      accentText,
+      rowSummary: [title, departmentOrOrg].filter(Boolean).join(' · '),
+      rowContent: (
+        <>
+          <UserRound className={styles.accent} />
+          <span className={styles.primary} title={title}>{title}</span>
+          {departmentOrOrg && <><Building /><span className={styles.cut} title={departmentOrOrg}>{departmentOrOrg}</span></>}
+          {department && department !== departmentOrOrg && <><ArrowRight /><span className={styles.cut} title={department}>{department}</span></>}
+          {jobTitle && <span className={styles.actorRole} title={jobTitle}>{jobTitle}</span>}
+          {characterFlags && <div className={styles.flags}>{characterFlags}</div>}
+        </>
+      ),
+    };
+  }
+
+  if (options.variant === 'compact') {
+    return {
+      title,
+      line1: userIdentifier !== title ? userIdentifier : undefined,
+      line2: [departmentOrOrg, accentText].filter(Boolean).join(' · '),
+      line2Icon: departmentOrOrg ? <Building /> : undefined,
+      ...(options.multiline && {
+        characterFlags,
+        line3: departmentOrOrg,
+        line4: department !== departmentOrOrg ? department : undefined,
+        line2: jobTitle,
+        metadataItems: [
+          { key: 'manager', label: 'Manager', value: manager },
+          { key: 'office', label: 'Office', value: officeLocation },
+          { key: 'unit', label: 'Org unit', value: firstString(googleWorkspace?.org_unit_path) },
+          { key: 'email', label: 'Email', value: firstString(googleWorkspace?.primary_email, serviceNow?.email, entraId?.email, ldap?.email) },
+        ].filter(({ value }) => value && value !== title && value !== userIdentifier && value !== departmentOrOrg),
+      }),
+      accentText,
+      accentIcon,
+      baseIcon: IconComponent,
+      system: color,
+      size: 'small',
+      actionButtons: options.actionButtons,
+      _item: item,
+    };
+  }
+
   const metadataItems: CardMetadataItem[] = [
     ...(manager ? [{ key: 'manager', label: 'Manager', value: manager, icon: <Users /> }] : []),
     ...(officeLocation ? [{ key: 'office', label: 'Office / Location', value: officeLocation, icon: <MapPin /> }] : []),
@@ -246,9 +306,9 @@ export function handleInternalActorItem(
   ];
 
   return {
-    title: displayName || 'Internal Actor',
-    line1: userIdentifier,
-    line1Icon: userIdentifier ? <IdCard /> : undefined,
+    title,
+    line1: userIdentifier !== title ? userIdentifier : undefined,
+    line1Icon: userIdentifier && userIdentifier !== title ? <IdCard /> : undefined,
     line2: jobTitle,
     line2Icon: jobTitle ? <Briefcase /> : undefined,
     line3: departmentOrOrg,
@@ -256,7 +316,7 @@ export function handleInternalActorItem(
     metadataItems,
     metadataLayout: 'stack',
     characterFlags,
-    accentText,
+    accentText: undefined,
     accentIcon,
     baseIcon: IconComponent,
     system: color,
@@ -285,18 +345,40 @@ export function handleExternalActorItem(
     throw new Error('Item is not an ExternalActorItem');
   }
 
+  const title = item.name || item.contact_email || item.contact_phone || 'External Actor';
+  if (options.variant === 'row') {
+    const initials = item.org?.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
+    const contact = item.contact_email || item.contact_phone;
+    return {
+      rowSummary: [title, item.org].filter(Boolean).join(' · '),
+      rowContent: (
+        <>
+          {initials && <span className={styles.monogram} aria-hidden="true">{initials}</span>}
+          <span className={styles.primary}>{item.name || item.org || title}</span>
+          {item.org && item.name && <span className={styles.divided}>{item.org}</span>}
+          {contact && (item.org || item.name) && <span className={styles.trailing}>{contact}</span>}
+        </>
+      ),
+    };
+  }
+
+  const showContact = options.variant === 'full' || !item.org;
   const Icon = getTimelineIcon('external_actor');
   const IconComponent = Icon ? <Icon /> : undefined;
 
   return {
-    title: item.name ? `${item.name}` : 'External Actor',
+    title,
     line1: item.org || undefined,
     line1Icon: item.org ? <Building /> : undefined,
-    line2: item.contact_email || undefined,
-    line2Icon: item.contact_email ? <Mail /> : undefined,
+    line2: showContact && item.contact_email !== title ? item.contact_email || undefined : undefined,
+    line2Icon: showContact && item.contact_email && item.contact_email !== title ? <Mail /> : undefined,
+    metadataItems: options.variant === 'full' ? [
+      { key: 'role', label: 'Role', value: item.title },
+      { key: 'phone', label: 'Phone', value: item.contact_phone !== title ? item.contact_phone : undefined },
+    ] : undefined,
     baseIcon: IconComponent,
     system: 'default',
-    size: options.size || 'large',
+    size: options.variant === 'compact' ? 'small' : options.size || 'large',
     actionButtons: options.actionButtons,
     _item: item,
   };
@@ -320,18 +402,42 @@ export function handleThreatActorItem(
     throw new Error('Item is not a ThreatActorItem');
   }
 
+  const title = item.name || item.tag_id || 'Threat Actor';
+  if (options.variant === 'row') {
+    const confidence = item.confidence != null ? `${item.confidence}% confidence` : undefined;
+    return {
+      rowSummary: [title, confidence].filter(Boolean).join(' · '),
+      rowContent: (
+        <>
+          {confidence && <i className={styles.secondary}>Possibly</i>}
+          <span className={styles.primary}>{title}</span>
+          {item.confidence != null && (
+            <span className={styles.confidence} role="meter" aria-label="Confidence"
+              aria-valuenow={item.confidence} aria-valuemin={0} aria-valuemax={100}>
+              <span className={styles.caption}>Confidence</span>
+              <span className={styles.track}><span style={{ width: Math.max(0, Math.min(100, item.confidence)) + '%' }} /></span>
+              <span className={styles.percent}>{item.confidence}%</span>
+            </span>
+          )}
+        </>
+      ),
+    };
+  }
+
   const Icon = getTimelineIcon('threat_actor');
   const IconComponent = Icon ? <Icon /> : undefined;
+  const compact = options.variant === 'compact';
+  const tag = title === item.tag_id ? undefined : item.tag_id || undefined;
 
   return {
-    title: item.name ? `${item.name}` : 'Threat Actor',
-    line1: item.tag_id || undefined,
-    line1Icon: item.tag_id ? <Tag /> : undefined,
-    line2: item.confidence ? `Confidence: ${item.confidence}%` : undefined,
-    line2Icon: item.confidence ? <Percent /> : undefined,
+    title,
+    line1: tag,
+    line1Icon: tag ? <Tag /> : undefined,
+    line2: item.confidence != null ? `Confidence: ${item.confidence}%` : undefined,
+    line2Icon: item.confidence != null ? <Percent /> : undefined,
     baseIcon: IconComponent,
     system: 'default',
-    size: options.size || 'large',
+    size: compact ? 'small' : options.size || 'large',
     actionButtons: options.actionButtons,
     _item: item,
   };

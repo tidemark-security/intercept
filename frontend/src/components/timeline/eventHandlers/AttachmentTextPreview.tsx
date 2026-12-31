@@ -1,8 +1,10 @@
+import { ApiError } from '@/types/generated/core/ApiError';
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Check, Copy, Download } from 'lucide-react';
 
 import { CodeBlock } from '@/components/data-display/CodeBlock';
+import { TimelineViewerAction } from '@/components/timeline/TimelineFullscreenAction';
 import { FullscreenViewer } from '@/components/overlays/FullscreenViewer';
 import { QUERY_STALE_TIMES } from '@/config/queryConfig';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -13,18 +15,19 @@ import { getLanguageFromFilename } from '@/utils/fileLanguage';
 
 import { getAttachmentDownloadDetails, triggerBrowserDownload, type AttachmentEntityType } from './attachmentDownload';
 import { AttachmentPreviewLimitNotice } from './AttachmentPreviewLimitNotice';
+import type { TimelineDetail } from '../timelineDetail';
 
 interface AttachmentTextPreviewProps {
   item: AttachmentItem;
   entityId: number;
   entityType: AttachmentEntityType;
-  variant?: 'default' | 'tiny';
+  variant: TimelineDetail;
 }
 
 const SNIPPET_LINES = 15;
-const TINY_SNIPPET_LINES = 3;
+const COMPACT_SNIPPET_LINES = 3;
 
-export function AttachmentTextPreview({ item, entityId, entityType, variant = 'default' }: AttachmentTextPreviewProps) {
+export function AttachmentTextPreview({ item, entityId, entityType, variant }: AttachmentTextPreviewProps) {
   const viewer = useFullscreenViewer();
   const { resolvedTheme } = useTheme();
   const { limits } = useAttachmentLimits();
@@ -35,17 +38,18 @@ export function AttachmentTextPreview({ item, entityId, entityType, variant = 'd
   const filename = item.file_name || 'attachment';
   const language = getLanguageFromFilename(filename);
   const tooLarge = (item.file_size ?? 0) > limits.max_text_preview_size_bytes;
-  const isTiny = variant === 'tiny';
-  const snippetLines = isTiny ? TINY_SNIPPET_LINES : SNIPPET_LINES;
+  const compact = variant === 'compact';
+  const snippetLines = compact ? COMPACT_SNIPPET_LINES : SNIPPET_LINES;
 
   // Fetch presigned download URL
   const { data: downloadDetails } = useQuery({
     queryKey: ['attachment-download', entityType, entityId, itemId],
     queryFn: () => getAttachmentDownloadDetails(entityType, entityId, itemId as string),
-    enabled: item.upload_status === 'COMPLETE' && Boolean(itemId) && !tooLarge,
+    enabled: variant !== 'row' && item.upload_status === 'COMPLETE' && Boolean(itemId) && !tooLarge,
     staleTime: QUERY_STALE_TIMES.REALTIME,
     refetchOnWindowFocus: false,
-    retry: false,
+    retry: (attempt, error) => attempt < 2 && error instanceof ApiError && error.status === 503,
+    retryDelay: 1000,
   });
 
   // Fetch text content from presigned URL
@@ -58,7 +62,7 @@ export function AttachmentTextPreview({ item, entityId, entityType, variant = 'd
       }
       return response.text();
     },
-    enabled: Boolean(downloadDetails?.downloadUrl) && !tooLarge,
+    enabled: variant !== 'row' && Boolean(downloadDetails?.downloadUrl) && !tooLarge,
     staleTime: QUERY_STALE_TIMES.REALTIME,
     refetchOnWindowFocus: false,
     retry: false,
@@ -72,7 +76,7 @@ export function AttachmentTextPreview({ item, entityId, entityType, variant = 'd
     };
   }, []);
 
-  if (item.upload_status !== 'COMPLETE' || !itemId) {
+  if (variant === 'row' || item.upload_status !== 'COMPLETE' || !itemId) {
     return null;
   }
 
@@ -82,7 +86,7 @@ export function AttachmentTextPreview({ item, entityId, entityType, variant = 'd
         fileSizeBytes={item.file_size}
         limitBytes={limits.max_text_preview_size_bytes}
         attachmentTypeLabel="text attachment"
-        variant={variant}
+        variant={compact ? 'tiny' : 'default'}
       />
     );
   }
@@ -117,7 +121,7 @@ export function AttachmentTextPreview({ item, entityId, entityType, variant = 'd
   };
 
   if (isLoading && !textContent) {
-    return <div className={isTiny ? "h-12 w-full animate-pulse rounded bg-neutral-100" : "h-[120px] w-full animate-pulse rounded-md bg-neutral-100"} aria-hidden="true" />;
+    return <div className={compact ? "h-12 w-full animate-pulse rounded bg-neutral-100" : "h-[120px] w-full animate-pulse rounded-md bg-neutral-100"} aria-hidden="true" />;
   }
 
   if (!textContent) {
@@ -131,7 +135,7 @@ export function AttachmentTextPreview({ item, entityId, entityType, variant = 'd
     <>
       <button
         type="button"
-        className={isTiny
+        className={compact
           ? "max-h-16 w-full overflow-hidden rounded border border-neutral-border text-left transition hover:border-neutral-400"
           : "w-full overflow-hidden border border-neutral-border text-left transition hover:border-neutral-400"}
         onClick={viewer.open}
@@ -141,19 +145,22 @@ export function AttachmentTextPreview({ item, entityId, entityType, variant = 'd
           code={textContent}
           resolvedTheme={resolvedTheme}
           maxLines={snippetLines}
-          showLineNumbers={!isTiny}
-          className={isTiny
+          showLineNumbers={!compact}
+          truncateLongLines
+          className={compact
             ? "pointer-events-none text-[10px] [&_button]:hidden [&_pre]:border-0 [&_pre]:!mb-0 [&_pre]:!p-2"
             : "pointer-events-none [&_button]:hidden [&_pre]:border-0 [&_pre]:!mb-0"}
         />
-        {isTruncated && !isTiny && (
+        {isTruncated && !compact && (
           <div className="border-t border-neutral-border bg-neutral-100 px-3 py-1 text-center text-xs text-subtext-color">
             …{totalLines - snippetLines} more lines — click to expand
           </div>
         )}
       </button>
 
+      <TimelineViewerAction label={filename} onOpen={viewer.openFrom} />
       <FullscreenViewer
+        returnFocus={viewer.returnFocus}
         open={viewer.isOpen}
         onOpenChange={viewer.setIsOpen}
         title={filename}

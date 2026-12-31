@@ -1,0 +1,136 @@
+.card {
+  container: timeline-card / inline-size;
+  --timeline-icon-size: 1.5rem;
+  --timeline-glyph-size: 1rem;
+  @apply relative w-full min-w-0 border border-solid border-neutral-border text-body text-default-font;
+  overflow-wrap: anywhere;
+}
+/* Reserve the frame even when only the horizontal rules are visible. */
+.card[data-toggle] { border-inline-color: transparent; }
+.card[data-toggle]:hover, .header[data-toggle]:hover { @apply cursor-pointer bg-neutral-500/10; }
+.card button:focus-visible, .card a:focus-visible, .card summary:focus-visible {
+  @apply outline outline-2 outline-offset-2 outline-focus-border;
+}
+.header {
+  @apply flex min-h-11 min-w-0 items-center gap-3 px-3 py-1;
+}
+.type { @apply flex min-w-0 shrink-0 items-center gap-2 whitespace-nowrap text-heading-3 font-heading-3; }
+.type [data-timeline-type-icon] svg { translate: -.125rem 0; }
+.meta { @apply ml-auto flex min-w-0 items-center justify-end gap-3 text-caption text-subtext-color; }
+.author { @apply min-w-0 max-w-40 truncate; }
+.actions { @apply flex shrink-0 items-center gap-0.5; }
+.actions button { @apply h-7 w-7 text-subtext-color hover:text-default-font; }
+.actions button[aria-pressed="true"] { @apply bg-neutral-100; }
+.actions button:last-child[aria-expanded] { @apply ml-1 text-default-font; }
+.enrichment { @apply flex shrink-0 items-center gap-1.5 whitespace-nowrap text-caption text-subtext-color; }
+.failure { @apply text-error-400; }
+:global([data-theme="light"]) .failure { @apply text-error-700; }
+.rowHeader .type { width: 10rem; }
+.rowHeader .type strong { @apply truncate; }
+/* Align the time even when a linked entry has no personal marking actions. */
+@container timeline-card (min-width: 43.01rem) {
+  .card[data-source-size="row"] .actions:has(button[aria-haspopup="menu"]) {
+    @apply justify-end;
+    min-width: 7.625rem;
+  }
+}
+.evidence { container: evidence / inline-size; min-width: 0; }
+.rowHeader .evidence { @apply min-w-0 flex-1; }
+.rowHeader .meta { @apply w-56 shrink-0; }
+.rowHeader .author { @apply flex-1 text-right; }
+.content { @apply grid min-w-0 grid-cols-1 gap-1.5 pb-2 pl-11 pr-3; }
+.fullHeader { @apply bg-neutral-500/5; }
+
+/* Rows (including graph picker previews) are a single surface. Larger cards
+   carry the same wash only in the header. Translucency preserves markings. */
+.card[data-accent][data-size="row"],
+.card[data-accent]:not([data-size="row"]) .header {
+  background-color: color-mix(in srgb, var(--characteristic) 5%, transparent);
+}
+.card[data-accent][data-size="row"][data-toggle]:hover,
+.card[data-accent] .header[data-toggle]:hover {
+  background-color: color-mix(in srgb, var(--characteristic) 15%, transparent);
+}
+.card[data-accent][data-size="compact"] .content { @apply pt-1.5; }
+
+/* Keep the frame at full contrast. Only structural rules inside Full recede. */
+.full {
+  --timeline-divider: color-mix(in srgb, theme("colors.neutral-border") 75%, theme("colors.default-background"));
+  @apply gap-3 border-t px-3 py-3;
+}
+.full, .full .bottom,
+.full :is(table, thead, tbody, tr, hr, :global(.process-tree-scroll), :global(.process-tree-viewer-inspector)) {
+  border-color: var(--timeline-divider);
+}
+.note { @apply min-w-0 text-body text-subtext-color; }
+.note p { @apply my-0; }
+.emailPreview { @apply bg-neutral-500/5 px-2 py-1.5 text-default-font; }
+.bottom { @apply flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1; }
+.bottom:not(:has([data-chip], button, a[href])) { display: none; }
+.bottom > [role="group"] { @apply min-w-0 flex-1; flex-basis: 7rem; }
+.links { @apply ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2; }
+.links:empty { display: none; }
+.full .bottom { @apply border-t pt-2; }
+@container timeline-card (max-width: 54rem) {
+  .rowHeader .meta { @apply w-auto; }
+  .rowHeader .author { display: none; }
+}
+@container timeline-card (max-width: 43rem) {
+  .header { @apply gap-2 px-2; }
+  .meta { @apply gap-2; }
+  .content { @apply pr-2 pl-10; }
+  .full { @apply pl-2; }
+  .rowHeader { @apply flex-wrap gap-y-1 py-2; }
+  .rowHeader .type { width: auto; }
+  /* Let the author shrink before the actions wrap onto a separate line. */
+  .rowHeader .meta { flex: 1 1 0; }
+  .rowHeader .author { display: block; flex: 0 1 auto; }
+  .rowHeader .evidence { order: 1; flex-basis: 100%; padding-inline-start: 2rem; }
+}
+@container timeline-card (max-width: 35rem) {
+  .enrichment > span { display: none; }
+  .header:has(.enrichment) .author, .header:has([data-due]) .author { display: none; }
+  .header .author { max-width: 6.5rem; }
+  .content { padding-inline-start: .5rem; }
+  .rowHeader .evidence { padding-inline-start: 0; }
+}
+@container timeline-card (max-width: 30rem) {
+  .stamp > svg { display: none; }
+  .stamp time { @apply flex-col leading-4; }
+}
+@container timeline-card (max-width: 27rem) {
+  .header .author { display: none; }
+  .header .meta { flex: none; }
+  .header, .type { gap: .375rem; }
+  .type { flex-shrink: 1; }
+  .rowHeader .type { flex: 1 1 0; }
+  .type > strong { @apply truncate; }
+  .actions { gap: 0; }
+  .actions button:last-child[aria-expanded] { margin-inline-start: 0; }
+}
+/* In narrow lanes keep the edit and metadata controls together on the right. */
+@container swimlane (max-width: 15rem) {
+  .header .type { @apply flex-1 flex-wrap gap-y-0; }
+  .header .type[data-due] > strong { @apply sr-only; }
+}
+/* Shrink the controls together when an indented reply reaches a breakpoint
+   before its parent. Allow for the thread inset. */
+@container timeline-list (max-width: 46rem) {
+  .header { @apply pr-2; column-gap: .5rem; }
+}
+@container timeline-list (max-width: 30rem) {
+  .header { column-gap: .375rem; }
+  .actions { gap: 0; }
+  .actions button:last-child[aria-expanded] { margin-inline-start: 0; }
+}
+.links > div { @apply w-auto; }
+.header .type > span { @apply font-caption; }
+.rowHeader .edited { display: none; }
+.type > strong { @apply font-normal; }
+@container timeline-card (min-width: 27.01rem) and (max-width: 35rem) {
+  .header:has(.enrichment) .enrichment > span { display: inline; }
+}
+.full [data-match-title] { @apply whitespace-normal; overflow-wrap: anywhere; }
+@container evidence (max-width: 33rem) {
+  .full [data-match-title], .full [data-match-time] { order: 1; flex-basis: 100%; }
+}

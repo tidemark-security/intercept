@@ -5,9 +5,11 @@
  * Includes visual feedback (copy icon on hover, check mark after copy).
  */
 
-import React, { useState, useCallback, useMemo } from 'react';
+import { useState, useMemo } from 'react';
+import { useCopyFeedback } from '@/hooks/useCopyFeedback';
 
 import { useTheme } from '@/contexts/ThemeContext';
+import { QueueSearchText } from '@/components/search/QueueSearchHighlight';
 import { useTimezonePreference } from '@/contexts/TimezoneContext';
 import { cn } from '@/utils/cn';
 import { parseISO8601 } from '@/utils/dateFilters';
@@ -23,8 +25,10 @@ export interface CopyableTimestampProps {
   label?: string;
   /** Whether to show the full ISO8601 timestamp with relative time in brackets (default: true) */
   showFull?: boolean;
-  /** Whether relative time appears inline or beneath the timestamp (default: inline) */
-  relativePlacement?: 'inline' | 'below';
+  /** Show only the relative time while retaining the exact timestamp for copying. */
+  relativeOnly?: boolean;
+  /** Show hours, minutes and the preferred offset. Copy the full timestamp. */
+  timeOnly?: boolean;
   /** Visual variant controlling color and icon placement (default: "accent-1-left") */
   variant?: 'accent-1-left' | 'accent-1-right' | 'default-left' | 'default-right';
   /** Additional CSS classes */
@@ -33,55 +37,36 @@ export interface CopyableTimestampProps {
   textClassName?: string;
 }
 
-export function CopyableTimestamp({
-  value,
-  label,
-  showFull = true,
-  relativePlacement = 'inline',
-  variant = 'default-right',
-  className,
-  textClassName,
-}: CopyableTimestampProps) {
-  const { resolvedTheme } = useTheme();
+export function useFormattedTimestamp(value: CopyableTimestampProps['value']) {
   const { timezonePreference } = useTimezonePreference();
-  const isDarkTheme = resolvedTheme === 'dark';
-  const [isHovered, setIsHovered] = useState(false);
-  const [isCopied, setIsCopied] = useState(false);
-  const isRightVariant = variant.endsWith('-right');
-  const isDefaultVariant = variant.startsWith('default');
-
-  // Format timestamps
-  const { relativeTime, displayTime } = useMemo(() => {
-    if (!value) {
-      return { relativeTime: '', displayTime: '' };
-    }
-    const parsed = parseISO8601(value);
-
-    if (!parsed) {
-      return { relativeTime: '', displayTime: '' };
-    }
-
+  return useMemo(() => {
+    const parsed = value && parseISO8601(value);
+    if (!parsed) return { relativeTime: '', displayTime: '' };
     return {
       relativeTime: formatRelativeTime(value),
       displayTime: formatTimestampForPreference(parsed, timezonePreference),
     };
   }, [value, timezonePreference]);
+}
 
-  // Handle copying timestamp to clipboard
-  const handleCopyTimestamp = useCallback((e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (displayTime) {
-      navigator.clipboard.writeText(displayTime)
-        .then(() => {
-          setIsCopied(true);
-          // Reset after 2 seconds
-          setTimeout(() => setIsCopied(false), 2000);
-        })
-        .catch(err => {
-          console.error('Failed to copy timestamp:', err);
-        });
-    }
-  }, [displayTime]);
+export function CopyableTimestamp({
+  value,
+  label,
+  showFull = true,
+  relativeOnly = false,
+  timeOnly = false,
+  variant = 'default-right',
+  className,
+  textClassName,
+}: CopyableTimestampProps) {
+  const { resolvedTheme } = useTheme();
+  const isDarkTheme = resolvedTheme === 'dark';
+  const [isHovered, setIsHovered] = useState(false);
+  const isRightVariant = variant.endsWith('-right');
+  const isDefaultVariant = variant.startsWith('default');
+
+  const { relativeTime, displayTime } = useFormattedTimestamp(value);
+  const { handleCopy: handleCopyTimestamp, copied: isCopied } = useCopyFeedback(displayTime);
 
   if (!value || !displayTime) {
     return null;
@@ -109,38 +94,28 @@ export function CopyableTimestamp({
     <Copy className={iconClasses} />
   );
 
-  if (relativePlacement === 'below') {
+  if (relativeOnly || timeOnly) {
+    const clock = displayTime.match(/T(\d{2}:\d{2}).*?(Z|[+-]\d{2}:\d{2})$/);
+    const text = clock ? `${clock[1]} ${['Z', '+00:00'].includes(clock[2]) ? 'UTC' : clock[2]}` : displayTime;
     return (
-      <div
+      <button
+        type="button"
         className={cn(
-          "flex items-start gap-1 cursor-pointer group/timestamp",
-          className
+          "flex max-w-full flex-wrap items-center gap-1 text-left text-caption font-caption focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-border",
+          timeOnly ? "font-mono text-subtext-color" : supportingTextClasses,
+          className,
         )}
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
+        onFocus={() => setIsHovered(true)}
+        onBlur={() => setIsHovered(false)}
         onClick={handleCopyTimestamp}
-        title={`Click to copy: ${displayTime}`}
+        title={timeOnly ? `${displayTime} (${relativeTime}) · Click to copy` : `Click to copy: ${displayTime}`}
       >
         {!isRightVariant && icon}
-        <div className="flex min-w-0 flex-col items-end gap-0 text-right">
-          <span className="flex min-w-0 items-center gap-1">
-            {label && (
-              <span className={cn("text-caption font-caption", supportingTextClasses)}>
-                {label}:
-              </span>
-            )}
-            <span className={timestampClasses}>
-              {displayTime}
-            </span>
-          </span>
-          {showFull && (
-            <span className={cn("text-caption font-caption", supportingTextClasses)}>
-              {relativeTime}
-            </span>
-          )}
-        </div>
+        <span>{label ? `${label} ` : ""}<QueueSearchText>{timeOnly ? text : relativeTime}</QueueSearchText></span>
         {isRightVariant && icon}
-      </div>
+      </button>
     );
   }
 
@@ -162,11 +137,11 @@ export function CopyableTimestamp({
         </span>
       )}
       <span className={timestampClasses}>
-        {displayTime}
+        <QueueSearchText>{displayTime}</QueueSearchText>
       </span>
       {showFull && (
         <span className={cn("text-caption font-caption", supportingTextClasses)}>
-          ({relativeTime})
+          (<QueueSearchText>{relativeTime}</QueueSearchText>)
         </span>
       )}
       {isRightVariant && icon}

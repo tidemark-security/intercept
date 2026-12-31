@@ -1,0 +1,195 @@
+.frame {
+  container: triage / inline-size;
+  width: 100%;
+  min-width: 0;
+}
+
+.card {
+  container-type: inline-size;
+}
+
+.robot {
+  --burst-duration: 1.4s;
+  --robot-size: 2.5rem;
+  --sleep-rise: -16px;
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 6.5rem;
+  block-size: 2.25rem;
+}
+
+.robotIcon {
+  position: relative;
+  font-size: var(--robot-size);
+  line-height: 1;
+  transform: translateX(2px) rotate(6deg);
+}
+
+.robot[data-robot-state="failed"] .robotIcon,
+.sleep {
+  transform: rotate(-12deg);
+}
+
+.sleep {
+  position: absolute;
+  display: flex;
+  inset-inline-start: calc(50% + var(--robot-size) * 0.3);
+  inset-block-start: calc(50% - var(--robot-size) * 0.34);
+}
+
+.speedLines {
+  position: absolute;
+  inset-inline-start: calc(50% - var(--robot-size) * 0.5 - 1rem);
+  inset-block-start: 52%;
+  inline-size: 14px;
+  block-size: 2px;
+  background: currentColor;
+  opacity: 0.65;
+}
+
+.speedLines::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 4px;
+  inset-block-start: 5px;
+  inline-size: 8px;
+  block-size: 2px;
+  background: currentColor;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .speedLines {
+    animation: speed-burst var(--burst-duration) ease-out infinite;
+  }
+
+  .sleep > span {
+    position: absolute;
+    inset: 0 auto auto 0;
+    animation: sleep-drift 3.6s ease-out infinite both;
+  }
+
+  .sleep > span:nth-child(2) {
+    animation-delay: 1.2s;
+  }
+
+  .sleep > span:nth-child(3) {
+    animation-delay: 2.4s;
+  }
+}
+
+@keyframes speed-burst {
+  25% { opacity: 1; transform: translateX(-3px) scaleX(1.1); }
+  55% { opacity: 0.35; }
+}
+
+@keyframes sleep-drift {
+  0% { opacity: 0; transform: scale(0.75); }
+  18% { opacity: 0.95; }
+  90%, 100% { opacity: 0; transform: translate(14px, var(--sleep-rise)) scale(1.15); }
+}
+
+.disclosure {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.preview {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+.toggle {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+@container (min-width: 36rem) {
+  .disclosure {
+    grid-template-columns: 10.5rem minmax(0, 1fr) auto;
+  }
+
+  .preview {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .toggle {
+    grid-column: 3;
+  }
+}
+
+/* Match the icon slot and body columns of the Tags and Description previews. */
+.frame .inset {
+  @apply mt-0 border-neutral-border/70 pt-2;
+  padding-inline: calc(.75rem + 1px);
+}
+
+.inset .headingIcon {
+  @apply ms-0.5 me-1.5;
+}
+
+.inset .headingIcon svg {
+  @apply h-4 w-4;
+}
+
+.frame .condensed {
+  @apply flex-row flex-wrap items-center gap-x-3 gap-y-1;
+}
+
+.inset[data-layout="expanded"] {
+  @apply pb-1;
+}
+
+.inset .disclosure {
+  @apply py-2 pl-0 pr-2;
+}
+
+.condensed .body {
+  @apply min-w-0 flex-1 basis-80;
+}
+
+.condensed .footer {
+  @apply ml-auto w-auto max-w-full;
+}
+
+.condensed.recovery .body {
+  @apply basis-full;
+}
+
+@container triage (min-width: 35.01rem) {
+  .condensed .body {
+    @apply pl-8;
+  }
+  .row .body {
+    @apply basis-72;
+  }
+}
+
+@container triage (min-width: 43.01rem) {
+  .inset .disclosure {
+    grid-template-columns: 10rem minmax(0, 1fr) auto;
+  }
+  .row .heading {
+    @apply w-40 shrink-0;
+  }
+  .row .body {
+    padding-inline-start: 10.75rem;
+  }
+}
+
+@container triage (max-width: 43rem) {
+  .frame .inset {
+    padding-inline: calc(.5rem + 1px);
+  }
+}
+
+@container triage (max-width: 35rem) {
+  .row .action {
+    display: contents;
+  }
+  .condensed .footer {
+    @apply w-full;
+  }
+}

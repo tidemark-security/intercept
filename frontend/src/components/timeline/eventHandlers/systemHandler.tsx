@@ -1,3 +1,4 @@
+import { AddressEnrichment } from '../AddressEnrichment';
 /**
  * System Item Handler
  * 
@@ -5,16 +6,15 @@
  * Systems display hostname, IP, and risk indicators.
  */
 
-import React from 'react';
+import styles from '../rows/Row.module.css';
 import type { TimelineItem } from '@/types/timeline';
 import type { SystemItem } from '@/types/generated/models/SystemItem';
 import { getSystemTypeIcon, getSystemTypeLabel } from '@/utils/systemTypeIcons';
 
-import { Badge } from '@/components/data-display/Badge';
-import type { CardConfig, CardFactoryOptions, CardSystem, ItemCharacteristic } from '../TimelineCardFactory';
+import type { CardConfig, CardFactoryOptions, ItemCharacteristic } from '../TimelineCardFactory';
 import { processCharacteristics } from '../TimelineCardFactory';
 
-import { Biohazard, ChevronsUp, Cpu, Factory, Globe, Key } from 'lucide-react';
+import { Biohazard, ChevronsUp, Factory, Globe, Key } from 'lucide-react';
 /**
  * Check if item is a SystemItem
  */
@@ -89,6 +89,7 @@ export function handleSystemItem(
     throw new Error('Item is not a SystemItem');
   }
 
+  const compact = options.variant === 'compact';
   const Icon = getSystemTypeIcon(item.system_type);
   const IconComponent = <Icon />;
 
@@ -97,18 +98,37 @@ export function handleSystemItem(
     characteristics: SYSTEM_CHARACTERISTICS,
   });
 
+  if (options.variant === 'row') {
+    return {
+      system: color,
+      accentIcon,
+      accentText,
+      rowSummary: [item.hostname, item.ip_address, accentText].filter(Boolean).join(' · ') || 'Unknown System',
+      rowContent: (
+        <>
+          <Icon className={styles.accent} />
+          <span className={styles.primary}>{item.hostname || item.ip_address || 'Unknown System'}</span>
+          {item.hostname && item.ip_address && <span className={styles.mono}>{item.ip_address}</span>}
+          {item.system_type && <span className={styles.secondary}>{getSystemTypeLabel(item.system_type)}</span>}
+          <AddressEnrichment row item={item} value={item.ip_address} />
+          {characterFlags && <div className={styles.flags}>{characterFlags}</div>}
+        </>
+      ),
+    };
+  }
+
   return {
     title: item.hostname || 'Unknown System',
-    line2: getSystemTypeLabel(item.system_type),
-    line2Icon: <Icon />,
+    line2: compact ? accentText : getSystemTypeLabel(item.system_type),
+    line2Icon: compact ? undefined : <Icon />,
     line1: item.ip_address || undefined,
     line1Icon: item.ip_address ? <Globe /> : undefined,
-    characterFlags,
-    accentText,
+    characterFlags: compact && !options.multiline ? undefined : characterFlags,
+    accentText: undefined,
     accentIcon,
     baseIcon: IconComponent,
     system: color,
-    size: options.size || 'large',
+    size: options.size || (compact ? 'small' : 'large'),
     actionButtons: options.actionButtons,
     _item: item,
   };

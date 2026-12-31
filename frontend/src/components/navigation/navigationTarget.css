@@ -1,0 +1,47 @@
+[data-navigation-target] {
+  position: relative;
+}
+[data-navigation-target],
+[data-navigation-arrow] {
+  --destination-color: theme("colors.brand-primary");
+}
+:root[data-theme="light"] :is([data-navigation-target], [data-navigation-arrow]) {
+  --destination-color: theme("colors.brand.800");
+}
+
+/* Overlay the cue without replacing an item's own accent or saved markings. */
+[data-navigation-target]::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  inset: 0;
+  border: 1px solid var(--destination-color);
+  background: color-mix(in srgb, var(--destination-color) 10%, transparent);
+  animation: fade-navigation-highlight 650ms ease-out 850ms forwards;
+}
+@keyframes fade-navigation-highlight {
+  to { background-color: transparent; }
+}
+[data-navigation-arrow] {
+  position: fixed;
+  z-index: 2147483647;
+  pointer-events: none;
+  translate: -50% calc(-100% - 4px);
+  width: 2.25rem;
+  height: 3.5rem;
+  background: var(--destination-color);
+  clip-path: polygon(32% 0, 68% 0, 68% 56%, 100% 56%, 50% 100%, 0 56%, 32% 56%);
+}
+[data-navigation-arrow="below"] {
+  translate: -50% 4px;
+  rotate: 180deg;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-navigation-arrow] {
+    animation: point-to-item 650ms ease-in-out 2;
+  }
+  @keyframes point-to-item {
+    50% { transform: translateY(-.375rem); }
+  }
+}

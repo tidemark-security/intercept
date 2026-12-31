@@ -350,16 +350,16 @@ export function AddTTPForm({ initialData }: AddTTPFormProps) {
 
           {/* Autocomplete Dropdown */}
           {showDropdown && searchResults.length > 0 && (
-            <div className="absolute top-full left-0 right-0 mt-1 max-h-64 overflow-y-auto rounded-md border border-solid border-neutral-border bg-default-background z-50">
+            <div className="absolute top-full left-0 right-0 mt-1 max-h-64 overflow-y-auto rounded-md border border-solid border-neutral-border bg-neutral-50 shadow-overlay z-50">
               {searchResults.map((result, index) => (
                 <button
                   key={result.attack_id}
                   type="button"
                   onClick={() => selectTechnique(result)}
-                  className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors border-b border-neutral-100 last:border-b-0 ${
+                  className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors border-b border-neutral-border last:border-b-0 ${
                     index === selectedIndex
                       ? 'bg-neutral-200'
-                      : 'hover:bg-neutral-50'
+                      : 'hover:bg-neutral-100'
                   }`}
                 >
                   <div className="flex flex-col items-start gap-1 flex-1 min-w-0">

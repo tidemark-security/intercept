@@ -1,7 +1,8 @@
-import React from 'react';
+import { CountryCode } from '@/components/data-display/CountryCode';
 
 import type { TimelineItem } from '@/types/timeline';
 import { Badge } from '@/components/data-display/Badge';
+import content from './entry/Content.module.css';
 import {
   asRecord,
   EnrichmentBlockSection,
@@ -50,7 +51,7 @@ function buildLocationSummary(databases: Record<string, Record<string, unknown>>
   const latitude = getNumber(location?.latitude);
   const longitude = getNumber(location?.longitude);
 
-  const parts = [city, countryName || countryCode].filter(Boolean);
+  const parts = [city, countryName].filter(Boolean);
 
   return {
     label: parts.length > 0 ? parts.join(', ') : undefined,
@@ -59,6 +60,7 @@ function buildLocationSummary(databases: Record<string, Record<string, unknown>>
         ? `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`
         : undefined,
     countryCode,
+    city,
   };
 }
 
@@ -143,6 +145,26 @@ function getMaxMindPayload(item: TimelineItem): MaxMindResultPayload | null {
   return maxmind as MaxMindResultPayload;
 }
 
+export function getMaxMindFields(item: TimelineItem, ip: string) {
+  const databases = getMaxMindPayload(item)?.results?.[ip]?.databases;
+  if (!databases) return {};
+  const asn = buildAsnSummary(databases);
+  const location = buildLocationSummary(databases);
+  return {
+    country: location?.countryCode,
+    location: location?.label,
+    coordinates: location?.coordinates,
+    sources: Object.keys(databases),
+    city: location?.city,
+    network: buildNetworkSummary(databases),
+    domain: buildDomain(databases),
+    connection: buildConnectionType(databases),
+    asn: asn?.number,
+    organization: asn?.organization,
+    signals: buildAnonymousSignals(databases),
+  };
+}
+
 export function MaxMindEnrichmentBlock({ item }: { item: TimelineItem }) {
   const payload = getMaxMindPayload(item);
   const results = payload?.results;
@@ -152,7 +174,7 @@ export function MaxMindEnrichmentBlock({ item }: { item: TimelineItem }) {
 
   return (
     <EnrichmentBlockSection icon={<Globe2 className="h-4 w-4" />} title="MaxMind Enrichment">
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col divide-y divide-neutral-border">
         {Object.entries(results).map(([ipAddress, rawResult]) => {
           const ipPayload = asRecord(rawResult) as MaxMindIpPayload | null;
           const databases = asRecord(ipPayload?.databases) as Record<string, Record<string, unknown>> | null;
@@ -170,23 +192,14 @@ export function MaxMindEnrichmentBlock({ item }: { item: TimelineItem }) {
           return (
             <div
               key={ipAddress}
-              className="flex flex-col gap-2 rounded-md border border-neutral-border bg-default-background p-3"
+              className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 py-1"
             >
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="neutral" icon={<Radar className="h-3.5 w-3.5" />}>
-                  {ipAddress}
-                </Badge>
-                {location?.countryCode && (
-                  <Badge variant="neutral">{location.countryCode}</Badge>
-                )}
-                {Object.keys(databases).map((databaseName) => (
-                  <Badge key={databaseName} variant="neutral">
-                    {databaseName}
-                  </Badge>
-                ))}
+              <div className="flex min-w-0 flex-wrap items-center gap-2" title={Object.keys(databases).join(', ')}>
+                <Radar className="h-3.5 w-3.5 text-subtext-color" />
+                <span className="break-all font-mono text-caption">{ipAddress}</span>
+                {location?.countryCode && <CountryCode code={location.countryCode} />}
               </div>
-
-              <div className="grid gap-2 md:grid-cols-2">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 basis-80">
                 {location?.label && (
                   <EnrichmentInfoRow
                     icon={<MapPin className="h-3.5 w-3.5" />}
@@ -201,7 +214,7 @@ export function MaxMindEnrichmentBlock({ item }: { item: TimelineItem }) {
                     icon={<Building2 className="h-3.5 w-3.5" />}
                     label="ASN"
                     value={asn?.organization || `AS${asn?.number}`}
-                    secondary={asn?.number !== undefined ? `AS${asn.number}` : undefined}
+                    secondary={asn?.organization && asn.number !== undefined ? `AS${asn.number}` : undefined}
                   />
                 )}
 
@@ -233,7 +246,7 @@ export function MaxMindEnrichmentBlock({ item }: { item: TimelineItem }) {
               {anonymousSignals.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
                   {anonymousSignals.map((signal) => (
-                    <Badge key={signal} variant="neutral" icon={<ShieldAlert className="h-3.5 w-3.5" />}>
+                    <Badge key={signal} className={content.label} variant="neutral" icon={<ShieldAlert className="h-3.5 w-3.5" />}>
                       {signal}
                     </Badge>
                   ))}
