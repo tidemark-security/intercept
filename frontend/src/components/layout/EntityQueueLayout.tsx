@@ -17,6 +17,7 @@ interface EntityQueueLayoutProps {
   onSelect: (id: number, humanId: string, options: { floating: boolean }) => void;
   renderList: (props: {
     onSelect: (id: number, humanId: string) => void;
+    canNavigatePreviews?: (target: EventTarget | null) => boolean;
     toolbarActions?: ReactNode;
     deferPointerSelection: boolean;
   }) => ReactNode;
@@ -39,6 +40,7 @@ export function EntityQueueLayout({
   const listPane = useRef<HTMLDivElement>(null);
   const detailPane = useRef<HTMLDivElement>(null);
   const focusDetailOnOpen = useRef(false);
+  const previewKeys = useRef(true);
   const hasSelection = !!selection;
   const dockOpen = !!dock?.open && !hasSelection;
   // Reserve the floating pane geometry before the first entity is selected.
@@ -48,6 +50,30 @@ export function EntityQueueLayout({
   const floating = overlap && !dockOpen;
   const showListInFront = !hasPreview || listInFront;
   const entityLabel = entityType[0].toUpperCase() + entityType.slice(1);
+
+  // Opening an overlay focuses the detail region automatically. Only an
+  // intentional interaction with its contents should hand off the arrow keys.
+  useEffect(() => {
+    const trackPane = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (listPane.current?.contains(target)) previewKeys.current = true;
+      if (detailPane.current?.contains(target) && (event.type === "pointerdown" || target !== detailPane.current)) {
+        previewKeys.current = false;
+      }
+    };
+    document.addEventListener("pointerdown", trackPane, true);
+    document.addEventListener("focusin", trackPane, true);
+    return () => {
+      document.removeEventListener("pointerdown", trackPane, true);
+      document.removeEventListener("focusin", trackPane, true);
+    };
+  }, []);
+
+  const canNavigatePreviews = (target: EventTarget | null) => previewKeys.current && (
+    target === document.body || target === listPane.current || target === detailPane.current ||
+    (target instanceof HTMLAnchorElement && target.hasAttribute("data-queue-id") && !!listPane.current?.contains(target))
+  );
 
   useEffect(() => {
     setListInFront(hasSelection);
@@ -60,6 +86,7 @@ export function EntityQueueLayout({
   }, [selectedId, hasDetail, floating, hasSelection]);
 
   const select = (id: number, humanId: string) => {
+    previewKeys.current = true;
     if (overlap) {
       setListInFront(false);
       if (floating && hasPreview) detailPane.current?.focus({ preventScroll: true });
@@ -101,6 +128,7 @@ export function EntityQueueLayout({
       onLeftColumnWidthChange={onListWidthChange}
       leftColumn={renderList({
         onSelect: select,
+        canNavigatePreviews: isMobile || dockOpen || hasSelection ? undefined : canNavigatePreviews,
         deferPointerSelection: overlap,
         toolbarActions: selection && (
           <BulkSelectionToolbar
@@ -120,7 +148,6 @@ export function EntityQueueLayout({
       rightColumn={dock?.content}
       visibleColumns={columns}
       columnConfig={getColumnConfig(selectedId, listWidth, columns === "left")}
-      dimLeftColumn={!hasSelection && hasDetail && !overlap}
     />
   );
 }

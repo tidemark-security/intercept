@@ -9,10 +9,9 @@
  */
 
 html {
-  --hierarchy-guide-color: color-mix(in srgb, theme("colors.accent-1.200") 28%, theme("colors.accent-3.1200"));
-  --hierarchy-parent-color: color-mix(in srgb, theme("colors.black"), color-mix(in srgb, theme("colors.accent-1.200") 13%, theme("colors.accent-3.1200")));
-  --hierarchy-group-color: color-mix(in srgb, theme("colors.black"), var(--hierarchy-parent-color) 75%);
+  --neutral-button-ink-weight: 45%;
   --timeline-rail-color: theme("colors.brand.800");
+  --timeline-icon-color: theme("colors.brand-primary");
   --timeline-guide-color: theme("colors.accent-3.600");
   --timeline-rail-width: 1.5px;
   --timeline-icon-size: 1.75rem;
@@ -32,9 +31,22 @@ html[data-theme="dark"] {
   --color-neutral-border: 44 44 44;
 }
 
-html[data-theme="light"] {
+html:root[data-theme="light"] {
+  --neutral-button-ink-weight: 80%;
+  --timeline-icon-color: theme("colors.default-font");
   --timeline-rail-color: theme("colors.brand.1100");
   --timeline-guide-color: theme("colors.accent-3.800");
+}
+
+@media (prefers-color-scheme: light) {
+  html:root:not([data-theme]) {
+    --neutral-button-ink-weight: 80%;
+    --timeline-icon-color: theme("colors.default-font");
+  }
+}
+
+html:root[data-palette] {
+  --timeline-icon-color: rgb(var(--color-timeline-icon));
 }
 
 @layer base {
@@ -81,18 +93,21 @@ html[data-theme="light"] {
   }
 }
 
-/* Match neutral UX buttons and icon buttons to the view toggles. Only
-   target their neutral children so selected and semantic colours survive. */
+/* Give enabled neutral actions more contrast than secondary text.
+   Leave selected toggles, disabled controls and semantic colours alone. */
 button:enabled, a[href] {
-  --neutral-button-foreground: var(--color-subtext-color);
+  --neutral-button-foreground: color-mix(in srgb,
+    theme("colors.default-font") var(--neutral-button-ink-weight), theme("colors.subtext-color"));
   &:is(:hover, :focus-visible, :active) {
-    --neutral-button-foreground: var(--color-default-font);
+    --neutral-button-foreground: theme("colors.default-font");
   }
+  &.text-subtext-color:has(> .text-inherit),
+  &:is([aria-checked="false"], [aria-pressed="false"]) > span.text-subtext-color,
   & > .text-neutral-900,
   & > span.inline-flex.text-neutral-700,
   & > [role="status"].text-neutral-700,
   & > div > [role="status"].text-neutral-900 {
-    color: rgb(var(--neutral-button-foreground));
+    color: var(--neutral-button-foreground);
   }
 }
 

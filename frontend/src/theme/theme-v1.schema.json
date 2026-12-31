@@ -87,6 +87,9 @@
         "default-font": {
           "$ref": "#/definitions/colour"
         },
+        "timeline-icon": {
+          "$ref": "#/definitions/colour"
+        },
         "subtext-color": {
           "$ref": "#/definitions/colour"
         },

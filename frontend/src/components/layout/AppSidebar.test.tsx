@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DesktopSidebar } from "@/components/layout/AppSidebar";
+import { AccountThemeProvider } from "@/contexts/ThemeContext";
 import {
   SessionContext,
   sessionInitialState,
@@ -186,7 +187,9 @@ function renderDesktopSidebar() {
   return render(
     <SessionContext.Provider value={sessionValue}>
       <MemoryRouter>
-        <DesktopSidebar />
+        <AccountThemeProvider>
+          <DesktopSidebar />
+        </AccountThemeProvider>
       </MemoryRouter>
     </SessionContext.Provider>,
   );

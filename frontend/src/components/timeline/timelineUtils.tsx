@@ -58,7 +58,8 @@ export function isTimelineItemEnrichmentActive(item: TimelineItem): boolean {
 export function isTimelineItemEnrichmentFailed(item: TimelineItem): boolean {
   const status = item.enrichment_status?.trim().toLowerCase();
 
-  return status ? FAILED_ENRICHMENT_STATUSES.has(status) : false;
+  return FAILED_ENRICHMENT_STATUSES.has(status ?? '')
+    || ('enrichments' in item && !!item.enrichments?.system?.error && !isTimelineItemEnrichmentActive(item));
 }
 
 export function isTimelineItemEnrichable(item: TimelineItem): boolean {

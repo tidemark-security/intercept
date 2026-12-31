@@ -1,4 +1,5 @@
 export { Breadcrumbs } from './Breadcrumbs';
+export { ItemNavigator } from './ItemNavigator';
 export { Link } from './Link';
 export { PaginationFooter } from '@/components/navigation/PaginationFooter';
 export { Paginator } from './Paginator';

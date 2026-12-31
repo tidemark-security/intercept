@@ -172,7 +172,6 @@ export function ThreeColumnLayout({
         )}
         columnConfig={overlap ? getFloatingConfig(columnConfig, hasDock) : wideSplit ? getWideSplitConfig(columnConfig) : columnConfig}
         showLeftRail={showLeftRail && !wideSplit && !overlap}
-        dimLeftColumn={!overlap && props.dimLeftColumn}
         leftRailCollapsed={leftRailCollapsed}
         onLeftRailToggle={onLeftRailToggle}
         leftColumnWidth={leftColumnWidth}

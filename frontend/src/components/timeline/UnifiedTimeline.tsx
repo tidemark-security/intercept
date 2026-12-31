@@ -2,6 +2,7 @@ import { TimelineEntryCard } from './entry/TimelineEntryCard';
 import { getLinkedTaskData } from './timelineItemMetadata';
 import { timelineItemStatusClass } from '@/components/data-display/TimelineItemAppearance';
 import { IconButton } from '@/components/buttons/IconButton';
+import { SkeletonText } from '@/components/feedback/SkeletonText';
 import { TimelineEntries } from './entry/TimelineEntries';
 import { isTimelineSurfaceClick, readTimelineDetail, storeTimelineDetail, timelineDetails, type TimelineDetail } from './timelineDetail';
 import React, { useState, useMemo, useRef } from 'react';
@@ -40,6 +41,7 @@ import { Button } from '@/components/buttons/Button';
 import { Dialog } from "@/components/overlays/Dialog";
 import { CarouselControl } from "@/components/navigation/CarouselControl";
 import { findTimelineItem } from "@/utils/timelineUtils";
+import { pointToItem } from "@/components/navigation/navigationTarget";
 import { compareTimelineItems, getTimelineItems } from "@/utils/timelineHelpers";
 import { SessionContext } from '@/contexts/sessionContext';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -62,27 +64,6 @@ function isPICERLStage(value: unknown): value is PICERLStage {
 function getPICERLStage(item: TimelineItem): PICERLStage | null {
   const stage = isTaskItem(item) ? item.picerl_stage : null;
   return isPICERLStage(stage) ? stage : null;
-}
-
-function TimelineMetadata(props: Omit<React.ComponentProps<typeof EntityMetadataCard>, 'variant'>) {
-  const [expanded, setExpanded] = useState(false);
-  const full = props.density === 'full';
-  const label = `${expanded ? 'Collapse' : 'Expand'} ${props.entityType} details`;
-  return (
-    <div className="relative flex w-full items-start gap-2 px-6 pt-6 mobile:px-2 mobile:pt-2">
-      <EntityMetadataCard {...props} variant={full || expanded ? 'detail' : 'compact'} />
-      {!full && <IconButton
-        className={expanded ? undefined : "absolute right-9 top-6 h-7 w-7 mobile:right-4 mobile:top-2"}
-        size="small"
-        variant="neutral-tertiary"
-        aria-expanded={expanded}
-        aria-label={label}
-        title={label}
-        icon={expanded ? <ChevronUp /> : <ChevronDown />}
-        onClick={() => setExpanded(value => !value)}
-      />}
-    </div>
-  );
 }
 
 function SwimlaneTaskCard({
@@ -382,6 +363,40 @@ function TimelinePlaceholder() {
   );
 }
 
+function TimelineSkeleton({ detail, entityType }: Pick<UnifiedTimelineProps, 'entityType'> & { detail: TimelineDetail }) {
+  const row = detail === 'row';
+  const full = detail === 'full';
+  return (
+    <div role="status" className="h-full w-full overflow-hidden p-6 mobile:p-2">
+      <span className="sr-only">Loading {entityType} details...</span>
+      <div aria-hidden="true" className="flex flex-col gap-6 mobile:gap-2 motion-reduce:[&_*]:animate-none">
+        <div className={cn("grid gap-3 p-3", full ? "border border-neutral-border" : "bg-neutral-500/5")}>
+          <SkeletonText className="w-2/5 max-w-72" />
+          {full && <SkeletonText className="h-16 w-3/4" />}
+          <div className="flex gap-3 border-t border-neutral-border pt-3">
+            <SkeletonText className="w-1/5 max-w-40" />
+            <SkeletonText className="w-1/4 max-w-52" />
+          </div>
+          <SkeletonText size="label" className="w-5/6" />
+        </div>
+        <div className={cn("grid", full && "gap-3")}>
+          {Array.from({ length: row ? 8 : 4 }, (_, index) => (
+            <div key={index} className={cn("grid gap-3 border-neutral-border p-3", full ? "border" : "border-t")}>
+              <div className="flex items-center gap-3">
+                <SkeletonText className="w-1/5 max-w-36" />
+                {row && <SkeletonText size="label" className={index % 2 ? "w-1/4" : "w-2/5"} />}
+                <SkeletonText size="label" className="ml-auto w-1/5 max-w-32" />
+              </div>
+              {!row && <SkeletonText className={index % 2 ? "w-1/2" : "w-2/3"} />}
+              {full && <SkeletonText size="label" className="w-1/3" />}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * UnifiedTimeline - Displays entity details, timeline items, and quick terminal
  * 
@@ -582,6 +597,8 @@ function UnifiedTimelineInner({
   const supportsGraphView = entityType === 'case' || entityType === 'task';
 
   const detailKey = selectedEntityId == null ? null : `intercept.timeline-detail.${entityType}.${selectedEntityId}`;
+  const [metadataExpanded, setMetadataExpanded] = useState(false);
+  React.useEffect(() => setMetadataExpanded(false), [detailKey]);
   const [detailChoice, setDetailChoice] = useState<{ key: string | null; value: TimelineDetail }>();
   const defaultDetail = React.useContext(SessionContext)?.user?.default_timeline_density ?? 'full';
   const rememberedDetail = useMemo(() => readTimelineDetail(detailKey, timelineDetails, defaultDetail), [detailKey, defaultDetail]);
@@ -685,17 +702,28 @@ function UnifiedTimelineInner({
     setSortDirection(newDirection);
   };
 
+  const graphTarget = useRef<string | null>(null);
   const handleGraphSelectItem = React.useCallback((itemId: string) => {
+    graphTarget.current = itemId;
     onScrollToTimelineItem?.(itemId);
     updateTimelineViewMode('timeline');
-
-    window.setTimeout(() => {
-      document.getElementById(`timeline-item-${itemId}`)?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-      });
-    }, 0);
   }, [onScrollToTimelineItem, updateTimelineViewMode]);
+
+  React.useLayoutEffect(() => {
+    const viewport = timelineScrollRef.current;
+    if (!viewport || timelineViewMode !== 'timeline' || !graphTarget.current || isLoading) return;
+    const anchor = document.getElementById(`timeline-item-${graphTarget.current}`);
+    const card = anchor?.querySelector<HTMLElement>('[data-timeline-card]');
+    // Graph keeps placed nodes accessible even when the queue filter hides them.
+    if (!card && filtering) {
+      setFilters(EMPTY_FILTERS);
+      return;
+    }
+    graphTarget.current = null;
+    if (!card || !viewport.contains(card)) return;
+    card.scrollIntoView({ block: card.offsetHeight > viewport.clientHeight ? 'start' : 'center', inline: 'nearest' });
+    pointToItem(viewport, card);
+  }, [timelineViewMode, filtering, isLoading]);
 
   const sortedTimelineItems = useMemo(() => {
     const timelineItems = getTimelineItems(entityDetail);
@@ -938,6 +966,7 @@ function UnifiedTimelineInner({
   } : undefined;
 
   const isGraphView = supportsGraphView && timelineViewMode === 'graph';
+  const loadingDetail = isLoading && !entityDetail;
   const footerClassName = cn(
     "w-full items-start gap-4 p-6 mobile:p-2",
     !isGraphView && "border-t border-solid border-neutral-border",
@@ -955,6 +984,7 @@ function UnifiedTimelineInner({
         )}
       >
         <EntityHeader
+          isLoading={loadingDetail}
           entityType={entityType}
           mode={mode}
           createdDate={entityDetail?.created_at ? `Created: ${new Date(entityDetail.created_at).toLocaleString()}` : ''}
@@ -1031,10 +1061,8 @@ function UnifiedTimelineInner({
             : 'overflow-auto p-0'
         )}
       >
-        {isLoading ? (
-          <div role="status" className="flex w-full h-full items-center justify-center">
-            <span className="text-body font-body text-subtext-color">Loading {entityType} details...</span>
-          </div>
+        {loadingDetail ? (
+          <TimelineSkeleton entityType={entityType} detail={timelineViewMode === 'timeline' ? detail : 'compact'} />
         ) : error ? (
           <div className="flex w-full h-full items-center justify-center">
             <span className="text-body font-body text-error-color">Error loading {entityType} details</span>
@@ -1042,6 +1070,7 @@ function UnifiedTimelineInner({
         ) : entityDetail ? (
           isGraphView ? (
             <TimelineGraphView
+              canEnrich={isEditable}
               items={sortedTimelineItems}
               matchesItem={matchesItem}
               searching={!!filters.query.trim()}
@@ -1061,12 +1090,16 @@ function UnifiedTimelineInner({
                 const hasTimelineItems = timelineItems.length > 0;
                 const alert = entityType === 'alert' ? entityDetail as AlertReadWithCase : null;
                 const requestTriage = isTriageEnabled && !isEntityClosed && canRequestTriage ? onRequestTriage : undefined;
+                const density = timelineViewMode === 'timeline' ? detail : 'compact';
+                const metadataDensity = metadataExpanded ? 'full' : density;
+                const toggleLabel = `${metadataExpanded ? 'Collapse' : 'Expand'} ${entityType} details`;
                 const standalonePanelClassName = cn(
                   "mt-0 rounded-md border px-4 py-3",
                   isDarkTheme ? "bg-neutral-0" : "bg-neutral-50",
                 );
                 const triage = alert && (alert.triage_recommendation || requestTriage) ? (
                   <TriageRecommendationCard
+                    density={metadataDensity}
                     recommendation={alert.triage_recommendation}
                     className={alertDetailLayout.triage === "embed" ? undefined : standalonePanelClassName}
                     onRequest={requestTriage}
@@ -1101,19 +1134,37 @@ function UnifiedTimelineInner({
                         {alertDetailLayout.context === "before" && context}
                       </div>
                     )}
-                    <TimelineMetadata
-                      key={detailKey}
-                      density={timelineViewMode === 'timeline' ? detail : 'compact'}
-                      entity={entityDetail}
-                      entityType={entityType}
-                      onUpdateTags={onUpdateTags}
-                      beforeDescription={(
-                        <>
-                          {alertDetailLayout.triage === "embed" && triage}
-                          {alertDetailLayout.context === "embed" && context}
-                        </>
-                      )}
-                    />
+                    <div className="w-full min-w-0 px-6 pt-6 mobile:px-2 mobile:pt-2">
+                      <EntityMetadataCard
+                        key={detailKey}
+                        className={timelineViewMode === 'timeline' && metadataDensity !== 'full'
+                          ? "bg-neutral-500/5 py-3"
+                          : undefined}
+                        density={metadataDensity}
+                        variant={metadataDensity === 'full' ? 'detail' : 'compact'}
+                        entity={entityDetail}
+                        entityType={entityType}
+                        onUpdateTags={onUpdateTags}
+                        headerAction={density !== 'full' && (
+                          <IconButton
+                            className="h-7 w-7 shrink-0"
+                            size="small"
+                            variant="neutral-tertiary"
+                            aria-expanded={metadataExpanded}
+                            aria-label={toggleLabel}
+                            title={toggleLabel}
+                            icon={metadataExpanded ? <ChevronUp /> : <ChevronDown />}
+                            onClick={() => setMetadataExpanded(value => !value)}
+                          />
+                        )}
+                        beforeDescription={(
+                          <>
+                            {alertDetailLayout.triage === "embed" && triage}
+                            {alertDetailLayout.context === "embed" && context}
+                          </>
+                        )}
+                      />
+                    </div>
                     {((triage && alertDetailLayout.triage === "after") || (context && alertDetailLayout.context === "after")) && (
                       <div className="flex w-full flex-col gap-6 px-6 pt-6 mobile:gap-2 mobile:px-2 mobile:pt-2">
                         {alertDetailLayout.triage === "after" && triage}
@@ -1191,6 +1242,7 @@ function UnifiedTimelineInner({
             variant="brand-primary"
             size="large"
             onClick={onOpenEntity}
+            disabled={loadingDetail}
             iconRight={<ArrowRight />}
           >
             {entityType === 'task' ? 'Open Task' : 'Open Case'}
@@ -1210,7 +1262,7 @@ function UnifiedTimelineInner({
             onSubmitNote={onQuickTerminalSubmit}
             onAddNote={onAddNote}
             onMenuItemSelect={onMenuItemSelect}
-            disabled={isEntityClosed}
+            disabled={loadingDetail || isEntityClosed}
             isSubmitting={isSubmittingNote}
             showAiChatButton={showAiChatButton}
             onAiChatClick={onAiChatClick}

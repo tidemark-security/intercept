@@ -1,4 +1,5 @@
 .frame {
+  container: triage / inline-size;
   width: 100%;
   min-width: 0;
 }
@@ -116,5 +117,79 @@
 
   .toggle {
     grid-column: 3;
+  }
+}
+
+/* Match the icon slot and body columns of the Tags and Description previews. */
+.frame .inset {
+  @apply mt-0 border-neutral-border/70 pt-2;
+  padding-inline: calc(.75rem + 1px);
+}
+
+.inset .headingIcon {
+  @apply ms-0.5 me-1.5;
+}
+
+.inset .headingIcon svg {
+  @apply h-4 w-4;
+}
+
+.frame .condensed {
+  @apply flex-row flex-wrap items-center gap-x-3 gap-y-1;
+}
+
+.inset[data-layout="expanded"] {
+  @apply pb-1;
+}
+
+.inset .disclosure {
+  @apply py-2 pl-0 pr-2;
+}
+
+.condensed .body {
+  @apply min-w-0 flex-1 basis-80;
+}
+
+.condensed .footer {
+  @apply ml-auto w-auto max-w-full;
+}
+
+.condensed.recovery .body {
+  @apply basis-full;
+}
+
+@container triage (min-width: 35.01rem) {
+  .condensed .body {
+    @apply pl-8;
+  }
+  .row .body {
+    @apply basis-72;
+  }
+}
+
+@container triage (min-width: 43.01rem) {
+  .inset .disclosure {
+    grid-template-columns: 10rem minmax(0, 1fr) auto;
+  }
+  .row .heading {
+    @apply w-40 shrink-0;
+  }
+  .row .body {
+    padding-inline-start: 10.75rem;
+  }
+}
+
+@container triage (max-width: 43rem) {
+  .frame .inset {
+    padding-inline: calc(.5rem + 1px);
+  }
+}
+
+@container triage (max-width: 35rem) {
+  .row .action {
+    display: contents;
+  }
+  .condensed .footer {
+    @apply w-full;
   }
 }

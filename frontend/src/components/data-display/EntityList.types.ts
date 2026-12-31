@@ -19,6 +19,9 @@ export interface EntityListProps<T, F = FilterState> {
    * @param humanId - Human-readable item ID (e.g., "A-001")
    */
   onSelect: (id: number, humanId: string) => void;
+
+  /** The queue layout owns focus across split and overlapping preview panes. */
+  canNavigatePreviews?: (target: EventTarget | null) => boolean;
   
   /** Optional callback when an item is double-clicked */
   onDoubleClick?: (id: number, humanId: string) => void;

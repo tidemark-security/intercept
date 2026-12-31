@@ -1,6 +1,7 @@
 import { timelineItemStatusClass } from '@/components/data-display/TimelineItemAppearance';
 import { TimelineEntryCard } from './entry/TimelineEntryCard';
-import { TimelineEntryMenu } from './TimelineEntryMenu';
+import { useEnrichmentAction } from './entry/useEnrichmentAction';
+import { EnrichmentMenuItem, TimelineEntryMenu } from './TimelineEntryMenu';
 import { DropdownMenu } from '@/components/overlays/DropdownMenu';
 import styles from './TimelineGraphView.module.css';
 import { getItemTimestamps } from './timelineItemMetadata';
@@ -62,6 +63,7 @@ import type { TimelineGraphRead } from '@/types/generated/models/TimelineGraphRe
 import { ArrowLeft, ArrowLeftRight, ArrowRight, Flag, GitBranch, Group, Highlighter, Magnet, Minus, PanelTop, Pencil, Rows3, Scan, Search, Trash, Trash2, X } from 'lucide-react';
 
 interface TimelineGraphViewProps {
+  canEnrich?: boolean;
   items: TimelineItem[];
   matchesItem: (item: TimelineItem) => boolean;
   searching: boolean;
@@ -843,6 +845,7 @@ const graphThemeStyle = {
 } as React.CSSProperties;
 
 type TimelineGraphActions = {
+  canEnrich: boolean;
   connectorsVisible: boolean;
   onFitNode: (nodeId: string) => void;
   onRemoveNode: (nodeId: string) => void;
@@ -1307,6 +1310,8 @@ function TimelineGraphNodeCard({ id, data, selected, isConnectable, width, heigh
   const connectorsVisible = graphActions?.connectorsVisible === true;
   const hiddenByFilter = data.hiddenByFilter === true;
   const editable = !areGraphItemMutationActionsReadOnly(data.item);
+  const enrichment = useEnrichmentAction(data.item, data.entityType, data.entityId,
+    editable && !dragPreview && !!graphActions?.canEnrich);
   const connectorClassName = resolvedTheme === 'light'
     ? cn('!h-3.5 !w-3.5 !border !border-solid !border-neutral-1000 !bg-default-background transition-opacity group-hover/graph-node:opacity-100', connectorsVisible ? 'opacity-100' : 'opacity-0')
     : cn('!h-3.5 !w-3.5 !border !border-solid !border-brand-primary !bg-default-background transition-opacity group-hover/graph-node:opacity-100', connectorsVisible ? 'opacity-100' : 'opacity-0');
@@ -1333,7 +1338,7 @@ function TimelineGraphNodeCard({ id, data, selected, isConnectable, width, heigh
     >
       <TimelineEntryCard
         item={data.item} size={detail} entityId={data.entityId} entityType={data.entityType}
-        sortBy={data.sortBy} resolveLinkTemplates={!dragPreview}
+        sortBy={data.sortBy} resolveLinkTemplates={!dragPreview} enrichment={enrichment}
         embed={{
           className: styles.nodeCard,
           controlsClassName: 'nodrag nopan',
@@ -1382,6 +1387,7 @@ function TimelineGraphNodeCard({ id, data, selected, isConnectable, width, heigh
               icon={<Highlighter />} onSelect={() => graphActions.onHighlightItem?.(data.itemId)} />}
             {editable && graphActions?.onEditItem && <DropdownMenu.DropdownItem label="Edit" icon={<Pencil />}
               onSelect={() => graphActions.onEditItem?.(data.itemId)} />}
+            <EnrichmentMenuItem action={enrichment} />
             <DropdownMenu.DropdownItem label="Remove from Graph" icon={<X />}
               onSelect={() => graphActions?.onRemoveNode(id)} />
             {editable && graphActions?.onDeleteItem && <DropdownMenu.DropdownItem label="Delete timeline item"
@@ -1854,6 +1860,7 @@ function TimelineGraphViewInner({
   onHighlightItem,
   onDeleteItem,
   onEditItem,
+  canEnrich = false,
 }: TimelineGraphViewProps) {
   const { resolvedTheme } = useTheme();
   const { showToast } = useToast();
@@ -2668,6 +2675,7 @@ function TimelineGraphViewInner({
 
   const latestGraphActionsRef = useRef<TimelineGraphActions | null>(null);
   latestGraphActionsRef.current = {
+    canEnrich,
     connectorsVisible,
     onFitNode: handleFitNode,
     onRemoveNode: handleRemoveNode,
@@ -2683,6 +2691,7 @@ function TimelineGraphViewInner({
   };
 
   const graphActions = useMemo<TimelineGraphActions>(() => ({
+    canEnrich,
     connectorsVisible,
     onFitNode: (nodeId) => latestGraphActionsRef.current?.onFitNode(nodeId),
     onRemoveNode: (nodeId) => latestGraphActionsRef.current?.onRemoveNode(nodeId),
@@ -2696,6 +2705,7 @@ function TimelineGraphViewInner({
     ...(onDeleteItem ? { onDeleteItem: (itemId: string) => latestGraphActionsRef.current?.onDeleteItem?.(itemId) } : {}),
     ...(onEditItem ? { onEditItem: (itemId: string) => latestGraphActionsRef.current?.onEditItem?.(itemId) } : {}),
   }), [
+    canEnrich,
     connectorsVisible,
     onDeleteItem,
     onEditItem,

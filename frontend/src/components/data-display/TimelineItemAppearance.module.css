@@ -1,7 +1,7 @@
 .highlighted { --activity-hatch-color: theme("colors.accent-1-primary-blush"); }
 .flagged { --activity-hatch-color: theme("colors.accent-2-primary-blush"); }
 
-.highlighted, .flagged {
+.candyStripe, .highlighted, .flagged {
   background-image: repeating-linear-gradient(45deg, var(--activity-hatch-color) 0 10px, transparent 10px 20px);
 }
 
@@ -14,9 +14,10 @@
 .typeIcon { @apply relative z-[1] shrink-0; }
 .typeIcon svg {
   font-size: var(--timeline-glyph-size);
-  color: var(--timeline-icon-glyph, theme("colors.brand-primary"));
+  color: var(--timeline-icon-glyph, var(--timeline-icon-color));
 }
 .tile {
+  --timeline-icon-glyph: theme("colors.brand-primary");
   border: 1px solid var(--timeline-icon-border, var(--timeline-rail-color));
   background-color: var(--timeline-icon-fill, theme("colors.brand.1100"));
 }

@@ -21,6 +21,51 @@ const base = {
 
 afterEach(() => localStorage.clear());
 
+describe('Timeline enrichment actions', () => {
+  const traffic = { ...event, id: 'traffic', type: 'network_traffic', source_ip: '192.0.2.1' };
+
+  it.each(['row', 'compact', 'full'] as const)('shows the action only in the Full footer from %s', async detail => {
+    const user = userEvent.setup();
+    renderWithProviders(<TimelineEntries {...base} detail={detail} items={[traffic]} />);
+    if (detail !== 'full') {
+      expect(screen.queryByRole('button', { name: /\bEnrich$/ })).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Expand Network Traffic details' }));
+    }
+    expect(screen.getByRole('button', { name: /\bEnrich$/ })).toBeEnabled();
+  });
+
+  it('keeps the footer and menu in sync while preserving earlier records', async () => {
+    const user = userEvent.setup();
+    const item = { ...traffic, enrichments: { maxmind: { country: 'AU' } } };
+    const card = (enrichment_status?: string) => (
+      <TimelineEntries {...base} detail="full" items={[{ ...item, enrichment_status }]} />
+    );
+    const view = renderWithProviders(card());
+    expect(screen.getByRole('button', { name: /\bRefresh$/ })).toBeEnabled();
+    for (const state of ['pending', 'in_progress']) {
+      view.rerender(card(state));
+      expect(screen.getByRole('button', { name: /\bEnriching$/ })).toBeDisabled();
+      expect(screen.getByText('MaxMind record')).toBeVisible();
+    }
+    await user.click(screen.getByRole('button', { name: 'Actions for Network Traffic' }));
+    expect(screen.getByRole('menuitem', { name: 'Refresh enrichment' })).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Escape}');
+    view.rerender(card('failed'));
+    expect(screen.getByRole('button', { name: /\bRetry$/ })).toBeEnabled();
+    view.rerender(card('complete'));
+    expect(screen.getByRole('button', { name: /\bRefresh$/ })).toBeEnabled();
+  });
+
+  it('excludes read-only, linked and ineligible items', () => {
+    const view = renderWithProviders(<TimelineEntries {...base} detail="full" editable={false} items={[traffic]} />);
+    expect(screen.queryByRole('button', { name: /\bEnrich$/ })).toBeNull();
+    view.rerender(<TimelineEntries {...base} detail="full"
+      items={[{ ...task, source_timeline_items: { traffic } }, { ...traffic, id: 'empty', source_ip: '' }]} />);
+    expect(screen.getByText('Linked · Network Traffic')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /\bEnrich$/ })).toBeNull();
+  });
+});
+
 describe('Timeline date dividers', () => {
   const at = (day: number) => new Date(2026, 0, day, 12).toISOString();
   const items = [

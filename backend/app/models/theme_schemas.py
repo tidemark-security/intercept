@@ -14,7 +14,7 @@ ThemeToken = Literal[
     "brand-primary-blush", "default-font", "subtext-color", "neutral-border", "focus-border",
     "black", "default-background", "page-background", "brand-secondary", "brand-secondary-blush",
     "accent-3-primary-blush", "accent-2-primary-blush", "accent-1-primary-blush", "white",
-    "default-shadow", "scrollbar-thumb",
+    "default-shadow", "scrollbar-thumb", "timeline-icon",
 ]
 
 

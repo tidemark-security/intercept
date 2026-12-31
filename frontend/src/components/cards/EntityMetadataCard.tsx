@@ -31,10 +31,12 @@ import styles from "./EntityMetadataCard.module.css";
 export type EntityMetadataCardVariant = "detail" | "timeline" | "compact";
 
 interface EntityMetadataCardProps {
+  className?: string;
   entity: AlertRead | CaseRead | TaskRead | null;
   entityType: "alert" | "case" | "task";
   isLoading?: boolean;
   onUpdateTags?: (tags: string[]) => void;
+  headerAction?: React.ReactNode;
   beforeDescription?: React.ReactNode;
   showTags?: boolean;
   variant?: EntityMetadataCardVariant;
@@ -134,10 +136,12 @@ function TimestampField({ label, value, icon, dueStatus }: {
 }
 
 export function EntityMetadataCard({
+  className,
   entity,
   entityType,
   isLoading,
   onUpdateTags,
+  headerAction,
   beforeDescription,
   showTags = true,
   variant,
@@ -157,6 +161,7 @@ export function EntityMetadataCard({
       "rounded-md border border-solid border-neutral-border px-4 py-3",
       isDarkTheme ? "bg-neutral-0" : "bg-neutral-50",
     ),
+    className,
   );
 
   const currentTags = React.useMemo(() => {
@@ -238,27 +243,30 @@ export function EntityMetadataCard({
     return (
       <div className={cn(rootClassName, styles.summary)} data-density={density}>
         <div className={styles.summaryHeader}>
-          {timestamp && (
-            <div className={styles.date}>
-              <TimestampPopover value={timestamp} label={`${entityType} timestamps`} showYear
-                timestamps={[
-                  { label: "Updated", value: entity.updated_at, relative: true },
-                  { label: "Created", value: entity.created_at !== entity.updated_at ? entity.created_at : null, relative: !entity.updated_at },
-                ]} />
-              <span className="text-caption text-subtext-color">
-                {entity.updated_at ? "Updated" : "Created"} {formatRelativeTime(timestamp)}
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
+            {timestamp && (
+              <div className={styles.date}>
+                <TimestampPopover value={timestamp} label={`${entityType} timestamps`} showYear
+                  timestamps={[
+                    { label: "Updated", value: entity.updated_at, relative: true },
+                    { label: "Created", value: entity.created_at !== entity.updated_at ? entity.created_at : null, relative: !entity.updated_at },
+                  ]} />
+                <span className="text-caption text-subtext-color">
+                  {entity.updated_at ? "Updated" : "Created"} {formatRelativeTime(timestamp)}
+                </span>
+              </div>
+            )}
+            {entity.assignee ? (
+              <span className="flex h-6 min-w-0 max-w-44 flex-none items-center justify-center gap-1 rounded-md border border-solid border-neutral-border bg-neutral-50 px-2">
+                <User className="h-3.5 w-3.5 flex-none text-neutral-700" />
+                <span className="min-w-0 grow shrink-0 basis-0 truncate text-center text-caption font-caption text-neutral-700">
+                  <QueueSearchText>{entity.assignee}</QueueSearchText>
+                </span>
               </span>
-            </div>
-          )}
-          {entity.assignee ? (
-            <span className="flex h-6 min-w-0 max-w-44 flex-none items-center justify-center gap-1 rounded-md border border-solid border-neutral-border bg-neutral-50 px-2">
-              <User className="h-3.5 w-3.5 flex-none text-neutral-700" />
-              <span className="min-w-0 grow shrink-0 basis-0 truncate text-center text-caption font-caption text-neutral-700">
-                <QueueSearchText>{entity.assignee}</QueueSearchText>
-              </span>
-            </span>
-          ) : null}
-          {parentCaseAction}
+            ) : null}
+            {parentCaseAction}
+          </div>
+          {headerAction}
         </div>
 
         {tagContent && (
@@ -307,13 +315,23 @@ export function EntityMetadataCard({
     />
   ) : null;
 
+  const title = (
+    <h2 className={cn(
+      "min-w-0 break-words text-heading-2 font-heading-2 text-default-font",
+      headerAction ? "flex-1" : "border-b border-solid border-neutral-border pb-3",
+    )}>
+      <QueueSearchText>{entity.title}</QueueSearchText>
+    </h2>
+  );
+
   return (
     <div className={rootClassName}>
-      {isDetailVariant && (
-        <h2 className="break-words border-b border-solid border-neutral-border pb-3 text-heading-2 font-heading-2 text-default-font">
-          <QueueSearchText>{entity.title}</QueueSearchText>
-        </h2>
-      )}
+      {isDetailVariant && (headerAction ? (
+        <div className="flex min-w-0 items-center gap-2 border-b border-solid border-neutral-border pb-3">
+          {title}
+          {headerAction}
+        </div>
+      ) : title)}
 
       <div className={cn("grid min-w-0 gap-3", styles.columns, !isDetailVariant && "pt-1")}>
         <div className="flex min-w-0 flex-col">

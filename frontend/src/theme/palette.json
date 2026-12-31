@@ -469,7 +469,8 @@
         {
           "id": "neutral-0",
           "dark": "#0A0A0A",
-          "light": "#FFFFFF"
+          "light": "#FFFFFF",
+          "stock": { "light": "#F8F7F5" }
         },
         {
           "id": "neutral-50",
@@ -477,7 +478,7 @@
           "light": "#FBFBFB",
           "stock": {
             "dark": "#171717",
-            "light": "#FAFAFA"
+            "light": "#F5F4F0"
           }
         },
         {
@@ -486,7 +487,7 @@
           "light": "#F7F7F7",
           "stock": {
             "dark": "#262626",
-            "light": "#F5F5F5"
+            "light": "#F2F0EC"
           }
         },
         {
@@ -495,7 +496,7 @@
           "light": "#EAEAEA",
           "stock": {
             "dark": "#404040",
-            "light": "#E5E5E5"
+            "light": "#E6E4E0"
           }
         },
         {
@@ -504,7 +505,7 @@
           "light": "#DCDCDC",
           "stock": {
             "dark": "#525252",
-            "light": "#D4D4D4"
+            "light": "#D5D3D0"
           }
         },
         {
@@ -513,7 +514,7 @@
           "light": "#C3C3C3",
           "stock": {
             "dark": "#737373",
-            "light": "#A3A3A3"
+            "light": "#A4A3A1"
           }
         },
         {
@@ -803,6 +804,11 @@
           "light": "#171717"
         },
         {
+          "id": "timeline-icon",
+          "dark": "#D0FF00",
+          "light": "#171717"
+        },
+        {
           "id": "subtext-color",
           "dark": "#A5A5A5",
           "light": "#525252"
@@ -810,7 +816,7 @@
         {
           "id": "neutral-border",
           "dark": "#2C2C2C",
-          "light": "#D4D4D4"
+          "light": "#D5D3D0"
         },
         {
           "id": "focus-border",
@@ -825,7 +831,7 @@
         {
           "id": "default-background",
           "dark": "#0A0A0A",
-          "light": "#F5F5F5"
+          "light": "#F2F0EC"
         },
         {
           "id": "page-background",
@@ -835,12 +841,12 @@
         {
           "id": "brand-secondary",
           "dark": "#0A0F0D",
-          "light": "#FAFAFA"
+          "light": "#F5F4F0"
         },
         {
           "id": "brand-secondary-blush",
           "dark": "#050C0905",
-          "light": "#FAFAFA05",
+          "light": "#F5F4F005",
           "opacity": 0.02
         },
         {
@@ -863,21 +869,20 @@
         },
         {
           "id": "accent-2-primary-blush",
-          "dark": "#FF005505",
-          "light": "#FF005505",
-          "opacity": 0.02
+          "dark": "#FF00550D",
+          "light": "#FF00550D"
         },
         {
           "id": "accent-1-primary",
           "dark": "#00FFD9",
           "light": "#00FFD9",
+          "stock": { "light": "#009181" },
           "alias": "accent-1-600"
         },
         {
           "id": "accent-1-primary-blush",
-          "dark": "#00FFD905",
-          "light": "#00FFD905",
-          "opacity": 0.02
+          "dark": "#00FFD90D",
+          "light": "#0091810D"
         },
         {
           "id": "white",
@@ -893,7 +898,7 @@
         {
           "id": "default-shadow",
           "dark": "#404040",
-          "light": "#E5E5E5"
+          "light": "#E6E4E0"
         },
         {
           "id": "scrollbar-thumb",

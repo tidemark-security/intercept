@@ -332,11 +332,6 @@ export function resolvePalette(method: Method, mode: Mode, draft: Draft): Colour
       return resolved[id] = colour ? familyShade(group, token, mode, colour) : token[mode];
     }
     if (id in generated) return resolved[id] = generated[id];
-    if (id.endsWith("-blush")) {
-      const base = id.slice(0, -6);
-      const colour = resolve(base);
-      if (profile || colour !== tokenById.get(base)?.[mode]) return resolved[id] = colour + token[mode].slice(7);
-    }
     const role = profile && profileRoles[id];
     if (role) return resolved[id] = resolve(role);
     if (profile && id === "focus-border") return resolved[id] = resolve(mode === "light" ? "accent-1-900" : "brand-primary");
@@ -350,7 +345,7 @@ export function resolvePalette(method: Method, mode: Mode, draft: Draft): Colour
     for (const [id, token] of tokenById) {
       const stock = token.stock?.[mode];
       if (!stock || resolved[id] !== token[mode] || Object.hasOwn(overrides, id)) continue;
-      const family = tokenFamily.get(id);
+      const family = tokenFamily.get(id) ?? primaryFamily.get(id);
       if (family) {
         const anchor = familyAnchors[family.id];
         const generatedAnchor = generated[anchor];
@@ -359,8 +354,18 @@ export function resolvePalette(method: Method, mode: Mode, draft: Draft): Colour
       resolved[id] = stock;
     }
   }
-  // Follow the final neutral shade, including Intercept's stock substitutions.
+  // Follow the final colours, including Intercept's stock substitutions.
+  for (const [id, token] of tokenById) {
+    if (!id.endsWith("-blush") || Object.hasOwn(overrides, id)) continue;
+    const base = id.slice(0, -6);
+    if (profile || id.endsWith("-primary-blush") || resolved[base] !== tokenById.get(base)?.[mode]) {
+      resolved[id] = resolved[base] + token[mode].slice(7);
+    }
+  }
   if (!Object.hasOwn(overrides, "default-shadow")) resolved["default-shadow"] = resolved["neutral-200"];
+  if (!Object.hasOwn(overrides, "timeline-icon")) {
+    resolved["timeline-icon"] = resolved[mode === "light" ? "default-font" : "brand-primary"];
+  }
   return resolved;
 }
 

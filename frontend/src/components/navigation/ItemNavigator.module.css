@@ -25,6 +25,7 @@
 }
 .track > span[data-accent]::before { opacity: .8; }
 .track > span[data-current]::before { opacity: 1; }
+.track > span[data-selected]::before { width: 16px; opacity: 1; }
 .track > span[data-distance="3"]::before { width: 10px; }
 .track > span[data-distance="2"]::before { width: 14px; }
 .track > span[data-distance="1"]::before { width: 20px; }
@@ -37,4 +38,13 @@
   @apply absolute left-full ml-1.5 grid -translate-y-1/2 gap-1 border border-neutral-border bg-neutral-50 px-3 py-2 text-caption text-default-font shadow-overlay;
   width: min(20rem, 100cqw - 4rem);
   overflow-wrap: anywhere;
+}
+button.preview {
+  @apply cursor-pointer text-left;
+  pointer-events: auto;
+}
+/* Keep hover active while crossing the gap from the tick to its preview. */
+button.preview::before {
+  content: '';
+  @apply absolute inset-y-0 right-full w-2;
 }

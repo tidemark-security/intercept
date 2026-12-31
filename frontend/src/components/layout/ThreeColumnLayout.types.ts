@@ -14,7 +14,7 @@ interface FloatingPanesOptions {
   centerPlaceholder?: boolean;
 }
 
-export interface ThreeColumnLayoutProps extends Omit<UxThreeColumnLayoutProps, "onVisibleColumnsChange"> {
+export interface ThreeColumnLayoutProps extends Omit<UxThreeColumnLayoutProps, "onVisibleColumnsChange" | "dimLeftColumn"> {
   onVisibleColumnsChange?: UxThreeColumnLayoutProps["onVisibleColumnsChange"];
   leftRailLabel?: string;
   leftColumnWidthStorageKey?: string;

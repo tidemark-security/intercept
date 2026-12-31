@@ -1,7 +1,7 @@
 import { useId, useState, type MouseEvent, type ReactNode } from 'react';
 import { TimestampLabel, TimestampPopover } from '@/components/data-display/TimestampPopover';
-import { ChevronDown, ChevronUp, CircleAlert, Flag, Highlighter, LoaderCircle, Trash2 } from 'lucide-react';
-import { IconButton } from '@tidemark-security/ux';
+import { ChevronDown, ChevronUp, CircleAlert, Flag, Highlighter, LoaderCircle, RefreshCw, Trash2 } from 'lucide-react';
+import { Button, IconButton } from '@tidemark-security/ux';
 import { InlineMarkdown } from '@/components/data-display/InlineMarkdown';
 import MarkdownContent from '@/components/data-display/MarkdownContent';
 import { TimelineTypeIcon } from '@/components/data-display/TimelineItemAppearance';
@@ -23,6 +23,7 @@ import { IdentityEvidence } from './IdentityEvidence';
 import { TechnicalEvidence } from './TechnicalEvidence';
 import { WorkflowSessionExport } from './WorkflowSession';
 import { WorkflowEvidence } from './WorkflowEvidence';
+import type { EnrichmentAction } from './useEnrichmentAction';
 import type { TimelineEvidenceProps } from './types';
 import styles from './TimelineEntryCard.module.css';
 
@@ -73,6 +74,7 @@ interface Props extends Omit<TimelineEvidenceProps, 'config'> {
   onFlag?: () => void;
   onHighlight?: () => void;
   menu?: ReactNode;
+  enrichment?: EnrichmentAction;
   linkedControl?: ReactNode;
   storageKey?: string | null;
   linkedSource?: boolean;
@@ -88,7 +90,7 @@ interface Props extends Omit<TimelineEvidenceProps, 'config'> {
 
 export function TimelineEntryCard({
   item, size, entityId, entityType, sortBy, resolveLinkTemplates, onFlag, onHighlight,
-  menu, linkedControl, storageKey = null, linkedSource, threadRole, embed,
+  menu, enrichment, linkedControl, storageKey = null, linkedSource, threadRole, embed,
 }: Props) {
   const [expanded, setExpanded] = useState(() => size === 'compact' &&
     readTimelineDetail(storageKey, ['compact', 'full'], 'compact') === 'full');
@@ -117,7 +119,7 @@ export function TimelineEntryCard({
   const expandLabel = `${expanded ? 'Collapse' : 'Expand'} ${label} details`;
   const due = isTaskItem(item) && item.status !== 'DONE' && !!config.accentText;
   const active = isTimelineItemEnrichmentActive(item);
-  const failed = !deleted && (isTimelineItemEnrichmentFailed(item) || !!item.enrichments?.system?.error);
+  const failed = !deleted && isTimelineItemEnrichmentFailed(item);
   const evidence = <div id={bodyId} data-evidence className={styles.evidence}>
     <ProviderEvidence item={item} size={detail}>
       <Evidence item={item} size={detail} config={config} />
@@ -158,7 +160,13 @@ export function TimelineEntryCard({
         <InlineMarkdown className="line-clamp-2" plainText={emailPreview}
           content={description.slice(0, 1000)} />}
     </div>}
-    <Footer item={item}>{linkedControl}{config.actionButtons}</Footer>
+    <Footer item={item}>
+      {linkedControl}
+      {full && enrichment && <Button size="small" variant="neutral-tertiary" disabled={enrichment.busy}
+        icon={<RefreshCw className={enrichment.busy ? 'motion-safe:animate-spin' : undefined} />}
+        onClick={enrichment.run}>{enrichment.label}</Button>}
+      {config.actionButtons}
+    </Footer>
   </div>;
   return <TimelinePreviewProvider>
     <article aria-label={label} data-timeline-card data-size={detail} data-source-size={size}

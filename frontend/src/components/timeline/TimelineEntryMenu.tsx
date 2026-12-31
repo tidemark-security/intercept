@@ -1,7 +1,15 @@
 import { useRef, type ReactNode } from 'react';
-import { MessageSquare, MoreHorizontal } from 'lucide-react';
+import { MessageSquare, MoreHorizontal, RefreshCw } from 'lucide-react';
 import { DropdownMenu } from '@/components/overlays/DropdownMenu';
 import { IconButton } from '@/components/buttons/IconButton';
+import type { EnrichmentAction } from './entry/useEnrichmentAction';
+
+export function EnrichmentMenuItem({ action }: { action?: EnrichmentAction }) {
+  if (!action) return null;
+  return <DropdownMenu.DropdownItem icon={<RefreshCw />}
+    label={action.label === 'Retry' ? 'Retry enrichment' : 'Refresh enrichment'}
+    disabled={action.busy} onSelect={action.run} />;
+}
 
 export function TimelineEntryMenu({ label, children, onReply, replyLabel = 'Reply' }: {
   label: string;

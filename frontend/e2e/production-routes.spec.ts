@@ -458,6 +458,7 @@ test("mobile navigation moves links from right to left into full-width menu rows
   const group = parent.locator("..");
   const background = await group.evaluate((node) => getComputedStyle(node).backgroundColor);
   expect(background).not.toBe("rgba(0, 0, 0, 0)");
+  await expect(group).toHaveCSS("background-image", /repeating-linear-gradient/);
   await expect(group.getByRole("link")).toHaveCount(3);
 
   const parentGuide = await parent.evaluate((node) => {
@@ -1218,6 +1219,21 @@ test("the Time filter and chip show both years for a fixed date range", async ({
   await expect(page).toHaveURL((url) => url.searchParams.get("timeframe") === "-7d");
 });
 
+async function expectNeutralActionInk(control: Locator) {
+  const contrastStep = await control.locator("> span:not(:has(svg))").evaluate(label => {
+    const css = getComputedStyle(label);
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.fillStyle = css.color;
+    ctx.fillRect(0, 0, 1, 1);
+    const actual = ctx.getImageData(0, 0, 1, 1).data[0];
+    const channel = (role: string) => parseInt(css.getPropertyValue("--color-" + role), 10);
+    const secondary = channel("subtext-color");
+    return (actual - secondary) / (channel("default-font") - secondary);
+  });
+  expect(contrastStep).toBeGreaterThan(0);
+  expect(contrastStep).toBeLessThan(1);
+}
+
 test("queue filters float over the compact list with independent sorting and clear controls", async ({ page }) => {
   await installProductionApiMocks(page);
   await page.route(/\/api\/v1\/tasks(?:\?|$)/, (route) =>
@@ -1238,7 +1254,12 @@ test("queue filters float over the compact list with independent sorting and cle
     await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
     const border = await page.locator("html").evaluate(el =>
       `rgb(${getComputedStyle(el).getPropertyValue("--color-neutral-border").trim().split(/\s+/).join(", ")})`);
-    for (const control of [filters, sort]) await expect(control).toHaveCSS("border-top-color", border);
+    await filters.blur();
+    await page.mouse.move(1, 1);
+    for (const control of [filters, sort]) {
+      await expect(control).toHaveCSS("border-top-color", border);
+      await expectNeutralActionInk(control);
+    }
     await filters.hover();
     await filters.press("Enter");
     await expect(filters).not.toHaveCSS("border-top-color", border);
@@ -1826,6 +1847,21 @@ test("alert detail embeds triage, Analyst Context, and Description and exposes s
     const scope = context.getByText("Global", { exact: true });
     expect(await top(scope)).toBeGreaterThan(await top(context.getByText(contextBody)));
   }
+
+  // Expanding only triage keeps the surrounding metadata's inset and columns.
+  const recommendation = timeline.getByRole("region", { name: "AI Triage Recommendation" });
+  const left = (locator: Locator) => locator.evaluate(element => element.getBoundingClientRect().left);
+  for (const mode of ["Row", "Compact"]) {
+    await page.getByRole("group", { name: "Timeline detail" }).getByRole("radio", { name: mode }).click();
+    await expect(recommendation.getByRole("group", { name: "Triage details" })).toBeVisible();
+    const tags = timeline.getByRole("heading", { name: "Tags", exact: true });
+    expect(await left(recommendation.locator("header svg.lucide-sparkles")))
+      .toBeCloseTo(await left(tags.locator("svg")), 0);
+    if (mode === "Row") {
+      const contextPreview = recommendation.getByRole("button", { name: /^Context at Triage/ }).getByText(contextBody);
+      expect(await left(contextPreview)).toBeCloseTo(await left(timeline.getByRole("region", { name: "Description" }).getByText(sampleAlert.description)), 0);
+    }
+  }
 });
 
 test("alert card expansion preferences are independent and follow the analyst across alerts and reloads", async ({ page }) => {
@@ -1974,6 +2010,46 @@ const floatingQueues = [
 ] as const;
 
 for (const { entity, resource, sample } of floatingQueues) {
+  test(`${resource} reserve the detail header while an uncached item loads`, async ({ page }) => {
+    await installProductionApiMocks(page);
+    await page.route(new RegExp(`/api/v1/${resource}(?:\\?|$)`), route =>
+      route.fulfill(jsonResponse({ ...emptyPage, items: [sample], total: 1, pages: 1 })));
+    await page.addInitScript(() => localStorage.setItem("intercept-ai-pane-collapsed", "true"));
+    for (const width of [1297, 390, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme: width === 1297 ? "light" : "dark", reducedMotion: "reduce" });
+      let release!: () => void;
+      const pending = new Promise<void>(resolve => { release = resolve; });
+      await page.route(new RegExp(`/api/v1/${resource}/1(?:\\?|$)`), async route => {
+        await pending;
+        await route.fulfill(jsonResponse(sample));
+      }, { times: 1 });
+      const panel = page.getByLabel(`${entity.toLowerCase()} timeline content`);
+      const search = page.getByRole("searchbox", { name: "Search timeline items" });
+      const geometry = async () => [
+        (await search.boundingBox())?.y, (await panel.boundingBox())?.y,
+      ];
+      let before;
+      try {
+        if (width === 1920) {
+          await page.goto(`/${resource}`);
+          await page.locator(`a[data-queue-id="${sample.id}"]`).click();
+        } else {
+          await page.goto(`/${resource}/${sample.human_id}`);
+        }
+        await expect(panel.getByRole("status")).toContainText(`Loading ${entity.toLowerCase()} details`);
+        await expect(page.locator('[aria-busy="true"]')).toBeVisible();
+        await expect(search).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        before = await geometry();
+      } finally {
+        release();
+      }
+      await expect(page.getByRole("heading", { name: sample.human_id, exact: true })).toBeVisible();
+      await expect.poll(geometry).toEqual(before);
+    }
+  });
+
   test(`${resource} can edit compact metadata tags without opening details`, async ({ page }) => {
     await installProductionApiMocks(page);
     const type = entity.toLowerCase();
@@ -2219,6 +2295,18 @@ async function expectPlainIcon(icon: Locator, color?: string) {
   if (color) await expect(icon.locator("svg")).toHaveCSS("color", color);
 }
 
+async function expectNavigationArrow(target: Locator, side?: "above" | "below") {
+  await expect.poll(() => target.evaluate((el, expectedSide) => {
+    const arrow = document.querySelector<HTMLElement>("body > [data-navigation-arrow]");
+    if (!arrow || (expectedSide && arrow.dataset.navigationArrow !== expectedSide)) return false;
+    const marker = arrow.getBoundingClientRect();
+    const card = el.getBoundingClientRect();
+    const gap = arrow.dataset.navigationArrow === "above" ? card.top - marker.bottom : marker.top - card.bottom;
+    return marker.width > 0 && gap > 0 && gap < 20 &&
+      Math.abs(marker.left + marker.width / 2 - card.left - card.width / 2) < 1;
+  }, side)).toBe(true);
+}
+
 test("timeline navigator maps each tick to one visible entry across densities", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.addInitScript(() => localStorage.setItem("intercept-ai-pane-collapsed", "true"));
@@ -2247,13 +2335,18 @@ test("timeline navigator maps each tick to one visible entry across densities", 
     await expect(panel.locator("[data-item-navigator]")).toContainText(reply.description);
     await ticks.nth(21).click();
     await expect(cards.nth(21)).toBeInViewport();
+    await expect(cards.nth(21)).toHaveAttribute("data-navigation-target", "");
+    await expectNavigationArrow(cards.nth(21), "below");
     await expect(rail).toHaveAttribute("aria-valuenow", "22");
     await page.mouse.down();
     await ticks.nth(37).hover();
     await page.mouse.up();
     await expect(cards.nth(37)).toBeInViewport();
+    await expect(cards.nth(37)).toHaveAttribute("data-navigation-target", "");
+    await expect(panel.locator("[data-navigation-target]")).toHaveCount(1);
     await rail.press("End");
     await expect(cards.last()).toBeInViewport();
+    await expectNavigationArrow(cards.last(), "above");
     await expect(rail).toBeInViewport({ ratio: 1 });
     await rail.press("Home");
     await expect(cards.first()).toBeInViewport();
@@ -2304,7 +2397,7 @@ test("swimlane fits cards to each lane and scrolls the whole board when rows ove
   const overdue = cards.filter({ hasText: task.title });
   await expect(board.locator('[data-size="compact"]')).toHaveCount(3);
   await expect(overdue).toHaveAttribute("data-accent", "error");
-  await expectPlainIcon(overdue.locator("[data-timeline-type-icon]"), "rgb(0, 255, 217)");
+  await expectPlainIcon(overdue.locator("[data-timeline-type-icon]"), "rgb(0, 145, 129)");
   await expect(cards.filter({ hasText: "Confirm inventory" })).not.toHaveAttribute("data-accent");
   await expect(cards.filter({ hasText: "Check logs" })).toHaveAttribute("data-accent", "warning");
   await expect(overdue.getByRole("link", { name: "Open task TSK-0000001" })).toHaveAttribute("href", "/tasks/TSK-0000001");
@@ -2420,6 +2513,7 @@ test("neutral header actions and timeline filters match the view controls", asyn
     await page.mouse.move(1, 1);
     const labelColor = (control: Locator) => control.locator("> span").last().evaluate(el => getComputedStyle(el).color);
     const idle = await labelColor(graph);
+    await expectNeutralActionInk(filters);
     for (const control of controls) {
       await expect(control).toHaveCSS("border-top-color", border);
       await expect(control.locator("> span").first()).toHaveCSS("color", idle);
@@ -2751,6 +2845,14 @@ test("graph shares timeline rows, markings and enriched cards while keeping conn
   const target = page.locator('.react-flow__node[data-id="memo"] [data-handleid="west-source"]');
   await source.dragTo(target);
   await expect.poll(() => Object.values(edges)).toEqual([expect.objectContaining({ source: "actor", target: "memo" })]);
+  await menu.click();
+  await page.getByRole("menuitem", { name: "Find in Timeline" }).click();
+  await expect(timelineActor).toHaveAttribute("data-navigation-target", "");
+  await expect(timelineActor).toBeInViewport();
+  await expectNavigationArrow(timelineActor);
+  await expect(timelineActor).not.toHaveAttribute("data-navigation-target", "");
+  await expect(page.locator("[data-navigation-arrow]")).toHaveCount(0);
+  expect(await timelineActor.evaluate(el => getComputedStyle(el.parentElement!).backgroundImage)).toBe(hatch);
 });
 
 test("shared timeline filters narrow all views, preserve graph nodes and keep one task divider", async ({ page }) => {
@@ -3375,6 +3477,7 @@ test.describe("Timeline day boundaries", () => {
 });
 
 test("the case timeline fits narrow screens with wide emails and attachments", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
   const longLine = "mailbody".repeat(25);
   const attachmentName = `${"attachment".repeat(16)}.pdf`;
   await page.clock.setFixedTime(new Date(Date.parse(now) + 29 * 60_000));
@@ -3458,29 +3561,30 @@ test("the case timeline fits narrow screens with wide emails and attachments", a
   const highlightedItem = timeline.locator("#timeline-item-task");
   const flagSurface = flaggedItem.locator("[data-timeline-surface]").first();
   const highlightSurface = highlightedItem.locator("[data-timeline-surface]").first();
-  const flagHatch = await flagSurface.evaluate(item => getComputedStyle(item).backgroundImage);
-  const highlightHatch = await highlightSurface.evaluate(item => getComputedStyle(item).backgroundImage);
-  expect(flagHatch).toContain("repeating-linear-gradient");
-  expect(highlightHatch).toContain("repeating-linear-gradient");
-  expect(highlightHatch).not.toBe(flagHatch);
   const attachment = timeline.locator("#timeline-item-attachment");
   const attachmentIcon = attachment.locator("[data-timeline-type-icon]").first();
   const emailIcon = flaggedItem.locator("[data-timeline-type-icon]").first();
   const highlightedIcon = highlightedItem.locator("[data-timeline-type-icon]").first();
   const replyIds = ["first-reply", "nested-reply", "second-reply", "plain-reply"];
   const expectSharedAppearance = async () => {
-    const lightReply = await page.locator("html").getAttribute("data-theme") === "light";
+    const light = await page.locator("html").getAttribute("data-theme") === "light";
     const guideColor = await flaggedItem.locator("[data-timeline-thread-stem]").first().evaluate(guide => getComputedStyle(guide).backgroundColor);
-    expect(guideColor).toBe(lightReply ? "rgb(67, 43, 168)" : "rgb(95, 64, 235)");
-    await expectPlainIcon(attachmentIcon, "rgb(208, 255, 0)");
+    expect(guideColor).toBe(light ? "rgb(67, 43, 168)" : "rgb(95, 64, 235)");
+    const ink = await attachmentIcon.evaluate(icon => getComputedStyle(icon.parentElement!).color);
+    await expectPlainIcon(attachmentIcon, light ? ink : "rgb(208, 255, 0)");
     await expectPlainIcon(emailIcon, "rgb(255, 0, 85)");
-    await expectPlainIcon(highlightedIcon, "rgb(0, 255, 217)");
-    await expect(flagSurface).toHaveCSS("background-image", flagHatch);
-    await expect(highlightSurface).toHaveCSS("background-image", highlightHatch);
+    const highlightInk = light ? "rgb(0, 145, 129)" : "rgb(0, 255, 217)";
+    await expectPlainIcon(highlightedIcon, highlightInk);
+    const flagHatch = await flagSurface.evaluate(item => getComputedStyle(item).backgroundImage);
+    const highlightHatch = await highlightSurface.evaluate(item => getComputedStyle(item).backgroundImage);
+    expect(flagHatch).toContain("repeating-linear-gradient");
+    expect(highlightHatch).toContain("repeating-linear-gradient");
+    expect(flagHatch).toContain("rgba(255, 0, 85, 0.05)");
+    expect(highlightHatch).toContain(light ? "rgba(0, 145, 129, 0.05)" : "rgba(0, 255, 217, 0.05)");
     for (const [id, hatch, glyphColor] of [
       ["first-reply", flagHatch, "rgb(255, 0, 85)"],
-      ["nested-reply", highlightHatch, "rgb(0, 255, 217)"],
-      ["second-reply", flagHatch, "rgb(0, 255, 217)"],
+      ["nested-reply", highlightHatch, highlightInk],
+      ["second-reply", flagHatch, highlightInk],
       ["plain-reply", "none", "rgb(129, 124, 253)"],
     ]) {
       const reply = timeline.locator(`#timeline-item-${id}`);
@@ -3537,6 +3641,13 @@ test("the case timeline fits narrow screens with wide emails and attachments", a
   await expectAttachmentsToFill();
   await expectConnectedBranches();
   await expectSharedAppearance();
+
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await timeline.evaluate(el => el.style.setProperty("--timeline-icon-color", "rgb(31, 48, 78)"));
+  await expectPlainIcon(attachmentIcon, "rgb(31, 48, 78)");
+  await expectPlainIcon(emailIcon, "rgb(255, 0, 85)");
+  await expectPlainIcon(highlightedIcon, "rgb(0, 145, 129)");
+  await timeline.evaluate(el => el.style.removeProperty("--timeline-icon-color"));
 
   await compactDetail.click();
   await expect(compactDetail).toBeChecked();
@@ -3666,6 +3777,122 @@ for (const { entity, path } of [
 
 for (const queue of floatingQueues) {
   const { entity, resource, sample, prefix } = queue;
+  test(`the ${resource} navigator maps each priority tick to its queue row`, async ({ page }) => {
+    await installProductionApiMocks(page);
+    const priorities = ["EXTREME", "CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"];
+    const items = Array.from({ length: 24 }, (_, index) => ({
+      ...sample, id: index + 1, human_id: `${prefix}-${String(index + 1).padStart(7, "0")}`,
+      title: `Queue entry ${index + 1}`, priority: priorities[index % priorities.length],
+    }));
+    await page.route(new RegExp(`/api/v1/${resource}(?:\\?|$)`), route =>
+      route.fulfill(jsonResponse({ ...emptyPage, items, total: items.length, pages: 1 })));
+    await page.route(new RegExp(`/api/v1/${resource}/\\d+(?:\\?|$)`), route => {
+      const id = Number(new URL(route.request().url()).pathname.split("/").pop());
+      return route.fulfill(jsonResponse(items[id - 1]));
+    });
+    await page.setViewportSize({ width: 1920, height: 800 });
+    await page.goto(`/${resource}`);
+    const rail = page.getByRole("slider", { name: `Navigate ${resource}` });
+    const ticks = rail.locator(":scope > span");
+    const rows = page.locator("[data-queue-row]");
+    await expect(ticks).toHaveCount(items.length);
+    for (const scheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const index of priorities.keys()) {
+        const badge = rows.nth(index).locator('[data-queue-indicator="priority"]');
+        const fill = await badge.evaluate(el => getComputedStyle(el).backgroundColor);
+        await expect(ticks.nth(index)).toHaveCSS("color", fill);
+      }
+    }
+    await ticks.nth(14).hover();
+    await expect(page.locator("[data-item-navigator]")).toContainText(items[14].title);
+    await expect(rows.locator('[aria-current="true"]')).toHaveCount(0);
+    await ticks.nth(14).click();
+    await expect(rows.nth(14)).toBeInViewport();
+    await expect(page.locator("[data-navigation-target], [data-navigation-arrow]")).toHaveCount(0);
+    await expect(rows.nth(14).locator("a[data-queue-id]")).toHaveAttribute("aria-current", "true");
+    await expect(page.getByRole("heading", { name: items[14].title, exact: true })).toBeVisible();
+    await ticks.nth(8).hover();
+    await page.locator("[data-item-navigator] button").filter({ hasText: items[8].title }).click();
+    await expect(rows.nth(8).locator("a[data-queue-id]")).toHaveAttribute("aria-current", "true");
+    await expect(page.getByRole("heading", { name: items[8].title, exact: true })).toBeVisible();
+    await ticks.nth(6).hover();
+    await page.mouse.down();
+    await ticks.nth(4).hover();
+    await expect(rows.nth(8).locator("a[data-queue-id]")).toHaveAttribute("aria-current", "true");
+    await page.mouse.up();
+    await expect(rows.nth(4).locator("a[data-queue-id]")).toHaveAttribute("aria-current", "true");
+    await expect(rows.getByRole("checkbox", { checked: true })).toHaveCount(0);
+    await rail.press("End");
+    await expect(rows.last()).toBeInViewport();
+    await expect(page.locator("[data-navigation-target], [data-navigation-arrow]")).toHaveCount(0);
+    await rail.press("Home");
+    await expect(rows.first()).toBeInViewport();
+    await expect(rows.first().locator("a[data-queue-id]")).toHaveAttribute("aria-current", "true");
+    for (const width of [1375, 390]) {
+      await page.setViewportSize({ width, height: 600 });
+      await page.goto(`/${resource}`);
+      await expect(rail).toBeInViewport({ ratio: 1 });
+      await expect.poll(async () => (await rows.first().boundingBox())!.x -
+        (await rail.boundingBox())!.x - (await rail.boundingBox())!.width).toBeGreaterThanOrEqual(0);
+      await ticks.nth(14).click();
+      await expect(page.getByRole("heading", { name: items[14].title, exact: true })).toBeVisible();
+    }
+  });
+
+  test(`arrow keys switch ${entity.toLowerCase()} previews until the analyst enters the detail pane`, async ({ page }) => {
+    const second = await installFloatingQueueMocks(page, queue);
+    const firstRow = page.locator(`a[href^="/${resource}/${sample.human_id}"]`).first();
+    const heading = (title: string) => page.getByRole("heading", { name: title, exact: true });
+    for (const width of [1920, 1375]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/${resource}?sort_by=updated_at`);
+      if (width === 1920) {
+        await expect(firstRow).toBeVisible();
+        await expect(page.getByRole("slider", { name: `Navigate ${resource}` })).toHaveCount(0);
+        await page.getByLabel("Search this queue").press("ArrowDown");
+        await expect(heading(sample.title)).toHaveCount(0);
+        const checkbox = page.getByRole("checkbox", { name: `Select ${sample.human_id}` });
+        await checkbox.press("Space");
+        await firstRow.press("ArrowDown");
+        await expect(checkbox).toBeChecked();
+        await checkbox.press("Space");
+      }
+      await firstRow.click();
+      await expect(heading(sample.title)).toBeVisible();
+      if (width === 1920) {
+        await heading(sample.title).hover();
+        for (const colorScheme of ["light", "dark"] as const) {
+          await page.emulateMedia({ colorScheme });
+          await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+          expect(await firstRow.evaluate(row => {
+            for (let el: Element | null = row; el; el = el.parentElement) {
+              if (getComputedStyle(el).filter.includes("brightness(")) return true;
+            }
+            return false;
+          })).toBe(false);
+        }
+      }
+      await page.keyboard.press("ArrowUp");
+      await expect(firstRow).toHaveAttribute("aria-current", "true");
+      await page.keyboard.press("ArrowDown");
+      await expect(heading(second.title)).toBeVisible();
+      await page.keyboard.press("ArrowUp");
+      await expect(heading(sample.title)).toBeVisible();
+      expect(new URL(page.url()).searchParams.get("sort_by")).toBe("updated_at");
+
+      await heading(sample.title).click();
+      await page.keyboard.press("ArrowDown");
+      await expect(firstRow).toHaveAttribute("aria-current", "true");
+      if (width === 1375) {
+        await activateFloatingPane(page.getByRole("region", { name: `${entity} list`, exact: true }), "left");
+      }
+      await firstRow.focus();
+      await page.keyboard.press("ArrowDown");
+      await expect(heading(second.title)).toBeVisible();
+    }
+  });
+
   test(`the ${resource} preview stays in front until the mouse visits it and returns to the list`, async ({ page }) => {
     await installFloatingQueueMocks(page, queue);
     await page.setViewportSize({ width: 920, height: 700 });
@@ -4517,6 +4744,7 @@ test("Shared Filters stay with their queues when reordered and moved into naviga
   await expect(casesGroup.getByRole("link")).toHaveCount(3);
   const groupBackground = await casesGroup.evaluate((node) => getComputedStyle(node).backgroundColor);
   expect(groupBackground).not.toBe("rgba(0, 0, 0, 0)");
+  await expect(casesGroup).toHaveCSS("background-image", /repeating-linear-gradient/);
 
   const parentGuide = await casesLink.evaluate((node) => {
     const { borderBottomColor, borderBottomWidth, borderTopWidth } = getComputedStyle(node);
@@ -4932,6 +5160,22 @@ test("agent session import, transcript views, edit and JSON export", async ({ pa
     }
   }
   const transcript = item.getByRole("region", { name: "Session transcript" });
+  const checkConversation = async (scope: Locator) => {
+    const prompt = scope.locator('[data-speaker="user"]').first();
+    const reply = scope.locator('[data-speaker="assistant"]').first();
+    await expect(prompt).toContainText("Analyst");
+    await expect(reply).toContainText("Report assistant");
+    const bubbleInsets = (turn: Locator) => turn.evaluate(el => {
+      const row = el.getBoundingClientRect();
+      const bubble = el.lastElementChild!.getBoundingClientRect();
+      return { left: bubble.left - row.left, right: row.right - bubble.right };
+    });
+    const user = await bubbleInsets(prompt);
+    const agent = await bubbleInsets(reply);
+    expect(user.left).toBeGreaterThan(user.right);
+    expect(agent.right).toBeGreaterThan(agent.left);
+  };
+  await checkConversation(transcript);
   await transcript.locator("summary").click();
   await expect(transcript).toContainText("Transcript · 6 of 7 entries");
   await expect(transcript).toContainText("Retry: skipped…");
@@ -4949,6 +5193,7 @@ test("agent session import, transcript views, edit and JSON export", async ({ pa
   expect(await transcript.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await item.locator("[data-timeline-description]").getByRole("button", { name: "Fullscreen", exact: true }).click();
   const viewer = page.getByRole("dialog", { name: /Session transcript/ });
+  await checkConversation(viewer);
   await expect(viewer).toContainText("End of archive message.");
   await viewer.locator("summary").click();
   await expect(viewer.getByText(/End of diagnostics/)).toBeVisible();
@@ -5025,14 +5270,21 @@ test("profile colours preview live and named themes can be loaded on a fresh dev
   const appearance = page.locator("#profile-appearance");
   const colour = appearance.getByLabel("Brand", { exact: true });
   await expect(appearance.getByText(/Editing the light palette/)).toBeVisible();
+  await appearance.getByText("Interface roles", { exact: true }).click();
+  const icon = appearance.getByLabel(/^timeline icon$/i);
+  await expect(icon).toHaveValue(await appearance.getByLabel(/^default font$/i).inputValue());
+  await icon.fill("#265378");
   const originalLight = await colour.inputValue();
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(appearance.getByText(/Editing the dark palette/)).toBeVisible();
   await colour.fill("#426687");
+  await expect(icon).toHaveValue("#426687");
+  await icon.fill("#d2b8ff");
   const brand = () => page.evaluate(() => document.documentElement.style.getPropertyValue("--color-brand-primary"));
   await expect.poll(brand).toBe("66 102 135");
   await page.emulateMedia({ colorScheme: "light" });
   await expect(colour).toHaveValue(originalLight);
+  await expect(icon).toHaveValue("#265378");
   await colour.fill("#269db5");
   await expect.poll(brand).toBe("38 157 181");
   await page.emulateMedia({ colorScheme: "dark" });
@@ -5047,6 +5299,7 @@ test("profile colours preview live and named themes can be loaded on a fresh dev
   await page.getByRole("option", { name: "Night shift (saved)" }).click();
   await expect.poll(brand).toBe("66 102 135");
   await expect(colour).toHaveValue("#426687");
+  await expect(icon).toHaveValue("#d2b8ff");
   for (const width of [390, 944, 1920]) {
     await page.setViewportSize({ width, height: 1000 });
     const fits = await appearance.evaluate(el => el.scrollWidth <= el.clientWidth + 1);
@@ -5055,6 +5308,14 @@ test("profile colours preview live and named themes can be loaded on a fresh dev
   await appearance.getByRole("button", { name: "Delete saved theme" }).click();
   await appearance.getByRole("button", { name: "Confirm delete" }).click();
   await expect(appearance.getByText("Deleted “Night shift” from your saved themes.")).toBeVisible();
+  await page.route("**/api/v1/cases/1?*", route => route.fulfill(jsonResponse({
+    ...sampleCase, timeline_items: { note: { type: "note", id: "note", created_at: now, description: "Theme preview" } },
+  })));
+  await page.goto("/cases/CAS-0000001");
+  const glyph = page.locator("#timeline-item-note [data-timeline-type-icon] svg");
+  await expect(glyph).toHaveCSS("color", "rgb(210, 184, 255)");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(glyph).toHaveCSS("color", "rgb(38, 83, 120)");
 });
 
 test("filled alert controls choose their label and icon colour from the active fill", async ({ page }) => {
@@ -5111,7 +5372,7 @@ test("filled alert controls choose their label and icon colour from the active f
     await filters.click();
     await expect(selected).toBeEnabled();
     await expect(selected).toHaveCSS("background-color", fill);
-    await expect(badge).toHaveCSS("background-color", mode === "light" ? "rgb(161, 46, 97)" : "rgb(255, 149, 185)");
+    await expect(badge).toHaveCSS("background-color", "rgb(255, 149, 185)");
     await checkContrast(badge);
     await checkContrast(selected);
     await action.focus();
@@ -5148,7 +5409,7 @@ test("selected case text uses the active palette highlight", async ({ page }) =>
   }
 
   await expect.poll(selectionColours).toEqual({
-    text: sampleCase.description, fill: "rgb(0, 255, 217)", ink: "rgb(10, 10, 10)",
+    text: sampleCase.description, fill: "rgb(0, 145, 129)", ink: "rgb(10, 10, 10)",
   });
 
   await page.evaluate(id => {

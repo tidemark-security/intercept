@@ -19,14 +19,14 @@ const REJECTION_CATEGORY_OPTIONS: { value: RejectionCategory; label: string }[] 
   { value: 'OTHER', label: 'Other' },
 ];
 
-export function TriageRejectButton(props: Pick<ButtonProps, 'onClick' | 'disabled' | 'loading' | 'aria-busy'>) {
+export function TriageRejectButton({ size = 'medium', ...props }: Pick<ButtonProps, 'onClick' | 'disabled' | 'loading' | 'aria-busy' | 'size'>) {
   const { resolvedTheme } = useTheme();
 
   return (
     <Button
       {...props}
       variant="neutral-secondary"
-      size="medium"
+      size={size}
       icon={<X aria-hidden="true" />}
       className={resolvedTheme === 'dark'
         ? 'enabled:border-warning-500 enabled:hover:bg-warning-500/10 enabled:active:bg-warning-500/20 [&:enabled>span]:text-warning-500'

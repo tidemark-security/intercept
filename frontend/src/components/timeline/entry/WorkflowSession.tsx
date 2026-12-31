@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { Button, IconWrapper, Switch } from '@tidemark-security/ux';
-import { ChevronRight, Download, UserRound } from 'lucide-react';
+import { Bot, ChevronRight, Download, MessagesSquare, UserRound } from 'lucide-react';
 import { FullscreenViewer } from '@/components/overlays/FullscreenViewer';
 import { TimelineViewerAction } from '@/components/timeline/TimelineFullscreenAction';
 import { exportAgentSession } from '@/components/timeline/agentSessionJson';
@@ -9,6 +9,7 @@ import { formatAbsoluteTime } from '@/utils/dateFormatters';
 import { useFullscreenViewer } from '@/hooks/useFullscreenViewer';
 import { isAIAgentSessionItem, type TimelineItem } from '@/types/timeline';
 import type { AgentSessionTranscript } from '@/types/generated/models/AgentSessionTranscript';
+import type { AgentSessionMessage } from '@/types/generated/models/AgentSessionMessage';
 import type { AgentSessionTool } from '@/types/generated/models/AgentSessionTool';
 import { cn } from '@/utils/cn';
 import type { TimelineEvidenceProps } from './types';
@@ -40,8 +41,8 @@ function SessionTime({ value }: { value?: string | null }) {
 
 function ToolEntry({ entry, preview }: { entry: AgentSessionTool; preview: boolean }) {
   const issue = entry.outcome === 'Failed' || entry.outcome === 'Blocked';
-  return <details>
-    <summary className={cn(styles.entry, styles.tool)}>
+  return <details className={styles.toolCall}>
+    <summary className={styles.tool}>
       <span><IconWrapper><ChevronRight /></IconWrapper>{toolLabels[entry.kind]}</span>
       <span className={shared.line}>
         <code className={cn(shared.mono, 'flex-1')}>{entry.target || entry.tool}</code>
@@ -66,9 +67,27 @@ function Message({ text, preview }: { text: string; preview: boolean }) {
   const shortened = excerpt.length < text.length;
   return <span className="min-w-0 whitespace-pre-wrap">
     {expanded || !shortened ? text : excerpt + '…'}
-    {shortened && <button type="button" className={cn(shared.signal, 'ml-2 text-caption hover:underline')}
+    {shortened && <button type="button" className="ml-2 text-caption font-caption-bold underline underline-offset-2"
       aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Show less' : 'Show more'}</button>}
   </span>;
+}
+
+// Keep imported evidence literal, including line breaks and source timestamps.
+function ChatTurn({ entry, session, preview }: {
+  entry: AgentSessionMessage; session: Session; preview: boolean;
+}) {
+  const user = entry.type === 'user';
+  const speaker = user ? session.user || 'User' : session.agent || 'Assistant';
+  return <div className={styles.turn} data-speaker={entry.type}>
+    <div className={styles.byline}>
+      <IconWrapper aria-hidden="true">{user ? <UserRound /> : <Bot />}</IconWrapper>
+      <strong>{speaker}</strong>
+      <SessionTime value={entry.time} />
+    </div>
+    <div className={cn(styles.bubble, user ? 'bg-brand-primary text-black' : 'bg-neutral-100 text-default-font')}>
+      <Message text={entry.text} preview={preview} />
+    </div>
+  </div>;
 }
 
 function Transcript({ session, showTools, setShowTools, fullscreen = false }: {
@@ -95,13 +114,9 @@ function Transcript({ session, showTools, setShowTools, fullscreen = false }: {
     {entries.length > 0 && <ol className={styles.transcript}>
       {(limited ? entries.slice(0, 6) : entries).map(entry => (
         <li key={entry.id}>
-          {isTool(entry) ? <ToolEntry entry={entry} preview={!showAll} /> : <div className={styles.entry}>
-            <span className={entry.type === 'user' ? shared.signal : 'text-subtext-color'}>
-              {entry.type === 'user' ? session.user || 'User' : session.agent || 'Assistant'}
-            </span>
-            <Message text={entry.text} preview={!showAll} />
-            <SessionTime value={entry.time} />
-          </div>}
+          {isTool(entry)
+            ? <ToolEntry entry={entry} preview={!showAll} />
+            : <ChatTurn entry={entry} session={session} preview={!showAll} />}
         </li>
       ))}
     </ol>}
@@ -132,18 +147,24 @@ export function WorkflowSession({ session, size, harness }: {
     {failed > 0 && <span className={cn(styles.issue, 'shrink-0')}>{failed} failed</span>}
     {blocked > 0 && <span className={cn(styles.issue, 'shrink-0')}>{blocked} blocked</span>}
   </>;
+  const participants = <span className={styles.participants}>
+    <strong className={shared.title} title={name}>{name}</strong>
+    {session.user && <>
+      <IconWrapper aria-hidden="true"><MessagesSquare /></IconWrapper>
+      <span className={shared.muted} title={session.user}>{session.user}</span>
+    </>}
+  </span>;
   if (size === 'row') return <div className={shared.line}>
-    <strong className={shared.title} title={name}>{name}</strong>{counts}
+    {participants}{counts}
   </div>;
   const transcript = { session, showTools, setShowTools };
   return <div className={shared.stack}>
     <div className={shared.flow}>
-      <strong className="text-body-bold font-body-bold">{name}</strong>
+      {size === 'compact' ? participants : <strong className="text-body-bold font-body-bold">{name}</strong>}
       {harness && harness !== name && <span className={shared.muted}>{harness}</span>}
       {counts}
     </div>
     {size === 'compact' ? <div className={cn(shared.flow, 'empty:hidden')}>
-      {session.user && <span className={styles.context}><IconWrapper><UserRound /></IconWrapper>{session.user}</span>}
       {shortWindow && <span className={shared.mono} title={window}>{shortWindow}</span>}
       {duration && <span className={shared.muted}>{duration}</span>}
       {session.model && session.model !== name && <span className={shared.muted}>{session.model}</span>}

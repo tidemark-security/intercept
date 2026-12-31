@@ -280,6 +280,51 @@ describe("UnifiedTimeline", () => {
     expect(panel.getByRole("group", { name: "Tags" })).toBeVisible();
   });
 
+  it.each(["embed", "before", "after"] as const)("adapts minimised AI triage to timeline density (%s)", async (triage) => {
+    const user = userEvent.setup();
+    const alert: AlertRead = {
+      ...baseAlert,
+      triage_recommendation: {
+        id: 1, alert_id: baseAlert.id, created_at: baseAlert.created_at, created_by: "ai",
+        status: "PENDING", disposition: "NEEDS_INVESTIGATION", confidence: 0.43,
+        request_escalate_to_case: true, recommended_actions: ["Review DNS logs"],
+      },
+    };
+    renderWithProviders(
+      <UnifiedTimeline
+        entityDetail={alert} entityType="alert" selectedEntityId={alert.id}
+        currentUser="admin" isLoading={false} error={null} users={[]} usersLoading={false}
+        alertDetailLayout={{ triage, context: "embed" }}
+        onAcceptTriageRecommendation={vi.fn()} onRejectTriageRecommendation={vi.fn()}
+      />,
+    );
+    const density = within(screen.getByRole("group", { name: "Timeline detail" }));
+    for (const mode of ["Row", "Compact", "Full"]) {
+      await user.click(density.getByRole("radio", { name: mode }));
+      const card = screen.getByRole("region", { name: "AI Triage Recommendation" });
+      const panel = within(card);
+      const header = within(card.querySelector("header")!);
+      expect(card).toHaveAttribute("data-density", mode.toLowerCase());
+      expect(panel.getByText("43%")).toBeVisible();
+      expect(panel.getByRole("button", { name: "Accept Recommendation" })).toBeEnabled();
+      expect(header.queryByText("Investigate alert") !== null).toBe(mode === "Row");
+      await user.click(panel.getByRole("button", { name: "Expand triage recommendation" }));
+      expect(panel.getByRole("group", { name: "Triage details" })).toBeVisible();
+      await user.click(panel.getByRole("button", { name: "Collapse triage recommendation" }));
+      expect(card).toHaveAttribute("data-density", mode.toLowerCase());
+      if (mode !== "Full") {
+        const toggle = screen.getByRole("button", { name: "Expand alert details" });
+        await user.click(toggle);
+        const title = screen.getByRole("heading", { name: alert.title });
+        expect(title.parentElement).toContainElement(toggle);
+        expect(toggle).toHaveFocus();
+        expect(screen.getByRole("region", { name: "AI Triage Recommendation" })).toHaveAttribute("data-density", "full");
+        await user.click(toggle);
+        expect(screen.getByRole("region", { name: "AI Triage Recommendation" })).toHaveAttribute("data-density", mode.toLowerCase());
+      }
+    }
+  });
+
   it("shows a truncatable title beneath the header ID and the full title in expanded metadata", async () => {
     renderWithProviders(
       <UnifiedTimeline

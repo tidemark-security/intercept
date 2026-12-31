@@ -71,24 +71,37 @@
 @container evidence (max-width: 18rem) {
   .activity.row .operation svg { display: none; }
 }
+.participants { @apply inline-flex min-w-0 max-w-full items-center gap-2; }
+.participants svg { @apply shrink-0 text-subtext-color; }
 .transcript {
-  @apply min-w-0 divide-y border;
+  @apply mx-auto flex w-full min-w-0 max-w-5xl list-none flex-col gap-3;
   overflow-wrap: anywhere;
+}
+.transcript > li { @apply min-w-0; }
+.turn { @apply flex min-w-0 flex-col items-start gap-1; }
+.turn[data-speaker="user"] { @apply items-end; }
+.byline { @apply flex max-w-full items-center gap-1.5 text-caption text-subtext-color; }
+.byline strong { @apply min-w-0 font-caption-bold; }
+.byline svg { @apply shrink-0; }
+.byline time { @apply shrink-0 tabular-nums; }
+.bubble {
+  @apply min-w-0 select-text rounded-md px-3 py-2 text-body;
+  max-width: min(80ch, 83%);
+}
+:global(:root[data-theme="light"]) .turn[data-speaker="assistant"] .bubble { @apply bg-neutral-200; }
+.toolCall {
+  @apply mx-3 min-w-0 border;
   border-color: var(--timeline-divider, theme("colors.neutral-border"));
 }
-.transcript > li { @apply min-w-0; border-color: inherit; }
-.entry {
+.tool {
   display: grid;
   grid-template-columns: minmax(5.5rem, 20%) minmax(0, 1fr) auto;
-  @apply min-w-0 items-baseline gap-x-3 gap-y-1 px-2 py-1.5;
-}
-.entry > :first-child { @apply min-w-0 text-caption-bold font-caption-bold; }
-.entry time { @apply max-w-28 truncate font-mono text-caption text-subtext-color; }
-.tool {
+  @apply min-w-0 items-center gap-x-3 gap-y-1 px-2 py-1.5;
   @apply cursor-pointer list-none bg-neutral-50 hover:bg-neutral-100 focus-visible:outline focus-visible:outline-focus-border;
 }
+.tool time { @apply max-w-28 truncate font-mono text-caption text-subtext-color; }
 .tool::-webkit-details-marker { display: none; }
-.tool > :first-child { @apply flex items-center gap-1; }
+.tool > :first-child { @apply flex min-w-0 items-center gap-1 text-caption-bold font-caption-bold; }
 .tool svg { @apply shrink-0; }
 details[open] > .tool > :first-child svg { transform: rotate(90deg); }
 .output { @apply grid min-w-0 gap-1 border-t p-2 text-caption; border-color: var(--timeline-divider, theme("colors.neutral-border")); }
@@ -97,7 +110,9 @@ details[open] > .tool > :first-child svg { transform: rotate(90deg); }
   overflow-wrap: anywhere;
 }
 @container evidence (max-width: 29rem) {
-  .entry { grid-template-columns: minmax(0, 1fr) auto; }
-  .entry > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
-  .entry time { grid-column: 2; grid-row: 1; }
+  .bubble { max-width: calc(100% - 1.5rem); }
+  .toolCall { @apply mx-0; }
+  .tool { grid-template-columns: minmax(0, 1fr) auto; }
+  .tool > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .tool time { grid-column: 2; grid-row: 1; }
 }

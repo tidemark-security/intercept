@@ -10,6 +10,7 @@ import { Select } from '@/components/forms/Select';
 import { Tooltip } from '@/components/overlays/Tooltip';
 import { Priority } from '@/components/misc/Priority';
 import { State } from '@/components/misc/State';
+import type { TimelineDetail } from '@/components/timeline/timelineDetail';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useAlertPanelExpansion } from '@/hooks/useAlertPanelExpansion';
 import { useCaseRunbooks } from '@/hooks/useCaseRunbooks';
@@ -220,6 +221,7 @@ function TriageTagBadges({ tags, variant }: { tags: string[]; variant: 'neutral'
 }
 
 interface TriageRecommendationCardProps {
+  density?: TimelineDetail;
   recommendation?: TriageRecommendationRead | null;
   className?: string;
   onRequest?: () => void;
@@ -238,6 +240,7 @@ interface TriageRecommendationCardProps {
 }
 
 export function TriageRecommendationCard({
+  density = 'full',
   recommendation,
   className,
   onRequest,
@@ -268,7 +271,10 @@ export function TriageRecommendationCard({
     result ? 'AI Triage Recommendation' : 'AI Triage Available';
   const [expandResults, setExpandResults] = useAlertPanelExpansion('triage-recommendation', defaultExpanded);
   const isExpanded = Boolean(result) && expandResults;
-  const reserveReviewBadgeSpace = !isExpanded && (isPending || isReviewed);
+  const condensed = !isExpanded && density !== 'full';
+  const inline = condensed && density === 'row' && Boolean(result);
+  const buttonSize = condensed ? 'small' : 'medium';
+  const reserveReviewBadgeSpace = density === 'full' && !isExpanded && (isPending || isReviewed);
   const contentId = useId();
   const [replacementRunbookId, setReplacementRunbookId] = useState<string>('');
   const [showRejectDialog, setShowRejectDialog] = useState(false);
@@ -379,7 +385,7 @@ export function TriageRecommendationCard({
       : null;
 
   // Reserve the same space for review buttons when they wrap in narrow panes.
-  const reserveReviewSpace = !isExpanded && isReviewed;
+  const reserveReviewSpace = reserveReviewBadgeSpace && isReviewed;
   const reviewActions = result && canReview && (isPending || reserveReviewSpace) ? (
     <div
       className={cn('col-start-1 row-start-1 flex w-full min-w-0 flex-wrap items-center gap-2', reserveReviewSpace && 'invisible')}
@@ -388,7 +394,7 @@ export function TriageRecommendationCard({
     >
       {onRerun && (
         <Button
-          size="medium"
+          size={buttonSize}
           variant="neutral-secondary"
           icon={<RefreshCw aria-hidden="true" />}
           aria-label="Rerun"
@@ -402,6 +408,7 @@ export function TriageRecommendationCard({
       )}
       <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
         <TriageRejectButton
+          size={buttonSize}
           aria-busy={isRejecting}
           onClick={() => setShowRejectDialog(true)}
           disabled={isRejecting || isAccepting || isRetrying}
@@ -409,7 +416,7 @@ export function TriageRecommendationCard({
         />
         <Button
           variant="brand-primary"
-          size="medium"
+          size={buttonSize}
           icon={<Check aria-hidden="true" />}
           aria-label="Accept Recommendation"
           aria-busy={isAccepting}
@@ -417,7 +424,7 @@ export function TriageRecommendationCard({
           disabled={isAccepting || isRejecting || isRetrying}
           loading={isAccepting}
         >
-          Accept Recommendation
+          {condensed ? 'Accept' : 'Accept Recommendation'}
         </Button>
       </div>
     </div>
@@ -453,31 +460,106 @@ export function TriageRecommendationCard({
       )}
     </div>
   ) : null;
-  const hasReviewFooter = Boolean(reviewActions || reviewDetails || (!isExpanded && (isPending || isReviewed)));
+  const hasReviewFooter = Boolean(reviewActions || reviewDetails || reserveReviewBadgeSpace);
+
+  const metrics = result && (
+    <div className={cn("flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1", !inline && "ml-auto justify-end")}>
+      <span className="whitespace-nowrap text-caption font-caption text-subtext-color">
+        <strong className={brandTextClass}>{formatConfidence(result.confidence)}</strong> confidence
+      </span>
+      {contextIndicator}
+    </div>
+  );
+
+  const action = (
+    <div className={cn(
+      styles.action,
+      "flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1",
+      condensed ? "flex-1" : isExpanded ? "pb-0.5" : cn(actionBannerClass, "-mt-1 -mb-0.5 py-2.5"),
+    )}>
+      <div className={cn(
+        'flex min-w-0 max-w-full items-center gap-2',
+        isReviewed ? 'text-subtext-color' : 'text-default-font',
+        condensed ? 'min-h-6 text-body-bold font-body-bold' : isExpanded ? cn(
+          'w-full py-1.5 text-heading-3 font-heading-3',
+          actionBannerClass,
+        ) : 'min-h-8 text-heading-2 font-heading-2',
+      )}>
+        <IconWrapper
+          aria-hidden="true"
+          className={cn('shrink-0', isExpanded || condensed ? 'h-4 w-4' : 'h-5 w-5', actionIconColor)}
+        >
+          {recommendedAction.variant === 'escalate' ? <TriangleAlert /> :
+            recommendedAction.variant === 'dismiss' ? <Check /> : <AlertCircle />}
+        </IconWrapper>
+        <span>{recommendedAction.text}</span>
+      </div>
+      {showCompactSummary && (
+        <Tooltip.Provider delayDuration={150}>
+          <div
+            role="group"
+            aria-label="Recommendation preview"
+            className={cn("flex min-w-0 max-w-full flex-wrap items-center gap-1.5", !condensed && "border-l border-solid border-neutral-border pl-3")}
+          >
+            {priorityBadge}
+            {reasons.length > 0 && (
+              <TriagePreviewBadge label={`${reasons.length} ${reasons.length === 1 ? 'reason' : 'reasons'}`} heading="Reasoning">
+                <TriageDetailList>
+                  {reasons.map((reason, index) => (
+                    <TriageDetailItem key={index}><InlineMarkdown content={reason} linkStyle="plain" /></TriageDetailItem>
+                  ))}
+                </TriageDetailList>
+              </TriagePreviewBadge>
+            )}
+            {tagChanges.map(({ label, tags, countLabel, variant }) => (
+              <TriagePreviewBadge key={label} label={countLabel} heading={label} variant={variant}>
+                <TriageTagBadges tags={tags} variant={variant} />
+              </TriagePreviewBadge>
+            ))}
+            {tasks.length > 0 && (
+              <TriagePreviewBadge
+                label={`${tasks.length} ${condensed ? '' : 'recommended '}${tasks.length === 1 ? 'task' : 'tasks'}`}
+                heading="Recommended Tasks"
+              >
+                {taskDetails}
+              </TriagePreviewBadge>
+            )}
+          </div>
+        </Tooltip.Provider>
+      )}
+    </div>
+  );
 
   return (
     <div className={styles.frame}>
       <section
         aria-label={title}
+        data-density={density}
         data-layout={isExpanded ? 'expanded' : 'compact'}
         className={cn(
           result && styles.card,
+          density !== 'full' && styles.inset,
+          condensed && styles.condensed,
+          inline && styles.row,
+          shouldShowRunbookRecovery && styles.recovery,
           'mt-2 flex w-full min-w-0 flex-col gap-2 border-t border-solid border-neutral-border pt-4',
           className,
         )}
       >
         <header className={cn('flex w-full shrink-0 items-center gap-3', !result && 'min-h-8')}>
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <div className={cn(styles.heading, "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1")}>
               <div className="flex min-w-0 items-center gap-2">
                 <IconWrapper
-                  className={cn('h-4 w-4 shrink-0', isQueued ? brandTextClass :
+                  className={cn(styles.headingIcon, 'h-4 w-4 shrink-0', isQueued ? brandTextClass :
                     isFailed ? failureAccentClass : 'text-default-font')}
                   aria-hidden="true"
                 >
                   {isQueued ? <Zap /> : isFailed ? <TriangleAlert /> : <Sparkles />}
                 </IconWrapper>
-                <h2 className="text-heading-3 font-heading-3 text-default-font">{title}</h2>
+                <h2 className="text-heading-3 font-heading-3 text-default-font">
+                  {inline ? <>AI Triage<span className="sr-only"> Recommendation</span></> : title}
+                </h2>
               </div>
               {result && (
                 <>
@@ -504,14 +586,7 @@ export function TriageRecommendationCard({
                 </>
               )}
             </div>
-            {result && (
-              <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">
-                <span className="whitespace-nowrap text-caption font-caption text-subtext-color">
-                  <strong className={brandTextClass}>{formatConfidence(result.confidence)}</strong> confidence
-                </span>
-                {contextIndicator}
-              </div>
-            )}
+            {inline ? action : metrics}
           </div>
           {result && (
             <IconButton
@@ -527,7 +602,7 @@ export function TriageRecommendationCard({
           {statusAction && (
             <Button
               className="shrink-0"
-              size="medium"
+              size={buttonSize}
               variant={statusAction.variant}
               onClick={statusAction.onClick}
               aria-label={statusAction.label}
@@ -544,6 +619,7 @@ export function TriageRecommendationCard({
         <div
           id={contentId}
           className={cn(
+            styles.body,
             "flex min-w-0 grow flex-col gap-2",
             !isExpanded && hasReviewFooter && !shouldShowRunbookRecovery && "justify-center",
           )}
@@ -552,62 +628,7 @@ export function TriageRecommendationCard({
         >
           {result ? (
             <>
-              {/* Offset the compact banner's padding and leave room below it. */}
-              <div className={cn(
-                "flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1",
-                isExpanded ? "pb-0.5" : cn(actionBannerClass, "-mt-1 -mb-0.5 py-2.5"),
-              )}>
-                <div className={cn(
-                  'flex min-w-0 max-w-full items-center gap-2',
-                  isReviewed ? 'text-subtext-color' : 'text-default-font',
-                  isExpanded ? cn(
-                    'w-full py-1.5 text-heading-3 font-heading-3',
-                    actionBannerClass,
-                  ) : 'min-h-8 text-heading-2 font-heading-2',
-                )}>
-                  <IconWrapper
-                    aria-hidden="true"
-                    className={cn('shrink-0', isExpanded ? 'h-4 w-4' : 'h-5 w-5', actionIconColor)}
-                  >
-                    {recommendedAction.variant === 'escalate' ? <TriangleAlert /> :
-                      recommendedAction.variant === 'dismiss' ? <Check /> : <AlertCircle />}
-                  </IconWrapper>
-                  <span>{recommendedAction.text}</span>
-                </div>
-                {showCompactSummary && (
-                  <Tooltip.Provider delayDuration={150}>
-                    <div
-                      role="group"
-                      aria-label="Recommendation preview"
-                      className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 border-l border-solid border-neutral-border pl-3"
-                    >
-                      {priorityBadge}
-                      {reasons.length > 0 && (
-                        <TriagePreviewBadge label={`${reasons.length} ${reasons.length === 1 ? 'reason' : 'reasons'}`} heading="Reasoning">
-                          <TriageDetailList>
-                            {reasons.map((reason, index) => (
-                              <TriageDetailItem key={index}><InlineMarkdown content={reason} linkStyle="plain" /></TriageDetailItem>
-                            ))}
-                          </TriageDetailList>
-                        </TriagePreviewBadge>
-                      )}
-                      {tagChanges.map(({ label, tags, countLabel, variant }) => (
-                        <TriagePreviewBadge key={label} label={countLabel} heading={label} variant={variant}>
-                          <TriageTagBadges tags={tags} variant={variant} />
-                        </TriagePreviewBadge>
-                      ))}
-                      {tasks.length > 0 && (
-                        <TriagePreviewBadge
-                          label={`${tasks.length} recommended ${tasks.length === 1 ? 'task' : 'tasks'}`}
-                          heading="Recommended Tasks"
-                        >
-                          {taskDetails}
-                        </TriagePreviewBadge>
-                      )}
-                    </div>
-                  </Tooltip.Provider>
-                )}
-              </div>
+              {inline ? metrics : action}
 
               {isExpanded && (
                 <>
@@ -792,13 +813,13 @@ export function TriageRecommendationCard({
           ) : (
             <div
               role={isQueued ? 'status' : undefined}
-              className="flex min-h-[4.5rem] min-w-0 flex-1 items-center gap-3 border border-solid border-neutral-border bg-neutral-100 px-3 py-1"
+              className={cn("flex min-w-0 flex-1 items-center gap-3", !condensed && "min-h-[4.5rem] border border-solid border-neutral-border bg-neutral-100 px-3 py-1")}
             >
-              <div className="flex min-h-12 w-[min(13rem,32%)] shrink-0 items-center justify-center">
+              {!condensed && <div className="flex min-h-12 w-[min(13rem,32%)] shrink-0 items-center justify-center">
                 {isQueued ? <TriageConveyor className={brandTextClass} /> : (
                   <TriageRobot state={isFailed ? 'failed' : 'available'} className={cn('max-w-full', isFailed ? failureAccentClass : brandTextClass)} />
                 )}
-              </div>
+              </div>}
               <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 self-stretch text-body font-body text-default-font [overflow-wrap:anywhere]">
                 <p className="whitespace-pre-line">{statusMessage.summary}</p>
                 <p className="text-subtext-color">{statusMessage.detail}</p>
@@ -808,7 +829,7 @@ export function TriageRecommendationCard({
         </div>
 
         {hasReviewFooter && (
-          <div className="grid min-h-8 w-full min-w-0 shrink-0 grid-cols-1 pt-0.5">
+          <div className={cn(styles.footer, "grid w-full min-w-0 grid-cols-1", !condensed && "min-h-8 shrink-0 pt-0.5")}>
             {reviewActions}
             {reviewDetails}
           </div>

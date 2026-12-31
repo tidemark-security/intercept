@@ -9,7 +9,9 @@ import { SidebarRailWithLabels } from "@/components/navigation/SidebarRailWithLa
 import { GlobalSearch } from "@/components/search/GlobalSearch";
 import { OPEN_GLOBAL_SEARCH_EVENT, type OpenGlobalSearchDetail } from "@/components/search/globalSearchEvents";
 import { useSession } from "@/contexts/sessionContext";
-import { useTheme } from "@/contexts/ThemeContext";
+import { useTheme, useThemePalette } from "@/contexts/ThemeContext";
+import { resolvePalette } from "@/theme/palette";
+import { DEFAULT_PALETTE_PREFERENCE, paletteStyles } from "@/theme/palettePreference";
 import { useTimezonePreference } from "@/contexts/TimezoneContext";
 import { useSidebarBadgeCounts } from "@/hooks/useDashboard";
 import { preloadRoute } from "@/routes/routePages";
@@ -685,11 +687,23 @@ function SidebarNavigation({ mobile = false }: { mobile?: boolean }) {
   );
 }
 
+// Scope the palette to the rail. Portalled menus and appearance controls
+// continue to use the page's actual appearance preference.
+function SidebarRail(props: React.ComponentProps<typeof SidebarRailWithLabels>) {
+  const { palettePreference } = useThemePalette();
+  const preference = palettePreference ?? DEFAULT_PALETTE_PREFERENCE;
+  const style = React.useMemo(() => ({
+    ...paletteStyles(resolvePalette(preference.method, "dark", preference.draft)),
+    colorScheme: "dark",
+  }), [preference]);
+  return <SidebarRailWithLabels {...props} className={cn("text-default-font", props.className)} style={style} />;
+}
+
 export function DesktopSidebar() {
   const { pathname } = useLocation();
 
   return (
-    <SidebarRailWithLabels
+    <SidebarRail
       className="mobile:hidden"
       header={
         <>
@@ -707,15 +721,15 @@ export function DesktopSidebar() {
       }
     >
       <SidebarNavigation />
-    </SidebarRailWithLabels>
+    </SidebarRail>
   );
 }
 
 export function MobileSidebar() {
   return (
-    <SidebarRailWithLabels className="hidden mobile:flex mobile:flex-none mobile:z-50" mobile>
+    <SidebarRail className="hidden mobile:flex mobile:flex-none mobile:z-50" mobile>
       <SidebarNavigation mobile />
-    </SidebarRailWithLabels>
+    </SidebarRail>
   );
 }
 

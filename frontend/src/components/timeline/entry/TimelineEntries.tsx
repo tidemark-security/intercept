@@ -1,16 +1,15 @@
 import { Fragment, memo, useMemo, useRef, type RefObject } from 'react';
-import { Copy, Eye, EyeOff, Pencil, RefreshCw, Trash } from 'lucide-react';
+import { Copy, Eye, EyeOff, Pencil, Trash } from 'lucide-react';
 import { DropdownMenu } from '@/components/overlays/DropdownMenu';
 import { timelineItemStatusClass } from '@/components/data-display/TimelineItemAppearance';
 import { useToast } from '@/contexts/ToastContext';
-import { useEnqueueItemEnrichment } from '@/hooks/useEnqueueItemEnrichment';
+import { useEnrichmentAction } from './useEnrichmentAction';
 import { isDeletedItem, type TimelineItem } from '@/types/timeline';
 import { getTimelineItemLabel } from '@/utils/timelineMapping';
 import { getLinkedEntityCollapseKey, isLinkedEntityTimelineItem } from '../linkedEntityCollapse';
 import { getTimelineThread, type TimelineDetail, type TimelineThreadEntry } from '../timelineDetail';
 import { getLinkedTaskData } from '../timelineItemMetadata';
-import { isTimelineItemEnrichable, isTimelineItemEnrichmentActive, isTimelineItemEnrichmentFailed } from '../timelineUtils';
-import { TimelineEntryMenu } from '../TimelineEntryMenu';
+import { EnrichmentMenuItem, TimelineEntryMenu } from '../TimelineEntryMenu';
 import type { TimelineItemRendererProps } from '../TimelineItemRenderer';
 import { TimelineThreadGuide } from '../TimelineThreadGuide';
 import { TimelineEntryCard } from './TimelineEntryCard';
@@ -39,7 +38,7 @@ const Entry = memo(function Entry({ entry, timeline, seen }: { entry: TimelineTh
   const { entityType, entityId, detail, sortBy, onFlag, onHighlight, onReply, onEdit, onEditLinkedTask, onDelete,
     onLinkedEntityCollapseChange, linkedEntityCollapseState } = timeline;
   const { showToast } = useToast();
-  const enqueue = useEnqueueItemEnrichment(entityType, entityId);
+  const enrichment = useEnrichmentAction(item, entityType, entityId, timeline.editable && !source);
   const id = item.id;
   const mutable = !source && timeline.editable ? editableId(item) : undefined;
   const replyId = timeline.editable && !source && reply && isDeletedItem(item) ? item.parent_id : mutable;
@@ -52,7 +51,6 @@ const Entry = memo(function Entry({ entry, timeline, seen }: { entry: TimelineTh
   const linkedLabel = collapsed ? 'Show linked timeline' : 'Hide linked timeline';
   const toggleLinked = linkedKey && onLinkedEntityCollapseChange
     ? () => onLinkedEntityCollapseChange(linkedKey, !collapsed) : undefined;
-  const refresh = timeline.editable && !source && entityId != null && isTimelineItemEnrichable(item);
   const owner = sourceOwner ?? { entityType, entityId };
   const scope = sourceOwner ? `.source.${sourceOwner.entityType}.${sourceOwner.entityId}` : '';
   const storageKey = id ? `intercept.timeline-item-detail.${entityType}.${entityId}${scope}.${id}` : null;
@@ -60,9 +58,7 @@ const Entry = memo(function Entry({ entry, timeline, seen }: { entry: TimelineTh
     replyLabel={last ? 'Reply' : 'Reply on thread'} onReply={replyId && onReply ? () => onReply(replyId) : undefined}>
     {edit && <DropdownMenu.DropdownItem icon={<Pencil />} label="Edit" onSelect={edit} />}
     {toggleLinked && <DropdownMenu.DropdownItem icon={collapsed ? <Eye /> : <EyeOff />} label={linkedLabel} onSelect={toggleLinked} />}
-    {refresh && <DropdownMenu.DropdownItem icon={<RefreshCw />}
-      label={isTimelineItemEnrichmentFailed(item) ? 'Retry enrichment' : 'Refresh enrichment'}
-      disabled={isTimelineItemEnrichmentActive(item) || enqueue.isPending} onSelect={() => enqueue.mutate({ itemId: id })} />}
+    <EnrichmentMenuItem action={enrichment} />
     <DropdownMenu.DropdownItem icon={<Copy />} label="Copy item ID" onSelect={() => {
       void (navigator.clipboard?.writeText(id) ?? Promise.reject()).then(
         () => showToast('Copied item ID', id, 'success'), () => showToast('Copy failed', id, 'error'));
@@ -76,7 +72,7 @@ const Entry = memo(function Entry({ entry, timeline, seen }: { entry: TimelineTh
   return <div data-timeline-surface className={timelineItemStatusClass(item)}>
     <TimelineEntryCard item={item} size={detail} {...owner} sortBy={sortBy} linkedSource={source}
       threadRole={reply ? 'reply' : !last ? 'parent' : undefined}
-      resolveLinkTemplates={seen} storageKey={storageKey} menu={menu}
+      resolveLinkTemplates={seen} storageKey={storageKey} menu={menu} enrichment={enrichment}
       linkedControl={toggleLinked && <button type="button" className="text-caption text-subtext-color hover:underline"
         aria-expanded={!collapsed} onClick={toggleLinked}>{linkedLabel}</button>}
       onFlag={mutable && onFlag ? () => onFlag(mutable) : undefined}

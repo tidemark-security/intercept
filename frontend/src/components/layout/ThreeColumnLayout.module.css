@@ -17,7 +17,7 @@
 .split > .center {
   min-width: 0;
   min-height: 0;
-  transition-property: filter;
+  transition: none;
 }
 
 .center {

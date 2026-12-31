@@ -18,7 +18,7 @@ import { CaseClosureModal } from "@/components/entities/CaseClosureModal";
 import { AlertStatusIcon } from "@/components/entities/AlertStatusIcon";
 import { TriageRejectionDialog } from "@/components/triage/TriageRejectionDialog";
 import { getDispositionDismissalStatus } from "@/components/triage/dismissalStatus";
-import { Avatar, IconWrapper, Priority, State, ToggleGroup, Tooltip } from "@tidemark-security/ux";
+import { Avatar, IconWrapper, Priority, SkeletonText, State, ToggleGroup, Tooltip } from "@tidemark-security/ux";
 import styles from "./EntityHeader.module.css";
 
 import type { AlertStatus } from "@/types/generated/models/AlertStatus";
@@ -63,6 +63,7 @@ interface EntityHeaderRootProps
   updatedDate?: React.ReactNode;
   id?: React.ReactNode;
   description?: React.ReactNode;
+  isLoading?: boolean;
   // Entity type determines button labels and available actions
   entityType?: EntityType;
   // Entity state props (works for both alerts and cases)
@@ -130,6 +131,7 @@ const EntityHeaderRoot = React.forwardRef<
     updatedDate: _updatedDate,
     id,
     description,
+    isLoading = false,
     entityType = 'alert',
     status,
     assignee,
@@ -290,7 +292,7 @@ const EntityHeaderRoot = React.forwardRef<
       resizeObserver.disconnect();
       contentObserver.disconnect();
     };
-  }, [hasOtherViewers, isCompactHeader]);
+  }, [hasOtherViewers, isCompactHeader, isLoading]);
 
   // Determine if entity is closed (works for alerts, cases, and tasks)
   // Status prop comes from API in UPPERCASE format
@@ -407,6 +409,15 @@ const EntityHeaderRoot = React.forwardRef<
   );
 
   const renderHeaderActions = (variant: "inline" | "compact") => {
+    if (isLoading) {
+      if (isCompactHeader) return null;
+      return (
+        <div aria-hidden="true" className="flex w-1/3 max-w-96 gap-2">
+          <SkeletonText size="section-header" className="flex-1 motion-reduce:animate-none" />
+          <SkeletonText size="section-header" className="flex-1 motion-reduce:animate-none" />
+        </div>
+      );
+    }
     const compact = variant === "compact";
     const inlineButtonClassName = "h-9 w-auto flex-none";
     const actionButtonClassName = compact ? "h-8 w-full" : cn(inlineButtonClassName, styles.collapsibleAction);
@@ -682,8 +693,16 @@ const EntityHeaderRoot = React.forwardRef<
             )}
 
             {/* ID and Description block */}
-            <div className="flex min-w-0 flex-1 flex-col gap-1 mobile:gap-0">
-              {id ? (
+            <div aria-busy={isLoading} className="flex min-w-0 flex-1 flex-col gap-1 mobile:gap-0">
+              {isLoading ? (
+                <div aria-hidden="true" className="flex h-8 items-center gap-2">
+                  <SkeletonText className="h-6 w-32 motion-reduce:animate-none" />
+                  <div className={styles.indicators}>
+                    <SkeletonText className="size-[26px] motion-reduce:animate-none" />
+                    <SkeletonText className="size-[26px] motion-reduce:animate-none" />
+                  </div>
+                </div>
+              ) : id ? (
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[26px]">
                   <h1 className="min-w-0 break-words font-heading-1 font-semibold leading-8 text-default-font">
                     <QueueSearchText>{id}</QueueSearchText>
@@ -699,7 +718,11 @@ const EntityHeaderRoot = React.forwardRef<
                 </div>
               ) : null}
 
-              {description ? (
+              {isLoading ? (
+                <div aria-hidden="true" className="flex h-[1lh] items-center text-body font-body">
+                  <SkeletonText size="label" className="w-4/5 max-w-96 motion-reduce:animate-none" />
+                </div>
+              ) : description ? (
                 <div
                   className={cn("w-full truncate text-body font-body", isDarkTheme ? "text-brand-primary" : "text-default-font")}
                   title={typeof description === "string" ? description : undefined}

@@ -36,8 +36,13 @@ async def test_named_themes_are_validated_and_private_to_the_owner(client, sessi
     await sign_in(accounts[0])
     assert (await client.get(path)).json() == [theme]
     document["draft"]["dark"]["default-font"] = "#FEDCBA"
+    document["draft"]["light"]["timeline-icon"] = "#113355"
+    document["draft"]["dark"]["timeline-icon"] = "#AACCEE"
     assert (await client.put(path, json=theme)).status_code == 204
     assert (await client.get(path)).json() == [theme]
+    document["draft"]["light"]["timeline-icon"] = "#11335580"
+    assert (await client.put(path, json=theme)).status_code == 422
+    del document["draft"]["light"]["timeline-icon"]
     document["draft"]["dark"]["default-font"] = "invalid"
     assert (await client.put(path, json=theme)).status_code == 422
     assert (await client.delete(path, params={"name": theme["name"]})).status_code == 204

@@ -7,7 +7,7 @@
 .queueParent {
   @apply border border-solid;
   border-color: var(--queue-guide-color);
-  background-color: var(--hierarchy-parent-color);
+  background-color: color-mix(in srgb, var(--queue-guide-color) 9%, transparent);
 }
 
 .queueParent::before,
@@ -46,10 +46,12 @@
 }
 
 .queueGroup {
-  --queue-guide-color: var(--hierarchy-guide-color);
+  --queue-guide-color: color-mix(in srgb, theme("colors.accent-1.200") 28%, theme("colors.accent-3.1200"));
+  --activity-hatch-color: color-mix(in srgb, var(--queue-guide-color) 7.5%, transparent);
+  composes: candyStripe from "../data-display/TimelineItemAppearance.module.css";
   @apply flex shrink-0 flex-col rounded-md;
   gap: var(--queue-link-gap);
-  background-color: var(--hierarchy-group-color);
+  background-color: color-mix(in srgb, var(--queue-guide-color) 4%, transparent);
 }
 
 /* Keep the guide continuous when spare width is distributed between queues. */

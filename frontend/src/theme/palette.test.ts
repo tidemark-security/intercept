@@ -7,11 +7,46 @@ describe("palette resolution", () => {
     const draft = initialDraft();
     expect(isStockPalette(method, draft)).toBe(true);
     expect(resolvePalette(method, "dark", draft)).toMatchObject({
+      "accent-1-primary": "#00FFD9",
       "default-background": "#0A0A0A", "brand-primary": "#D0FF00", "neutral-50": "#171717", "accent-3-600": "#5F40EB",
     });
     expect(resolvePalette(method, "light", draft)).toMatchObject({
-      "default-background": "#F5F5F5", "brand-primary": "#D0FF00", "neutral-50": "#FAFAFA", "p1": "#2A1E5C",
+      "accent-1-primary": "#009181",
+      "default-background": "#F2F0EC", "brand-primary": "#D0FF00", "p1": "#2A1E5C",
+      "neutral-0": "#F8F7F5", "neutral-50": "#F5F4F0", "neutral-100": "#F2F0EC",
+      "neutral-200": "#E6E4E0", "neutral-300": "#D5D3D0", "neutral-400": "#A4A3A1",
+      "neutral-border": "#D5D3D0", "brand-secondary": "#F5F4F0",
     });
+  });
+
+  it("respects an explicit light cyan even when it matches the original Intercept accent", () => {
+    const draft = { ...initialDraft(), light: { "accent-1-600": "#00FFD9" } };
+    expect(resolvePalette("tokens", "light", draft)["accent-1-primary"]).toBe("#00FFD9");
+  });
+
+  it("defaults both hatches to 5% in each mode and respects custom colours and opacity", () => {
+    const draft = initialDraft();
+    expect(resolvePalette("tokens", "light", draft)).toMatchObject({
+      "accent-1-primary-blush": "#0091810D", "accent-2-primary-blush": "#FF00550D",
+    });
+    expect(resolvePalette("tokens", "dark", draft)).toMatchObject({
+      "accent-1-primary-blush": "#00FFD90D", "accent-2-primary-blush": "#FF00550D",
+    });
+    draft.light = { "accent-1-600": "#123456", "accent-2-primary-blush": "#AB123480" };
+    expect(resolvePalette("tokens", "light", draft)).toMatchObject({
+      "accent-1-primary-blush": "#1234560D", "accent-2-primary-blush": "#AB123480",
+    });
+  });
+
+  it.each(["dark", "light"] as const)("links %s timeline icons to their palette until explicitly overridden", mode => {
+    for (const preset of presets) {
+      const draft = initialDraft(preset);
+      draft[mode] = { "default-font": "#123456", "brand-600": "#ABCDEF" };
+      const palette = resolvePalette("tokens", mode, draft);
+      expect(palette["timeline-icon"]).toBe(mode === "light" ? "#123456" : "#ABCDEF");
+      const changed = withTokenColour({ method: "tokens", draft }, mode, "timeline-icon", "#345678");
+      expect(resolvePalette(changed.method, mode, changed.draft)).toEqual({ ...palette, "timeline-icon": "#345678" });
+    }
   });
 
   it.each(["dark", "light"] as const)("uses the %s panel shadow unless explicitly customised", mode => {
